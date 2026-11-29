@@ -409,6 +409,19 @@ async function main(): Promise<number> {
         return { checks: vs.checks.length, findings: vs.findings };
       });
     }
+    // ── 9.privacy (NORASTOCK-003): deleted free text is never resurrected across the two systems ─────────────────────
+    const privacyOut = path.join(work, 'privacy-org1.json');
+    await step('9.privacy', 'privacy: retained migrated free text shown only while NoraStock does not own the field; a deletion in NoraStock or through NoraMedi is never resurrected (real NoraStock ownership API + real NoraMedi overlay/erasure), fail closed', async () => {
+      const r = adapter('privacy', ['--org', o1.id, '--out', privacyOut], { DATABASE_URL: nmUrl });
+      must(r.status === 0, `privacy failed: ${r.stderr.slice(0, 800)} ${r.stdout.slice(-300)}`);
+      return { steps: JSON.parse(readFileSync(privacyOut, 'utf8')).steps.length };
+    });
+    await step('9.privacy.replay', 'privacy after a projection-sync re-run (replay): the deleted text is still absent on both sides and the NoraStock ownership marker survives', async () => {
+      const s1 = runSync(nmTsx, ['src/scripts/norastockProjectionSync.ts'], { cwd: path.join(repo, 'server'), env: syncEnv });
+      must(s1.status === 0, `projection sync re-run failed: ${s1.stderr.slice(0, 400)}`);
+      const r = adapter('privacy-check', ['--in', privacyOut]);
+      must(r.status === 0, `privacy-check failed: ${r.stderr.slice(0, 800)}`);
+    });
     // ── 10 recovery / rollback ────────────────────────────────────────────────────────────────────────────────
     await step('10.rollback-B', 'runbook 9B: unlinking the clinics restores the NoraMedi legacy write paths (real guard), re-linking blocks them again', async () => {
       const r = adapter('rollback-b', ['--org', o1.id], { DATABASE_URL: nmUrl });
