@@ -27,7 +27,34 @@ export type ReserveInput = RequirementSource & {
   expiresInSeconds: number;
 };
 
+/**
+ * Idempotent reserve. A REPLAY returns the original lines but the group's
+ * LIVE status (security review H1): a stored "ACTIVE" snapshot must never be
+ * served for a group that has since been released, fulfilled or has expired,
+ * otherwise a client would commit a dead reservation and fall back to an
+ * unchecked consume. Callers seeing a non-ACTIVE replay must re-reserve under
+ * a NEW idempotency key.
+ */
 export async function reserveStock(input: ReserveInput): Promise<ReserveResponse> {
+  const res = await reserveStockOnce(input);
+  if (!res.replayed) return res;
+  return { ...res, status: await liveGroupStatus(input.siteId, res.reservationGroupId) };
+}
+
+export async function liveGroupStatus(siteId: string, groupId: string): Promise<ReserveResponse['status']> {
+  const rows = await prisma.stockReservation.findMany({ where: { siteId, groupId }, select: { status: true, expiresAt: true } });
+  if (rows.length === 0) return 'RELEASED';
+  const now = Date.now();
+  if (rows.every((r) => r.status === 'ACTIVE')) {
+    return rows.some((r) => r.expiresAt && r.expiresAt.getTime() <= now) ? 'EXPIRED' : 'ACTIVE';
+  }
+  for (const st of ['FULFILLED', 'RELEASED', 'EXPIRED'] as const) {
+    if (rows.some((r) => r.status === st)) return st;
+  }
+  return 'RELEASED';
+}
+
+async function reserveStockOnce(input: ReserveInput): Promise<ReserveResponse> {
   const hash = requestHash({
     lines: input.lines ? aggregateRequirements(input.lines).sort((a, b) => (a.itemId < b.itemId ? -1 : 1)) : undefined,
     kitExternalKey: input.kitExternalKey,

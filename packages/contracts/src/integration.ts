@@ -149,7 +149,9 @@ export type ReserveResponse = {
   status: 'ACTIVE' | 'FULFILLED' | 'RELEASED' | 'EXPIRED';
   lines: Array<{ reservationId: string; itemId: string; quantity: number }>;
   shortages: Shortage[];
-  /** true when this idempotencyKey was already processed (same response returned). */
+  /** true when this idempotencyKey was already processed. On a replay `status` is the group's LIVE status
+   * (ACTIVE | FULFILLED | RELEASED | EXPIRED); a non-ACTIVE replay means the reservation is dead and the caller
+   * must reserve again under a NEW idempotency key — never commit it or fall back to an unchecked consume. */
   replayed: boolean;
 };
 // 409 { code: 'INSUFFICIENT_STOCK', shortages } in block mode.

@@ -210,6 +210,24 @@ describe('reservations', () => {
     expect((await commit(dentist, r.body.reservationGroupId)).status).toBe(409);
   });
 
+  it('a replayed reserve reports the LIVE group status (released / expired), never a stale ACTIVE snapshot', async () => {
+    const a = await createItem(t.s1, t.organizationId, { currentStock: 10 });
+    const k = key();
+    const first = await reserve(dentist, { idempotencyKey: k, lines: [{ itemId: a.id, quantity: 4 }] });
+    expect(first.status).toBe(201);
+    expect(first.body.status).toBe('ACTIVE');
+    const replayActive = await reserve(dentist, { idempotencyKey: k, lines: [{ itemId: a.id, quantity: 4 }] });
+    expect(replayActive.body).toMatchObject({ replayed: true, status: 'ACTIVE', reservationGroupId: first.body.reservationGroupId });
+    await api(dentist).post(`/api/integration/v1/reservations/${first.body.reservationGroupId}/release`).send({ idempotencyKey: key(), siteRef: 's1' });
+    const replayReleased = await reserve(dentist, { idempotencyKey: k, lines: [{ itemId: a.id, quantity: 4 }] });
+    expect(replayReleased.body).toMatchObject({ replayed: true, status: 'RELEASED' });
+    // expiry is reported even before the sweeper runs
+    const k2 = key();
+    const second = await reserve(dentist, { idempotencyKey: k2, lines: [{ itemId: a.id, quantity: 1 }] });
+    await prisma.stockReservation.updateMany({ where: { groupId: second.body.reservationGroupId }, data: { expiresAt: new Date(Date.now() - 1000) } });
+    expect((await reserve(dentist, { idempotencyKey: k2, lines: [{ itemId: a.id, quantity: 1 }] })).body.status).toBe('EXPIRED');
+  });
+
   it('concurrent reservations cannot oversubscribe', async () => {
     const a = await item({ currentStock: 10 });
     const rs = await Promise.all(Array.from({ length: 8 }, () => reserve(dentist, { idempotencyKey: key(), lines: [{ itemId: a.id, quantity: 3 }] })));
