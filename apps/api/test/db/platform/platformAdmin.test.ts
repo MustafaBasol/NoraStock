@@ -95,6 +95,14 @@ describe('platform admin', () => {
     expect((await api(a).post(`${base}/keys`).send({ kid: 'k5', publicKeyPem: 'not a pem at all, definitely not a pem at all really' })).body.code).toBe('INVALID_PUBLIC_KEY');
     expect((await api(a).post(`${base}/keys/k1/retire`)).body.status).toBe('RETIRED');
     expect((await api(a).post(`${base}/keys/zzz/retire`)).status).toBe(404);
+    const rot = await api(a).post(`${base}/webhook-secret/rotate`);
+    expect(rot.status).toBe(200);
+    expect(rot.body.webhookSecret).toMatch(/^whsec_/);
+    expect(rot.body.webhookSecret).not.toBe(created.body.webhookSecret);
+    const rotated = await prisma.integrationClient.findUniqueOrThrow({ where: { id: created.body.id } });
+    expect(decryptSecret(rotated.webhookSecretEnc!)).toBe(rot.body.webhookSecret);
+    expect(JSON.stringify((await api(a).get('/api/v1/platform/integrations')).body)).not.toContain(rot.body.webhookSecret);
+    expect((await api(a).post(`/api/v1/platform/integrations/00000000-0000-0000-0000-000000000000/webhook-secret/rotate`)).status).toBe(404);
     const dis = await api(a).patch(base).send({ status: 'DISABLED' });
     expect(dis.body.status).toBe('DISABLED');
     expect((await prisma.integrationClient.findUniqueOrThrow({ where: { id: created.body.id } })).disabledAt).not.toBeNull();

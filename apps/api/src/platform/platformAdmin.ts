@@ -243,6 +243,24 @@ router.patch('/platform/integrations/:id', async (req: AuthRequest, res) => {
   res.json(clientView(updated));
 });
 
+// Webhook secret rotation: a NEW secret is generated, stored encrypted, shown exactly once. There is no overlap window
+// (the receiver verifies one secret): update the receiver immediately; in-flight deliveries retry with the new secret.
+router.post('/platform/integrations/:id/webhook-secret/rotate', async (req: AuthRequest, res) => {
+  const c = await clientOrThrow(getParam(req, 'id'));
+  const webhookSecret = `whsec_${randomToken(32)}`;
+  await prisma.$transaction(async (tx) => {
+    await tx.integrationClient.update({ where: { id: c.id }, data: { webhookSecretEnc: encryptSecret(webhookSecret) } });
+    await writeAuditLogInTx(tx, adminAudit(req, {
+      integrationId: c.id,
+      action: 'platform.integration_webhook_secret_rotated',
+      entityType: 'IntegrationClient',
+      entityId: c.id,
+      metadata: {},
+    }));
+  });
+  res.json({ id: c.id, webhookSecret });
+});
+
 router.post('/platform/integrations/:id/keys', async (req: AuthRequest, res) => {
   const body = parse(z.object({ kid: z.string().trim().min(1).max(128).regex(/^[A-Za-z0-9._:-]+$/), publicKeyPem: z.string().min(50).max(10_000) }), req.body);
   const c = await clientOrThrow(getParam(req, 'id'));

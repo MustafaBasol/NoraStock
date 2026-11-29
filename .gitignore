@@ -9,3 +9,10 @@ coverage/
 .vite/
 apps/api/generated/
 tmp/
+
+# Staging deployment artifacts (never commit)
+deploy/staging.env
+deploy/*.env
+!deploy/staging.env.example
+deploy/certs/
+backups/

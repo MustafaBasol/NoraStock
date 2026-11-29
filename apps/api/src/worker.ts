@@ -1,5 +1,7 @@
 // NoraStock background worker: outbox dispatcher + periodic maintenance
 // (reservation expiry, pruning of replay guards / launch codes / idempotency records).
+import { writeFile } from 'node:fs/promises';
+
 process.env.NORASTOCK_PROCESS_NAME ??= 'norastock-worker';
 const { logger } = await import('./logger.js');
 const { config } = await import('./config.js');
@@ -13,6 +15,12 @@ const { runMaintenance } = await import('./integration/maintenance.js');
 getMailProvider();
 
 const MAINTENANCE_INTERVAL_MS = 60_000;
+
+// Container healthcheck: a heartbeat file touched while the event loop is alive (worker has no HTTP port).
+const HEARTBEAT_FILE = process.env.WORKER_HEARTBEAT_FILE ?? '/tmp/norastock-worker.heartbeat';
+const beat = () => writeFile(HEARTBEAT_FILE, String(Date.now())).catch(() => undefined);
+void beat();
+setInterval(() => void beat(), 15_000).unref();
 let stopping = false;
 let inFlight: Promise<unknown> = Promise.resolve();
 const timers = new Set<NodeJS.Timeout>();

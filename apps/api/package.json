@@ -17,6 +17,7 @@
     "db:migrate": "prisma migrate deploy",
     "db:migrate:dev": "prisma migrate dev",
     "db:seed": "tsx prisma/seed.ts",
+    "bootstrap:admin": "tsx scripts/bootstrap/createPlatformAdmin.ts",
     "db:reset:test": "tsx test/support/resetTestDb.ts"
   },
   "dependencies": {

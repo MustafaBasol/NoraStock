@@ -1,0 +1,47 @@
+# REHEARSAL / CI OVERLAY ONLY: a private Mailpit mail catcher with enforced STARTTLS, so the e-mail path of the real
+# production configuration (MAIL_PROVIDER=smtp, TLS required, certificate verified) can be exercised without a real provider.
+#   docker compose -p nsstaging --env-file deploy/staging.env -f deploy/compose.staging.yml -f deploy/compose.mailpit.yml up -d
+# Real staging uses a real SMTP provider with a publicly trusted certificate and NO extra CA / NODE_EXTRA_CA_CERTS.
+# Mailpit has no published ports; its HTTP API (8025) is queried from inside the network by deploy/smoke.sh.
+x-mail-rehearsal-env: &mail-env
+  SMTP_HOST: mailpit
+  SMTP_PORT: "1025"
+  SMTP_SECURE: "false"      # STARTTLS enforced by the application (requireTLS) and by mailpit (--smtp-require-starttls)
+  # Trust ONLY the rehearsal certificate (SAN: mailpit), in api/worker only; the web/proxy/postgres containers do not get it.
+  NODE_EXTRA_CA_CERTS: /etc/norastock/rehearsal-ca/mailpit.pem
+
+services:
+  mailpit:
+    image: axllent/mailpit:v1.34.0
+    restart: unless-stopped
+    read_only: true
+    cap_drop: [ALL]
+    security_opt: ["no-new-privileges:true"]
+    environment:
+      MP_SMTP_BIND_ADDR: 0.0.0.0:1025
+      MP_UI_BIND_ADDR: 0.0.0.0:8025
+      MP_SMTP_TLS_CERT: /certs/mailpit.pem
+      MP_SMTP_TLS_KEY: /certs/mailpit.key
+      MP_SMTP_REQUIRE_STARTTLS: "true"
+      MP_SMTP_AUTH_ACCEPT_ANY: "true"
+      MP_DATABASE: /tmp/mailpit.db
+      MP_DISABLE_VERSION_CHECK: "true"
+    tmpfs: ["/tmp:size=64m,mode=1777"]
+    volumes:
+      - ${TLS_CERT_DIR:-./certs}/mailpit.pem:/certs/mailpit.pem:ro
+      - ${TLS_CERT_DIR:-./certs}/mailpit.key:/certs/mailpit.key:ro
+    healthcheck:
+      test: ["CMD", "/mailpit", "readyz"]
+      interval: 10s
+      timeout: 5s
+      retries: 10
+    deploy: { resources: { limits: { cpus: "0.25", memory: 128M } } }
+
+  api:
+    environment: { <<: *mail-env }
+    volumes: ["${TLS_CERT_DIR:-./certs}/mailpit.pem:/etc/norastock/rehearsal-ca/mailpit.pem:ro"]
+    depends_on: { mailpit: { condition: service_healthy } }
+  worker:
+    environment: { <<: *mail-env }
+    volumes: ["${TLS_CERT_DIR:-./certs}/mailpit.pem:/etc/norastock/rehearsal-ca/mailpit.pem:ro"]
+    depends_on: { mailpit: { condition: service_healthy } }

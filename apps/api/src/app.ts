@@ -22,6 +22,7 @@ import integrationRoutes from './integration/integrationRoutes.js';
 import integrationLinkCodeRoutes from './integration/linkCodeRoutes.js';
 import { logger } from './logger.js';
 import { metricsHandler, recordRequest } from './observability/metrics.js';
+import { checkReadiness, DEFAULT_MIGRATIONS_DIR, listBundledMigrations } from './observability/readiness.js';
 
 export const API_VERSION = 'v1';
 
@@ -52,17 +53,21 @@ export function createApp() {
     next();
   });
 
-  // Liveness: process is up. Readiness: database reachable.
+  // Liveness: the process is up and serving (no dependencies are touched).
+  // Readiness: database reachable AND every migration bundled in this image is applied (no leaks of names/URLs).
   app.get('/healthz', (_req, res) => {
-    res.json({ status: 'ok' });
+    res.json({ status: 'ok', version: config.BUILD_VERSION });
   });
   app.get('/metrics', (req, res) => void metricsHandler(req, res));
+  let bundledMigrations: string[] | null = null;
   app.get('/readyz', async (_req, res) => {
     try {
-      await prisma.$queryRaw`SELECT 1`;
-      res.json({ status: 'ready' });
+      bundledMigrations ??= listBundledMigrations(DEFAULT_MIGRATIONS_DIR);
+      const r = await checkReadiness(prisma, bundledMigrations);
+      if (r.ready) return void res.json({ status: 'ready', version: config.BUILD_VERSION, migrations: r.applied });
+      res.status(503).json({ status: 'unavailable', reason: r.reason, pendingMigrations: r.pending.length });
     } catch {
-      res.status(503).json({ status: 'unavailable' });
+      res.status(503).json({ status: 'unavailable', reason: 'readiness_check_failed' });
     }
   });
 

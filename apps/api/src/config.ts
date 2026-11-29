@@ -10,6 +10,8 @@ const schema = z.object({
   NORASTOCK_JWT_SECRET: z.string().min(32).default('dev-only-insecure-jwt-secret-change-me-0000'),
   /** 32-byte key (base64) for AES-256-GCM encryption of stored secrets. */
   NORASTOCK_SECRETS_KEY: z.string().min(40).default('ZGV2LW9ubHktaW5zZWN1cmUtc2VjcmV0cy1rZXktMDA='),
+  /** Verify-only previous JWT secret for a zero-downtime rotation window (never used to sign). Remove after >= ACCESS_TOKEN_TTL_SECONDS. */
+  NORASTOCK_JWT_SECRET_PREVIOUS: z.preprocess((v) => (v === '' ? undefined : v), z.string().min(32).optional()),
   ACCESS_TOKEN_TTL_SECONDS: z.coerce.number().int().positive().default(900),
   REFRESH_TOKEN_TTL_DAYS: z.coerce.number().int().positive().default(30),
   WEB_ORIGIN: z.string().default('http://localhost:5174'),
@@ -84,6 +86,8 @@ const schema = z.object({
    * timing. Unset: 400 in production/development, 0 in test.
    */
   PASSWORD_RESET_MIN_RESPONSE_MS: z.coerce.number().int().min(0).max(5_000).optional(),
+  /** Build identity reported by /healthz and /readyz (set by the image: release tag or git SHA). */
+  BUILD_VERSION: z.string().max(64).default('dev'),
 });
 
 const DEV_JWT_PREFIX = 'dev-only';
@@ -91,7 +95,8 @@ const DEV_SECRETS_KEY_PREFIX = 'ZGV2LW9ubHkt';
 
 /** Parse + cross-validate the environment. Throws without ever printing values. Exported for tests. */
 export function loadConfig(env: NodeJS.ProcessEnv) {
-  const parsed = schema.safeParse(env);
+  // Container orchestrators (docker compose `${VAR:-}`, Kubernetes) pass unset variables as empty strings: treat '' as unset.
+  const parsed = schema.safeParse(Object.fromEntries(Object.entries(env).filter(([, v]) => v !== '')));
   if (!parsed.success) {
     // Never print values — only which keys are invalid.
     const keys = parsed.error.issues.map((i) => i.path.join('.')).join(', ');
@@ -116,6 +121,9 @@ export function loadConfig(env: NodeJS.ProcessEnv) {
   if (c.NODE_ENV === 'production') {
     if (c.NORASTOCK_JWT_SECRET.startsWith(DEV_JWT_PREFIX) || c.NORASTOCK_SECRETS_KEY.startsWith(DEV_SECRETS_KEY_PREFIX)) {
       throw new Error('Refusing to start in production with development secrets');
+    }
+    if (c.NORASTOCK_JWT_SECRET_PREVIOUS !== undefined && (c.NORASTOCK_JWT_SECRET_PREVIOUS.startsWith(DEV_JWT_PREFIX) || c.NORASTOCK_JWT_SECRET_PREVIOUS === c.NORASTOCK_JWT_SECRET)) {
+      throw new Error('Invalid NoraStock configuration: NORASTOCK_JWT_SECRET_PREVIOUS');
     }
     if (c.OUTBOUND_WEBHOOK_ALLOW_HTTP === 'true') throw new Error('Refusing to start in production with OUTBOUND_WEBHOOK_ALLOW_HTTP=true');
     if (c.OUTBOUND_WEBHOOK_ALLOW_LOOPBACK_FOR_LOCAL_E2E === 'true') throw new Error('Refusing to start in production with OUTBOUND_WEBHOOK_ALLOW_LOOPBACK_FOR_LOCAL_E2E=true');

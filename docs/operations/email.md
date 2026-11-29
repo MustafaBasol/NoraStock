@@ -164,3 +164,8 @@ organization name) and an action link. That makes the sender domain's reputation
 Bounce/complaint webhooks and a suppression list; an admin UI for dead letters; shared (DB/Redis) IP limiters when
 the API scales beyond one process (current IP limiters are in-memory per process; the per-recipient limit is DB-backed);
 operational templates are available (`integration_suspended`) but no producer enqueues them yet.
+
+
+## Staging stack
+
+`deploy/compose.staging.yml` passes the MAIL_*/SMTP_* variables from `deploy/staging.env` (template: `deploy/staging.env.example`). The local rehearsal and CI add `deploy/compose.mailpit.yml` (private Mailpit, STARTTLS enforced, rehearsal certificate trusted in api/worker only through `NODE_EXTRA_CA_CERTS`); `deploy/smoke.sh` then checks that an invitation e-mail arrives. Real staging: real provider, no overlay, no extra CA. See `staging-rehearsal-2026-11.md` section 1b.

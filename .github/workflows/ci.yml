@@ -1,14 +1,26 @@
 name: NoraStock CI
 
+# Optimisation notes (no gate was removed or weakened):
+#  - npm: actions/setup-node `cache: npm` on every job; Docker: buildx + GitHub Actions layer cache (per image scope).
+#  - Prisma engine cache: not applicable - Prisma 7 with the pg driver adapter ships no downloaded engine binaries
+#    (the client is generated from node_modules), so there is nothing to cache beyond the npm cache.
+#  - Path filters: deliberately NOT used. Backend, web, contracts, migrations, Dockerfiles and docs all feed the
+#    required checks and a skipped required check blocks merging; a filter is only safe with a separate always-green
+#    aggregator job, which is future work.
+#  - Parallelism: typecheck / unit / db / build / audit / containers run concurrently (no `needs:` between them).
+#  - Concurrency: a newer push to the same branch or PR cancels the older run; main is never cancelled.
+
 on:
   push:
     branches: ['**']
   pull_request:
   workflow_dispatch:
 
+# A newer push to the same branch/PR supersedes the older run. Runs on main are never cancelled (every main commit keeps
+# its complete gate result).
 concurrency:
-  group: ci-${{ github.ref }}
-  cancel-in-progress: true
+  group: ci-${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: ${{ github.ref != 'refs/heads/main' }}
 
 permissions:
   contents: read
@@ -106,11 +118,67 @@ jobs:
       - run: npm audit --omit=dev --audit-level=critical
 
   containers:
-    name: Container images build
+    name: Container images + staging-stack smoke
     runs-on: ubuntu-latest
-    timeout-minutes: 25
-    needs: [typecheck]
+    # Independent of the other jobs (runs in parallel with them); nothing is pushed to any registry.
+    timeout-minutes: 30
+    env:
+      NORASTOCK_IMAGE_TAG: ci
+      GIT_SHA: ${{ github.sha }}
     steps:
       - uses: actions/checkout@v4
-      - run: docker build -f docker/Dockerfile.api -t norastock-api:ci .
-      - run: docker build -f docker/Dockerfile.web -t norastock-web:ci .
+      - uses: docker/setup-buildx-action@v3
+      - name: Build API image (layer cache)
+        uses: docker/build-push-action@v6
+        with:
+          context: .
+          file: docker/Dockerfile.api
+          tags: norastock-api:ci
+          load: true
+          build-args: |
+            BUILD_VERSION=ci
+            GIT_SHA=${{ github.sha }}
+          cache-from: type=gha,scope=api
+          cache-to: type=gha,scope=api,mode=max
+      - name: Build web image (layer cache)
+        uses: docker/build-push-action@v6
+        with:
+          context: .
+          file: docker/Dockerfile.web
+          tags: norastock-web:ci
+          load: true
+          build-args: |
+            BUILD_VERSION=ci
+            GIT_SHA=${{ github.sha }}
+          cache-from: type=gha,scope=web
+          cache-to: type=gha,scope=web,mode=max
+      - name: Image sizes
+        run: docker images --format 'table {{.Repository}}\t{{.Tag}}\t{{.Size}}' | grep -E 'REPOSITORY|norastock'
+      - name: Images run as non-root with production defaults
+        run: |
+          test "$(docker run --rm --entrypoint id norastock-api:ci -u)" != 0
+          test "$(docker run --rm --entrypoint printenv norastock-api:ci NODE_ENV)" = production
+          test "$(docker run --rm --entrypoint id norastock-web:ci -u)" != 0
+      - name: Generate rehearsal secrets and a self-signed certificate
+        run: |
+          PUBLIC_BASE_URL=https://stock.ci.test:8443 ADMIN_EMAIL=admin@example.org ./deploy/gen-secrets.sh
+          sed -i 's/^PROXY_HTTPS_PORT=.*/PROXY_HTTPS_PORT=8443/; s/^PROXY_HTTP_PORT=.*/PROXY_HTTP_PORT=8080/; s/^NORASTOCK_IMAGE_TAG=.*/NORASTOCK_IMAGE_TAG=ci/' deploy/staging.env
+          ./deploy/gen-selfsigned-cert.sh stock.ci.test
+      - name: Start the stack (postgres -> migrate -> api/worker -> web -> TLS proxy)
+        run: |
+          COMPOSE="docker compose -p nsci --env-file deploy/staging.env -f deploy/compose.staging.yml -f deploy/compose.mailpit.yml"
+          $COMPOSE up -d --no-build --wait --wait-timeout 240
+          $COMPOSE --profile tools run --rm bootstrap
+      - name: Smoke test (incl. e-mail via Mailpit STARTTLS)
+        run: |
+          set -a; . deploy/staging.env; set +a
+          BASE_URL=https://stock.ci.test:8443 CACERT=deploy/certs/fullchain.pem RESOLVE=stock.ci.test:8443:127.0.0.1 \
+          ADMIN_EMAIL="$BOOTSTRAP_ADMIN_EMAIL" ADMIN_PASSWORD="$BOOTSTRAP_ADMIN_PASSWORD" EXPECT_VERSION=ci \
+          COMPOSE_CMD="docker compose -p nsci --env-file deploy/staging.env -f deploy/compose.staging.yml -f deploy/compose.mailpit.yml" \
+          ./deploy/smoke.sh
+      - name: Stack logs on failure
+        if: failure()
+        run: docker compose -p nsci --env-file deploy/staging.env -f deploy/compose.staging.yml -f deploy/compose.mailpit.yml logs --no-color --tail=200
+      - name: Tear down
+        if: always()
+        run: docker compose -p nsci --env-file deploy/staging.env -f deploy/compose.staging.yml -f deploy/compose.mailpit.yml down -v || true

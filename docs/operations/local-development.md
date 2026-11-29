@@ -50,3 +50,7 @@ docker compose up --build              # web http://localhost:8080, api :4100
 docker compose run --rm migrate         # re-apply migrations
 docker compose exec api npm run db:seed
 ```
+
+The root `docker-compose.yml` is the **development/demo** stack (development secrets, demo seed allowed, plain HTTP).
+The production-like stack (TLS, production config validation, no demo data, resource limits) is
+`deploy/compose.staging.yml` - see `deployment.md` and `staging-rehearsal-2026-11.md`.

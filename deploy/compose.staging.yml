@@ -1,0 +1,183 @@
+# NoraStock production-like stack (staging rehearsal / first staging host).
+#
+#   cp deploy/staging.env.example deploy/staging.env   # or ./deploy/gen-secrets.sh
+#   ./deploy/gen-selfsigned-cert.sh stock.rehearsal.test   # rehearsal only; real staging uses a real certificate
+#   docker compose -p nsstaging --env-file deploy/staging.env -f deploy/compose.staging.yml up -d --build
+#
+# Nothing is published except the TLS proxy. PostgreSQL, API and web are reachable only on the private network.
+name: nsstaging
+
+x-api-env: &api-env
+  NODE_ENV: production
+  PORT: "4100"
+  DATABASE_URL: postgresql://${POSTGRES_USER}:${POSTGRES_PASSWORD}@postgres:5432/${POSTGRES_DB}
+  NORASTOCK_JWT_SECRET: ${NORASTOCK_JWT_SECRET}
+  NORASTOCK_JWT_SECRET_PREVIOUS: ${NORASTOCK_JWT_SECRET_PREVIOUS:-}
+  NORASTOCK_SECRETS_KEY: ${NORASTOCK_SECRETS_KEY}
+  METRICS_TOKEN: ${METRICS_TOKEN}
+  WEB_ORIGIN: ${PUBLIC_BASE_URL}
+  PUBLIC_BASE_URL: ${PUBLIC_BASE_URL}
+  CORS_EXTRA_ORIGINS: ${CORS_EXTRA_ORIGINS:-}
+  ALLOW_SELF_SIGNUP: ${ALLOW_SELF_SIGNUP:-false}
+  LOG_LEVEL: ${LOG_LEVEL:-info}
+  TRUST_PROXY_HOPS: "2" # client -> TLS proxy -> web nginx -> api
+  BUILD_VERSION: ${NORASTOCK_IMAGE_TAG:-local}
+  HOME: /tmp
+  # --- e-mail (production REFUSES to start unless MAIL_PROVIDER=smtp, SMTP_HOST, a real MAIL_FROM and TLS) ---
+  MAIL_PROVIDER: ${MAIL_PROVIDER:-smtp}
+  MAIL_FROM: ${MAIL_FROM:?set MAIL_FROM (real sender address, see docs/operations/email.md)}
+  SMTP_HOST: ${SMTP_HOST:?set SMTP_HOST (real SMTP provider, or the rehearsal overlay deploy/compose.mailpit.yml)}
+  SMTP_PORT: ${SMTP_PORT:-587}
+  SMTP_SECURE: ${SMTP_SECURE:-false}
+  SMTP_USER: ${SMTP_USER:-}
+  SMTP_PASSWORD: ${SMTP_PASSWORD:-}
+  MAIL_RATE_PER_RECIPIENT_HOUR: ${MAIL_RATE_PER_RECIPIENT_HOUR:-}
+  MAIL_RATE_PER_IP_HOUR: ${MAIL_RATE_PER_IP_HOUR:-}
+  MAIL_MAX_ATTEMPTS: ${MAIL_MAX_ATTEMPTS:-}
+  MAIL_RETENTION_DAYS: ${MAIL_RETENTION_DAYS:-}
+  REQUIRE_VERIFIED_EMAIL: ${REQUIRE_VERIFIED_EMAIL:-}
+  INVITATION_RATE_PER_ORG_HOUR: ${INVITATION_RATE_PER_ORG_HOUR:-}
+  INVITATION_RATE_PER_INVITER_HOUR: ${INVITATION_RATE_PER_INVITER_HOUR:-}
+  INTEGRATION_RATE_PER_IP_MINUTE: ${INTEGRATION_RATE_PER_IP_MINUTE:-}
+  PASSWORD_RESET_MIN_RESPONSE_MS: ${PASSWORD_RESET_MIN_RESPONSE_MS:-}
+  # --- outbound webhook egress (SSRF) tuning; empty = application default. ALLOW_HTTP / LOOPBACK are refused in production ---
+  OUTBOUND_WEBHOOK_ALLOWED_PORTS: ${OUTBOUND_WEBHOOK_ALLOWED_PORTS:-}
+  OUTBOUND_WEBHOOK_CONNECT_TIMEOUT_MS: ${OUTBOUND_WEBHOOK_CONNECT_TIMEOUT_MS:-}
+  OUTBOUND_WEBHOOK_TIMEOUT_MS: ${OUTBOUND_WEBHOOK_TIMEOUT_MS:-}
+  OUTBOUND_WEBHOOK_REGISTRATION_DNS_CHECK: ${OUTBOUND_WEBHOOK_REGISTRATION_DNS_CHECK:-}
+
+x-hardening: &hardening
+  restart: unless-stopped
+  init: true
+  read_only: true
+  tmpfs: ["/tmp:size=64m,mode=1777"]
+  cap_drop: [ALL]
+  security_opt: ["no-new-privileges:true"]
+  logging:
+    driver: json-file
+    options: { max-size: "10m", max-file: "5" }
+
+services:
+  postgres:
+    image: postgres:16-alpine
+    restart: unless-stopped
+    environment:
+      POSTGRES_USER: ${POSTGRES_USER}
+      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD}
+      POSTGRES_DB: ${POSTGRES_DB}
+    # Small-staging tuning (see docs/operations/deployment.md "Resource requirements").
+    command: >-
+      postgres -c shared_buffers=128MB -c effective_cache_size=384MB -c max_connections=60
+      -c work_mem=4MB -c maintenance_work_mem=64MB -c log_min_duration_statement=500
+      -c log_connections=off -c idle_in_transaction_session_timeout=60000
+    volumes: [pgdata:/var/lib/postgresql/data]
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U $${POSTGRES_USER} -d $${POSTGRES_DB}"]
+      interval: 5s
+      timeout: 5s
+      retries: 20
+    deploy: { resources: { limits: { cpus: "1.0", memory: 768M } } }
+    logging: { driver: json-file, options: { max-size: "10m", max-file: "5" } }
+
+  # One-shot: applies pending migrations (forward-only) before api/worker start. Exit code gates everything else.
+  migrate:
+    <<: *hardening
+    restart: "no"
+    build: { context: .., dockerfile: docker/Dockerfile.api, args: { BUILD_VERSION: "${NORASTOCK_IMAGE_TAG:-local}", GIT_SHA: "${GIT_SHA:-unknown}" } }
+    image: norastock-api:${NORASTOCK_IMAGE_TAG:-local}
+    command: ["../../node_modules/.bin/prisma", "migrate", "deploy"]
+    environment: *api-env
+    depends_on: { postgres: { condition: service_healthy } }
+    deploy: { resources: { limits: { cpus: "1.0", memory: 512M } } }
+
+  api:
+    <<: *hardening
+    image: norastock-api:${NORASTOCK_IMAGE_TAG:-local}
+    environment: *api-env
+    depends_on:
+      postgres: { condition: service_healthy }
+      migrate: { condition: service_completed_successfully }
+    healthcheck:
+      # Readiness: DB reachable AND every bundled migration applied.
+      test: ["CMD", "node", "-e", "fetch('http://127.0.0.1:4100/readyz').then(r=>process.exit(r.ok?0:1)).catch(()=>process.exit(1))"]
+      interval: 10s
+      timeout: 5s
+      start_period: 20s
+      retries: 3
+    deploy: { resources: { limits: { cpus: "1.0", memory: 512M } } }
+
+  worker:
+    <<: *hardening
+    image: norastock-api:${NORASTOCK_IMAGE_TAG:-local}
+    command: ["../../node_modules/.bin/tsx", "src/worker.ts"]
+    environment:
+      <<: *api-env
+      DB_POOL_MAX: "5"
+      NODE_OPTIONS: --max-old-space-size=256
+    depends_on:
+      postgres: { condition: service_healthy }
+      migrate: { condition: service_completed_successfully }
+    healthcheck:
+      # No HTTP port: the worker touches a heartbeat file every 15 s while its event loop is alive.
+      test: ["CMD", "node", "-e", "const s=require('fs').statSync('/tmp/norastock-worker.heartbeat');process.exit(Date.now()-s.mtimeMs<90000?0:1)"]
+      interval: 30s
+      timeout: 5s
+      start_period: 30s
+      retries: 3
+    deploy: { resources: { limits: { cpus: "0.5", memory: 384M } } }
+
+  web:
+    image: norastock-web:${NORASTOCK_IMAGE_TAG:-local}
+    build: { context: .., dockerfile: docker/Dockerfile.web, args: { BUILD_VERSION: "${NORASTOCK_IMAGE_TAG:-local}", GIT_SHA: "${GIT_SHA:-unknown}" } }
+    restart: unless-stopped
+    init: true
+    read_only: true
+    tmpfs: ["/tmp:size=32m,mode=1777"]
+    cap_drop: [ALL]
+    security_opt: ["no-new-privileges:true"]
+    depends_on: { api: { condition: service_healthy } }
+    deploy: { resources: { limits: { cpus: "0.25", memory: 64M } } }
+    logging: { driver: json-file, options: { max-size: "10m", max-file: "5" } }
+
+  # TLS terminator. REHEARSAL: self-signed cert from deploy/gen-selfsigned-cert.sh. STAGING: mount a real certificate
+  # (see docs/operations/deployment.md) or replace this service with Caddy/the host's reverse proxy.
+  proxy:
+    image: nginxinc/nginx-unprivileged:1.27-alpine
+    restart: unless-stopped
+    init: true
+    read_only: true
+    tmpfs: ["/tmp:size=32m,mode=1777"]
+    cap_drop: [ALL]
+    security_opt: ["no-new-privileges:true"]
+    ports:
+      - "${PROXY_BIND:-127.0.0.1}:${PROXY_HTTPS_PORT:-443}:8443"
+      - "${PROXY_BIND:-127.0.0.1}:${PROXY_HTTP_PORT:-80}:8081"
+    volumes:
+      - ./proxy/nginx.conf:/etc/nginx/conf.d/default.conf:ro
+      - ${TLS_CERT_DIR:-./certs}:/etc/nginx/tls:ro
+    depends_on: { web: { condition: service_started } }
+    healthcheck:
+      test: ["CMD", "wget", "-q", "-O", "/dev/null", "http://127.0.0.1:8081/proxy-health"]
+      interval: 15s
+      timeout: 5s
+      retries: 3
+    deploy: { resources: { limits: { cpus: "0.25", memory: 64M } } }
+    logging: { driver: json-file, options: { max-size: "10m", max-file: "5" } }
+
+  # On-demand tools: `docker compose --profile tools run --rm bootstrap`
+  bootstrap:
+    <<: *hardening
+    restart: "no"
+    profiles: [tools]
+    image: norastock-api:${NORASTOCK_IMAGE_TAG:-local}
+    command: ["../../node_modules/.bin/tsx", "scripts/bootstrap/createPlatformAdmin.ts"]
+    environment:
+      <<: *api-env
+      BOOTSTRAP_ADMIN_EMAIL: ${BOOTSTRAP_ADMIN_EMAIL:-}
+      BOOTSTRAP_ADMIN_PASSWORD: ${BOOTSTRAP_ADMIN_PASSWORD:-}
+      BOOTSTRAP_ADMIN_NAME: ${BOOTSTRAP_ADMIN_NAME:-Platform Admin}
+      BOOTSTRAP_ORGANIZATION_NAME: ${BOOTSTRAP_ORGANIZATION_NAME:-}
+    depends_on: { api: { condition: service_healthy } }
+
+volumes:
+  pgdata: {}

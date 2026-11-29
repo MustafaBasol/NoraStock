@@ -22,15 +22,20 @@ export function signAccessToken(claims: Omit<AccessTokenClaims, 'typ'>, ttlSecon
 }
 
 export function verifyAccessToken(token: string): AccessTokenClaims | null {
-  try {
-    const payload = jwt.verify(token, config.NORASTOCK_JWT_SECRET, {
-      algorithms: ['HS256'],
-      issuer: ISSUER,
-      audience: AUDIENCE,
-    }) as Partial<AccessTokenClaims>;
-    if (payload.typ !== 'access' || typeof payload.sub !== 'string' || typeof payload.sid !== 'string') return null;
-    return payload as AccessTokenClaims;
-  } catch {
-    return null;
+  // The current secret first; during a rotation window the previous secret still verifies (never signs).
+  const secrets = [config.NORASTOCK_JWT_SECRET, ...(config.NORASTOCK_JWT_SECRET_PREVIOUS ? [config.NORASTOCK_JWT_SECRET_PREVIOUS] : [])];
+  for (const secret of secrets) {
+    try {
+      const payload = jwt.verify(token, secret, {
+        algorithms: ['HS256'],
+        issuer: ISSUER,
+        audience: AUDIENCE,
+      }) as Partial<AccessTokenClaims>;
+      if (payload.typ !== 'access' || typeof payload.sub !== 'string' || typeof payload.sid !== 'string') return null;
+      return payload as AccessTokenClaims;
+    } catch {
+      // try the next secret
+    }
   }
+  return null;
 }
