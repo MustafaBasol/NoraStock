@@ -1,0 +1,243 @@
+/**
+ * NoraStock Integration Contract v1 — shared by NoraStock (server) and
+ * integrated products (NoraMedi adapter). Additive changes only within v1;
+ * breaking changes require /api/integration/v2.
+ *
+ * TRUST MODEL
+ * - An integrated product holds a private key (ES256 or RS256); NoraStock
+ *   stores only the public key (IntegrationKey, rotated by `kid`).
+ * - Every user-bound call starts with a signed ASSERTION (JWT) minted
+ *   server-side by the product for the authenticated user. Lifetime ≤ 120 s,
+ *   single-use `jti`. Browsers never see assertions.
+ * - NoraStock never trusts the assertion's organization/site on its own: they
+ *   are resolved through IntegrationTenantLink / IntegrationSiteLink records
+ *   bound to the verified issuer. Unknown org/site → 403.
+ * - Roles in the assertion are the product's server-computed roles; NoraStock
+ *   maps them through a fixed table (NoraMedi: CLINIC_MANAGER→SITE_MANAGER,
+ *   DENTIST→PRACTITIONER, RECEPTIONIST→FRONT_DESK, BILLING→FINANCE); unknown → denied.
+ */
+import { z } from 'zod';
+
+export const INTEGRATION_CONTRACT_VERSION = '1.0.0';
+export const ASSERTION_AUDIENCE = 'norastock';
+export const ASSERTION_MAX_LIFETIME_SECONDS = 120;
+
+export const AssertionTyp = {
+  user: 'norastock.user-assertion+v1',
+  provision: 'norastock.provision-assertion+v1',
+} as const;
+
+/** Claims of a user assertion (JWT header: { alg: ES256|RS256, kid }). */
+export const UserAssertionClaims = z.object({
+  iss: z.string().min(1),
+  aud: z.literal(ASSERTION_AUDIENCE),
+  typ: z.literal(AssertionTyp.user),
+  sub: z.string().min(1).max(200), // external user id
+  jti: z.string().min(16).max(200),
+  iat: z.number().int(),
+  exp: z.number().int(),
+  org: z.string().min(1).max(200), // external organization id
+  /** External site (clinic) the user is acting in, if any. */
+  site: z.string().min(1).max(200).optional(),
+  /** Per-site product roles (product canonical names). */
+  siteRoles: z.array(z.object({ site: z.string().min(1).max(200), role: z.string().min(1).max(64) })).max(500),
+  /** Product role for organization-wide access (OWNER/ORG_ADMIN); optional. */
+  orgRole: z.string().max(64).optional(),
+  name: z.string().min(1).max(200),
+  email: z.string().email().max(320).optional(),
+  locale: z.enum(['tr', 'en', 'fr', 'de']).optional(),
+  /** Product entitlement snapshot, e.g. { inventoryPro: true }. Applied as INTEGRATION-sourced entitlements. */
+  entitlements: z.object({ inventoryPro: z.boolean().optional(), procurement: z.boolean().optional() }).optional(),
+});
+export type UserAssertionClaims = z.infer<typeof UserAssertionClaims>;
+
+/** Claims of a provisioning assertion (system actor). */
+export const ProvisionAssertionClaims = z.object({
+  iss: z.string().min(1),
+  aud: z.literal(ASSERTION_AUDIENCE),
+  typ: z.literal(AssertionTyp.provision),
+  sub: z.literal('system'),
+  jti: z.string().min(16).max(200),
+  iat: z.number().int(),
+  exp: z.number().int(),
+});
+
+// ── POST /api/integration/v1/provision  (Authorization: Assertion <provision jwt>)
+export const ProvisionRequest = z.object({
+  externalOrganizationId: z.string().min(1).max(200),
+  organizationName: z.string().min(1).max(200),
+  industry: z.string().max(40).default('DENTAL'),
+  defaultLocale: z.enum(['tr', 'en', 'fr', 'de']).default('tr'),
+  currency: z.string().length(3).default('TRY'),
+  timezone: z.string().max(64).default('Europe/Istanbul'),
+  sites: z.array(z.object({ externalSiteId: z.string().min(1).max(200), name: z.string().min(1).max(200) })).min(1).max(500),
+  /** Link an EXISTING NoraStock organization: one-time code issued by its OWNER (POST /api/v1/organizations/:id/integration-link-codes). */
+  linkCode: z.string().max(200).optional(),
+});
+export type ProvisionRequest = z.infer<typeof ProvisionRequest>;
+export type ProvisionResponse = {
+  organizationId: string;
+  sites: Array<{ externalSiteId: string; siteId: string }>;
+  created: boolean;
+};
+
+// ── POST /api/integration/v1/token  { assertion }  (RFC 8693-style exchange)
+export const TokenExchangeRequest = z.object({ assertion: z.string().min(20).max(20_000) });
+export type TokenExchangeResponse = {
+  accessToken: string;
+  tokenType: 'Bearer';
+  expiresIn: number;
+  organizationId: string;
+  /** NoraStock site resolved from the assertion's `site`, if any. */
+  siteId: string | null;
+  userId: string;
+};
+
+// ── POST /api/integration/v1/launch  { assertion, returnPath? }
+export const LaunchRequest = z.object({
+  assertion: z.string().min(20).max(20_000),
+  /** App-relative path only (must start with "/" and not "//"). */
+  returnPath: z.string().max(500).regex(/^\/(?!\/)/).optional(),
+});
+export type LaunchResponse = { launchUrl: string; expiresIn: number };
+// Browser: GET {PUBLIC_BASE_URL}/launch?code=… → web app POSTs /api/v1/auth/launch { code } (single use, ≤ 60 s).
+
+// ── Consumption (Bearer access token from /token; site = token site or body.siteRef)
+export const ExternalContext = z.object({
+  source: z.string().min(1).max(40), // e.g. "noramedi"
+  refType: z.string().min(1).max(60), // e.g. "treatment_procedure", "package_application", "manual_material"
+  refId: z.string().min(1).max(200),
+  groupRef: z.string().max(200).optional(), // e.g. treatment case
+  serviceRef: z.string().max(200).optional(), // e.g. service / package id
+  /** Opaque pseudonymous subject token (never a patient id/name). */
+  subjectRef: z.string().max(200).optional(),
+});
+export type ExternalContext = z.infer<typeof ExternalContext>;
+
+export const ConsumptionLine = z.object({
+  itemId: z.string().uuid(),
+  /** In the item's consumption (base) unit. */
+  quantity: z.number().positive().finite(),
+});
+
+export const InsufficientStockMode = z.enum(['block', 'warn']);
+
+const linesOrKit = {
+  lines: z.array(ConsumptionLine).min(1).max(200).optional(),
+  /** ConsumptionKit.externalKey (e.g. NoraMedi service id) — expands to its lines. */
+  kitExternalKey: z.string().max(200).optional(),
+  /** Multiplier for kit expansion. */
+  kitQuantity: z.number().positive().finite().default(1),
+};
+
+export const ReserveRequest = z.object({
+  idempotencyKey: z.string().min(8).max(200),
+  siteRef: z.string().max(200).optional(), // external site id; defaults to token site
+  ...linesOrKit,
+  external: ExternalContext,
+  insufficientStockMode: InsufficientStockMode.default('block'),
+  expiresInSeconds: z.number().int().min(30).max(86_400).default(900),
+});
+export type ReserveRequest = z.infer<typeof ReserveRequest>;
+
+export type Shortage = { itemId: string; name: string; required: number; available: number; unit: string };
+
+export type ReserveResponse = {
+  reservationGroupId: string;
+  status: 'ACTIVE' | 'FULFILLED' | 'RELEASED' | 'EXPIRED';
+  lines: Array<{ reservationId: string; itemId: string; quantity: number }>;
+  shortages: Shortage[];
+  /** true when this idempotencyKey was already processed (same response returned). */
+  replayed: boolean;
+};
+// 409 { code: 'INSUFFICIENT_STOCK', shortages } in block mode.
+// 422 { code: 'TRACKED_ITEM_NOT_AUTO_CONSUMABLE', items } when a LOT/SERIAL item is in the request (NoraMedi parity).
+
+export const CommitRequest = z.object({ idempotencyKey: z.string().min(8).max(200) });
+export type MovementSummary = {
+  movementId: string;
+  itemId: string;
+  type: 'in' | 'out' | 'adjustment';
+  quantity: number;
+  unitCost: number | null;
+  shortage: boolean;
+  createdAt: string;
+};
+export type CommitResponse = { reservationGroupId: string; movements: MovementSummary[]; replayed: boolean };
+
+export const ConsumeRequest = z.object({
+  idempotencyKey: z.string().min(8).max(200),
+  siteRef: z.string().max(200).optional(),
+  ...linesOrKit,
+  external: ExternalContext,
+  insufficientStockMode: InsufficientStockMode.default('block'),
+  reason: z.string().max(60).default('external_consumption'),
+  notes: z.string().max(1000).optional(),
+});
+export type ConsumeRequest = z.infer<typeof ConsumeRequest>;
+export type ConsumeResponse = { movements: MovementSummary[]; shortages: Shortage[]; replayed: boolean };
+
+export const ReversalRequest = z.object({
+  idempotencyKey: z.string().min(8).max(200),
+  originalMovementId: z.string().uuid(),
+  reason: z.string().min(1).max(500),
+});
+export type ReversalResponse = { reversalMovementId: string; originalMovementId: string; replayed: boolean };
+// Reversal = compensating 'in' movement, referenceType 'REVERSAL', referenceId = original. Only 'out' movements
+// created by the same integration may be reversed, at most once (409 ALREADY_REVERSED).
+
+// ── GET /api/integration/v1/movements?cursor=&limit=  (projection feed, ordered, at-least-once)
+export type MovementFeedResponse = {
+  movements: Array<
+    MovementSummary & {
+      siteId: string;
+      externalSiteId: string | null;
+      batchId: string | null;
+      locationId: string | null;
+      reason: string | null;
+      referenceType: string | null;
+      referenceId: string | null;
+      external: Partial<ExternalContext> | null;
+      performedByExternalSubject: string | null;
+    }
+  >;
+  nextCursor: string | null;
+};
+
+// ── GET /api/integration/v1/items?siteRef=&q=&ids=  (lookup for clinical UIs)
+export type ItemLookupResponse = {
+  items: Array<{
+    id: string;
+    name: string;
+    category: string;
+    trackingType: 'QUANTITY' | 'LOT' | 'SERIAL' | 'LOT_SERIAL';
+    unit: string;
+    currentStock: number;
+    availableStock: number; // currentStock - active reservations
+    unitCost: number | null; // only when caller role holds inventory.cost.read
+    gtin: string | null;
+    isActive: boolean;
+  }>;
+};
+
+// ── Webhooks (NoraStock → product)
+// POST {webhookUrl}; headers: X-NoraStock-Event-Id, X-NoraStock-Signature: t=<unix>,v1=<hex hmac_sha256(secret, `${t}.${rawBody}`)>
+// Receivers MUST verify signature, reject |now - t| > 300 s, and de-duplicate by event id.
+export const WEBHOOK_SIGNATURE_HEADER = 'x-norastock-signature';
+export const WEBHOOK_EVENT_ID_HEADER = 'x-norastock-event-id';
+export const WEBHOOK_TOLERANCE_SECONDS = 300;
+export type WebhookEventType =
+  | 'stock.movement.recorded'
+  | 'stock.low'
+  | 'batch.status_changed'
+  | 'batch.recalled'
+  | 'custody.consumed';
+export type WebhookEnvelope<T = Record<string, unknown>> = {
+  id: string;
+  type: WebhookEventType;
+  occurredAt: string;
+  contractVersion: typeof INTEGRATION_CONTRACT_VERSION;
+  organizationRef: string | null; // external organization id
+  siteRef: string | null; // external site id
+  data: T;
+};

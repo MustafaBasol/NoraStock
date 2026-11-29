@@ -1000,6 +1000,8 @@ model StockReservation {
   batchId        String?
   batch          InventoryBatch? @relation(fields: [batchId], references: [id])
   quantity       Float
+  /// Lines reserved together by one request share a groupId.
+  groupId        String
   /// ACTIVE | FULFILLED | RELEASED | EXPIRED
   status         String          @default("ACTIVE")
   externalSource String?
@@ -1014,4 +1016,6 @@ model StockReservation {
 
   @@unique([siteId, idempotencyKey])
   @@index([siteId, itemId, status])
+  @@index([siteId, groupId])
+  @@index([status, expiresAt])
 }
