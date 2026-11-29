@@ -876,7 +876,7 @@ test('consumeCustody decrements InventoryItem.currentStock with a guarded update
   const fnStart = serviceSrc.indexOf('export async function consumeCustody');
   const fnEnd = serviceSrc.indexOf('\n// ── LOSS', fnStart);
   const body = serviceSrc.slice(fnStart, fnEnd);
-  assert.match(body, /currentStock:\s*\{\s*gte:\s*qty\s*\+\s*reservedNow\s*\}/);
+  assert.match(body, /currentStock:\s*\{\s*gte:\s*sumExact\(\[qty,\s*reservedNow\],\s*SCALE\.quantity\)\s*\}/);
   assert.match(body, /tx\.inventoryTransaction\.create\(/);
   assert.match(body, /type:\s*'out'/);
 });

@@ -387,7 +387,7 @@ async function main() {
   test('an absent/malformed quantity is judged by the service, never defaulted by the route', () => {
     const writeStart = routesSrc.indexOf("router.post('/inventory/custody/assign-from-stock'");
     const writeBody = routesSrc.slice(writeStart, routesSrc.indexOf('// ── POST /api/inventory/custody/handover', writeStart));
-    assert.match(writeBody, /const quantity = Number\(req\.body\?\.quantity\);/);
+    assert.match(writeBody, /const quantity = quantizeInput\(req\.body\?\.quantity\);/);
     assert.ok(!/quantity\s*\|\|\s*/.test(writeBody), 'quantity must not be defaulted with ||');
     assert.ok(!/quantity\s*\?\?\s*/.test(writeBody), 'quantity must not be defaulted with ??');
   });

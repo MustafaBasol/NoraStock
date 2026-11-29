@@ -9,6 +9,7 @@ import { type Tx } from '../../db.js';
 import { writeAuditLogInTx } from '../../audit/auditLog.js';
 import { enqueueOutboxEvent } from '../../integration/outbox.js';
 import { actorAuditMeta, StockError, aggregateRequirements, evaluateRequirements, lockItems, requestHash, toSummary, withIdempotency, type Actor, type Requirement } from './common.js';
+import { SCALE, mulRound, roundQuantity, subRound } from '../../lib/decimalMath.js';
 
 /** Upper bound for any single stock-movement quantity (shared with the contract's zod `.max()`). */
 export { MAX_MOVEMENT_QUANTITY, MIN_MOVEMENT_QUANTITY };
@@ -22,7 +23,9 @@ export type RequirementSource = {
   kitQuantity?: number;
 };
 
-function assertMovementQuantity(q: number): void {
+function assertMovementQuantity(raw: number): void {
+  // Bounds apply to the value that will be STORED (NUMERIC(20,6)), not to float noise around it.
+  const q = Number.isFinite(raw) ? roundQuantity(raw) : raw;
   if (!Number.isFinite(q) || q < MIN_MOVEMENT_QUANTITY || q > MAX_MOVEMENT_QUANTITY) {
     throw new StockError(400, 'INVENTORY_QUANTITY_INVALID', `Quantities must be between ${MIN_MOVEMENT_QUANTITY} and ${MAX_MOVEMENT_QUANTITY}`, {});
   }
@@ -50,7 +53,7 @@ export async function expandRequirements(tx: Tx, siteId: string, src: Requiremen
   if (!kit) throw new StockError(404, 'KIT_NOT_FOUND', 'Consumption kit not found', {});
   const mult = src.kitQuantity ?? 1;
   assertMovementQuantity(mult);
-  const requirements = aggregateRequirements(kit.lines.map((l) => ({ itemId: l.itemId, quantity: l.quantity * mult })));
+  const requirements = aggregateRequirements(kit.lines.map((l) => ({ itemId: l.itemId, quantity: mulRound(l.quantity, mult, SCALE.quantity) })));
   for (const r of requirements) assertMovementQuantity(r.quantity);
   return { requirements, kitId: kit.id };
 }
@@ -148,7 +151,7 @@ export async function recordOutMovement(
     aggregateId: row.id,
     payload: { movementId: row.id, itemId: row.itemId, type: row.type, quantity: row.quantity } as Prisma.InputJsonValue,
   });
-  const after = p.item.currentStock - p.quantity;
+  const after = subRound(p.item.currentStock, p.quantity, SCALE.quantity);
   if (after <= p.item.minimumStock && p.item.currentStock > p.item.minimumStock) {
     await enqueueOutboxEvent(tx, {
       organizationId: p.organizationId,

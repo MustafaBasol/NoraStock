@@ -13,6 +13,7 @@
 import express, { Response } from 'express';
 import { Prisma } from '@prisma/client';
 import prisma from '../db.js';
+import type { Tx as DbTx, Numeric } from '../db.js';
 import { runWithAuditedRawSql } from '../services/inventory/custodyRawSql.js';
 import type { AuthRequest } from '../auth/types.js';
 import { requireInventoryProPermission, inventoryContext } from '../middleware/inventoryAuth.js';
@@ -186,7 +187,7 @@ function isReceiveBatchReason(value: unknown): value is ReceiveBatchReason {
  * the first attempt commits and then finds it here.
  */
 async function findReplayedReceipt(
-  tx: Prisma.TransactionClient,
+  tx: DbTx,
   args: {
     siteId: string;
     requestId: string;
@@ -201,8 +202,8 @@ async function findReplayedReceipt(
     reason: ReceiveBatchReason;
   },
 ): Promise<{
-  batch: Prisma.InventoryBatchGetPayload<Record<string, never>>;
-  transaction: Prisma.InventoryTransactionGetPayload<Record<string, never>>;
+  batch: Numeric<Prisma.InventoryBatchGetPayload<Record<string, never>>>;
+  transaction: Numeric<Prisma.InventoryTransactionGetPayload<Record<string, never>>>;
   newStock: number;
   replayed: true;
 } | null> {

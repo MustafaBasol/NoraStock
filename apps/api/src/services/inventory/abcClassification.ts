@@ -77,6 +77,7 @@ import { Prisma } from '@prisma/client';
 import prisma from '../../db.js';
 import { getSiteTimezone, localDateTimeToClinicDate } from './siteTimezone.js';
 import { consumptionPredicateSql } from './consumptionClassification.js';
+import { SCALE, mulRound, sumExact } from '../../lib/decimalMath.js';
 import { netQuantitySql, notFullyReversedSql } from './netConsumption.js';
 
 const MS_PER_DAY = 24 * 60 * 60 * 1000;
@@ -316,7 +317,7 @@ export function classifyAbc(rows: readonly { itemId: string; contributionMetric:
   const classifiable = rows.filter((r) => Number.isFinite(r.contributionMetric) && r.contributionMetric > 0);
   const unclassifiable = rows.filter((r) => !(Number.isFinite(r.contributionMetric) && r.contributionMetric > 0));
 
-  const total = classifiable.reduce((sum, r) => sum + r.contributionMetric, 0);
+  const total = sumExact(classifiable.map((r) => r.contributionMetric), SCALE.unitPrice);
 
   const sorted = [...classifiable].sort(
     (a, b) => b.contributionMetric - a.contributionMetric || a.itemId.localeCompare(b.itemId),
@@ -398,9 +399,9 @@ export function summariseAbc(
   for (const row of rows) {
     const bucket = byClass[row.abcClass];
     bucket.count += 1;
-    bucket.contributionValue += row.contributionMetric;
-    bucket.currentStock += row.currentStock;
-    bucket.currentValue += row.currentUnitCost != null ? row.currentStock * row.currentUnitCost : 0;
+    bucket.contributionValue = sumExact([bucket.contributionValue, row.contributionMetric], SCALE.unitPrice);
+    bucket.currentStock = sumExact([bucket.currentStock, row.currentStock], SCALE.quantity);
+    bucket.currentValue = sumExact([bucket.currentValue, row.currentUnitCost != null ? mulRound(row.currentStock, row.currentUnitCost, SCALE.unitPrice) : 0], SCALE.unitPrice);
   }
 
   const unclassifiedCount = byClass.UNCLASSIFIED.count;
@@ -477,7 +478,7 @@ export function assembleAbcReport(sourceRows: readonly AbcSourceRow[]): {
       usageBasis: row.usageBasis,
       unpricedQuantity: row.unpricedQuantity,
       currentStock: row.currentStock,
-      currentValue: row.currentUnitCost != null ? row.currentStock * row.currentUnitCost : null,
+      currentValue: row.currentUnitCost != null ? mulRound(row.currentStock, row.currentUnitCost, SCALE.unitPrice) : null,
     };
   });
 

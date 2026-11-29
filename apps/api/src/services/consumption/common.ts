@@ -21,6 +21,7 @@ import type { MovementSummary, Shortage } from '@norastock/contracts';
 import prisma, { type Tx } from '../../db.js';
 import { HttpError } from '../../http/errors.js';
 import { assertQuantityPrecision, QuantityPrecisionInvalidError } from '../inventory/quantityPrecision.js';
+import { SCALE, roundQuantity, subRound, sumExact } from '../../lib/decimalMath.js';
 
 export const TRACKING_QUANTITY = 'QUANTITY';
 export const SHORTAGE_NOTE_MARKER = '[SHORTAGE';
@@ -51,10 +52,14 @@ export type Requirement = { itemId: string; quantity: number };
 export function aggregateRequirements(reqs: Requirement[]): Requirement[] {
   const byItem = new Map<string, Requirement>();
   for (const r of reqs) {
-    if (!Number.isFinite(r.quantity) || r.quantity <= 0) continue;
+    if (!Number.isFinite(r.quantity)) continue;
+    // Quantised to the storage scale (NUMERIC(20,6)) once, here, so the value that is
+    // checked against stock/reservations is the value that will be persisted.
+    const quantity = roundQuantity(r.quantity);
+    if (quantity <= 0) continue;
     const cur = byItem.get(r.itemId);
-    if (cur) cur.quantity += r.quantity;
-    else byItem.set(r.itemId, { ...r });
+    if (cur) cur.quantity = sumExact([cur.quantity, quantity], SCALE.quantity);
+    else byItem.set(r.itemId, { ...r, quantity });
   }
   return [...byItem.values()];
 }
@@ -161,7 +166,7 @@ export async function evaluateRequirements(tx: Tx, siteId: string, reqs: Require
   const shortages: Shortage[] = [];
   for (const r of reqs) {
     const item = itemById.get(r.itemId);
-    const avail = item ? item.currentStock - (reserved.get(r.itemId) ?? 0) : 0;
+    const avail = item ? subRound(item.currentStock, reserved.get(r.itemId) ?? 0, SCALE.quantity) : 0;
     available.set(r.itemId, avail);
     if (!item || avail < r.quantity) {
       shortages.push({ itemId: r.itemId, name: item?.name ?? 'Stock item', required: r.quantity, available: avail, unit: item?.unit ?? '' });

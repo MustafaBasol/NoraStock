@@ -24,7 +24,7 @@ function toAuditInput(input: LegacyAuditInput): AuditInput {
 }
 
 /** In the business transaction; NOT swallowing — a failed audit write rolls the mutation back. */
-export async function writeAuditLogInTx(tx: Tx | Prisma.TransactionClient, input: LegacyAuditInput): Promise<void> {
+export async function writeAuditLogInTx(tx: Tx, input: LegacyAuditInput): Promise<void> {
   await writeAuditLogInTxBase(tx as Tx, toAuditInput(input));
 }
 

@@ -10,6 +10,11 @@
  * equivalent of an entered quantity — they never mutate stock themselves.
  */
 
+import { SCALE, mulRound, roundQuantity, roundTo } from '../../lib/decimalMath.js';
+
+/** Exclusive upper bound of NUMERIC(20,6): 14 integer digits. */
+export const MAX_STORED_QUANTITY = 1e14;
+
 export type InventoryUnitRole = 'purchase' | 'consumption' | 'legacy';
 
 export class InventoryUnitConversionError extends Error {
@@ -23,7 +28,8 @@ export class InventoryUnitConversionError extends Error {
 }
 
 export function isValidConversionFactor(value: unknown): value is number {
-  return typeof value === 'number' && Number.isFinite(value) && value > 0;
+  // NUMERIC(20,8): a factor that would round to 0 at the storage scale is not a factor.
+  return typeof value === 'number' && Number.isFinite(value) && value > 0 && roundTo(value, SCALE.conversionFactor) > 0;
 }
 
 /**
@@ -34,7 +40,8 @@ export function isValidConversionFactor(value: unknown): value is number {
  * non-finite quantityInBaseUnit.
  */
 export function isValidQuantity(value: unknown): value is number {
-  return typeof value === 'number' && Number.isFinite(value) && value > 0;
+  // NUMERIC(20,6): a quantity that would round to 0 at the storage scale is not a quantity.
+  return typeof value === 'number' && Number.isFinite(value) && value > 0 && roundQuantity(value) > 0;
 }
 
 /**
@@ -112,15 +119,17 @@ export function computeQuantityInBaseUnit(params: {
         'Item has no valid conversionFactor configured for its purchase unit',
       );
     }
-    result = quantity * conversionFactor;
+    // Exact decimal product, quantised once to the quantity storage scale
+    // (3 x 0.1 is 0.3, not 0.30000000000000004; 1 box of 3 x 0.333333 stays exact).
+    result = mulRound(quantity, conversionFactor, SCALE.quantity);
   } else {
     result = quantity;
   }
 
-  if (!Number.isFinite(result)) {
+  if (!Number.isFinite(result) || Math.abs(result) >= MAX_STORED_QUANTITY) {
     throw new InventoryUnitConversionError(
       'INVENTORY_QUANTITY_INVALID',
-      'Computed base-unit quantity is not a finite number',
+      'Computed base-unit quantity is not a finite number within the storable range',
     );
   }
 

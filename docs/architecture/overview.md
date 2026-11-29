@@ -123,7 +123,7 @@ There is never more than one writable balance: after cutover, NoraMedi code path
 |---|---|---|
 | 1 | Same stack as NoraMedi (Express/Prisma/Postgres/React) | Port proven code with minimal semantic risk |
 | 2 | Modular monolith, one DB, worker process | Operational simplicity; boundaries are code-level |
-| 3 | `Float` quantities kept | Preserve validated NoraMedi rounding semantics (`quantityPrecision`); Decimal migration is a separate, measured change |
+| 3 | Quantities / costs / money are `NUMERIC(p,s)` (Prisma `Decimal`), JS `number` at the API | Exact fixed-precision storage and DB-side arithmetic (increments, guarded decrements, SUMs) without float drift; `src/db.ts` converts results to `number`, so contracts and `quantityPrecision` semantics are unchanged. Scales: `docs/engineering/numeric-precision.md` |
 | 4 | Asymmetric signed assertions + link records | No shared secrets for identity; tenant never inferred from caller claims |
 | 5 | Opaque clinical references only | KVKK data minimisation; patient identity stays in NoraMedi |
 | 6 | Reserve/commit saga + outbox/inbox | No distributed transactions; safe retries |

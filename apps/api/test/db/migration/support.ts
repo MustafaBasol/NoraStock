@@ -34,7 +34,8 @@ export function assertDisposable(url: string, label: string): void {
 
 export async function connect(url: string): Promise<pg.Client> {
   assertDisposable(url, 'database');
-  const c = new pg.Client({ connectionString: url });
+  // NUMERIC columns (oid 1700) arrive as text from node-pg; compare them as numbers like the double-precision source.
+  const c = new pg.Client({ connectionString: url, types: { getTypeParser: ((oid: number, f?: 'text' | 'binary') => (oid === 1700 ? (v: string) => Number(v) : pg.types.getTypeParser(oid, f as 'text'))) as never } });
   await c.connect();
   return c;
 }

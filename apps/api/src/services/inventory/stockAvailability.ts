@@ -71,6 +71,8 @@
  * it never feeds a reorder/critical-stock/purchase-suggestion computation.
  */
 
+import { SCALE, subRound } from '../../lib/decimalMath.js';
+
 export type WarehouseAvailabilityInput = {
   /** InventoryItem.currentStock — total physical stock owned by the site. */
   currentStock: number;
@@ -88,7 +90,7 @@ export type WarehouseAvailabilityInput = {
  * invariant — it is a pure derivation over whatever the caller already read.
  */
 export function computeWarehouseAvailableStock(input: WarehouseAvailabilityInput): number {
-  return input.currentStock - input.heldOutsideWarehouse;
+  return subRound(input.currentStock, input.heldOutsideWarehouse, SCALE.quantity);
 }
 
 /**
@@ -172,7 +174,7 @@ export type UnmaterializedWarehouseInput = {
 };
 
 export function computeUnmaterializedWarehouseStock(input: UnmaterializedWarehouseInput): number {
-  const remainder = input.currentStock - input.heldOutsideWarehouse - input.warehouseCustodyQuantity;
+  const remainder = subRound(subRound(input.currentStock, input.heldOutsideWarehouse, SCALE.quantity), input.warehouseCustodyQuantity, SCALE.quantity);
   return remainder > 0 ? remainder : 0;
 }
 

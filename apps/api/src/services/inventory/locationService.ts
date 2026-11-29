@@ -31,8 +31,9 @@
 
 import { Prisma, type InventoryLocation } from '@prisma/client';
 import prisma from '../../db.js';
+import type { Tx as DbTx } from '../../db.js';
 
-type TxClient = Prisma.TransactionClient;
+type TxClient = DbTx;
 
 export type LocationServiceErrorCode =
   | 'LOCATION_NOT_FOUND'

@@ -35,6 +35,8 @@ import { baseQuantity, baseQuantitySql } from './consumptionClassification.js';
 
 const EPS = 1e-9;
 
+import { SCALE, mulRound, subRound, sumExact } from '../../lib/decimalMath.js';
+
 export type NetConsumptionInput = { quantity: number; unitCost: number | null };
 export type NetConsumption = {
   grossQuantity: number;
@@ -47,15 +49,15 @@ export type NetConsumption = {
 /** Pure: net of ONE original given the quantities of every reversal pointing at it. */
 export function computeNetConsumption(original: NetConsumptionInput, reversalQuantities: readonly number[]): NetConsumption {
   const gross = original.quantity;
-  const sum = reversalQuantities.reduce((a, q) => a + (Number.isFinite(q) && q > 0 ? q : 0), 0);
+  const sum = sumExact(reversalQuantities.filter((q) => Number.isFinite(q) && q > 0), SCALE.quantity);
   const reversed = Math.min(gross, sum);
-  let net = gross - reversed;
+  let net = subRound(gross, reversed, SCALE.quantity);
   if (net < EPS) net = 0;
   return {
     grossQuantity: gross,
-    reversedQuantity: gross - net,
+    reversedQuantity: subRound(gross, net, SCALE.quantity),
     netQuantity: net,
-    netCost: original.unitCost === null ? null : net * original.unitCost,
+    netCost: original.unitCost === null ? null : mulRound(net, original.unitCost, SCALE.unitPrice),
   };
 }
 
@@ -75,11 +77,11 @@ export function aggregateNet<T extends NetConsumptionInput & { id: string }>(
     const n = computeNetConsumption(o, byOriginal.get(o.id) ?? []);
     const k = keyOf(o);
     const cur = out.get(k) ?? { gross: 0, reversed: 0, net: 0, netCost: 0, unpricedNetQuantity: 0, lines: 0 };
-    cur.gross += n.grossQuantity;
-    cur.reversed += n.reversedQuantity;
-    cur.net += n.netQuantity;
-    if (n.netCost === null) cur.unpricedNetQuantity += n.netQuantity;
-    else cur.netCost += n.netCost;
+    cur.gross = sumExact([cur.gross, n.grossQuantity], SCALE.quantity);
+    cur.reversed = sumExact([cur.reversed, n.reversedQuantity], SCALE.quantity);
+    cur.net = sumExact([cur.net, n.netQuantity], SCALE.quantity);
+    if (n.netCost === null) cur.unpricedNetQuantity = sumExact([cur.unpricedNetQuantity, n.netQuantity], SCALE.quantity);
+    else cur.netCost = sumExact([cur.netCost, n.netCost], SCALE.unitPrice);
     if (n.netQuantity > 0) cur.lines += 1;
     out.set(k, cur);
   }

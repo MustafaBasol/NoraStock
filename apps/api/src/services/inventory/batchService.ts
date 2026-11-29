@@ -17,6 +17,7 @@
  */
 
 import type { InventoryPermission } from '../../utils/inventoryPermissions.js';
+import { SCALE, roundTo, subRound, sumExact, toDecimal } from '../../lib/decimalMath.js';
 
 // ─── Shared row shapes ──────────────────────────────────────────────────────
 
@@ -184,11 +185,11 @@ export function planFefoAllocation<T extends AllocatableBatch>(
     if (batch.quantity <= 0) continue;
     const draw = Math.min(batch.quantity, remaining);
     plan.push({ batchId: batch.id, quantity: draw });
-    remaining -= draw;
+    remaining = subRound(remaining, draw, SCALE.quantity);
   }
 
   if (remaining > 0) {
-    const available = candidates.reduce((sum, b) => sum + Math.max(b.quantity, 0), 0);
+    const available = sumExact(candidates.map((b) => Math.max(b.quantity, 0)), SCALE.quantity);
     throw new InsufficientBatchStockError(qty, available);
   }
 
@@ -210,9 +211,12 @@ export function weightedAverageCost(
   const currentQty = Math.max(current.quantity, 0);
   const currentCost = current.unitCost ?? 0;
   const incomingQty = Math.max(incoming.quantity, 0);
-  const totalQty = currentQty + incomingQty;
-  if (totalQty <= 0) return incoming.unitCost;
-  return (currentQty * currentCost + incomingQty * incoming.unitCost) / totalQty;
+  // Exact decimal arithmetic; the result is quantised to the unit-cost scale
+  // (NUMERIC(18,6)) once, at the end, so repeated receipts never drift.
+  const totalQty = toDecimal(currentQty).plus(toDecimal(incomingQty));
+  if (totalQty.lte(0)) return incoming.unitCost;
+  const weighted = toDecimal(currentQty).mul(toDecimal(currentCost)).plus(toDecimal(incomingQty).mul(toDecimal(incoming.unitCost)));
+  return roundTo(weighted.div(totalQty), SCALE.unitPrice);
 }
 
 // ─── Tracking-type receipt validation ──────────────────────────────────────

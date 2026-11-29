@@ -3,6 +3,8 @@ import express, { type Response } from 'express';
 import { Prisma } from '@prisma/client';
 import { randomUUID } from 'node:crypto';
 import prisma from '../db.js';
+import { SCALE, roundQuantity, subRound, sumExact } from '../lib/decimalMath.js';
+import type { Tx as DbTx, Numeric } from '../db.js';
 import type { AuthRequest } from '../auth/types.js';
 import { requireInventoryPermission, inventoryContext } from '../middleware/inventoryAuth.js';
 import { getParam } from '../utils/helpers.js';
@@ -735,7 +737,7 @@ router.post('/inventory', requireInventoryPermission('inventory.product.manage')
 
 /** Enqueue `stock.movement.recorded` (ids + quantity only) inside the movement's transaction. */
 async function enqueueMovementRecorded(
-  tx: Prisma.TransactionClient,
+  tx: DbTx,
   organizationId: string,
   siteId: string,
   movement: { id: string; itemId: string; type: string; quantity: number },
@@ -1098,7 +1100,8 @@ router.post('/inventory/:id/transactions', requireInventoryPermission('inventory
     return res.status(400).json({ error: 'type must be in | out | adjustment', code: 'INVENTORY_TRANSACTION_TYPE_INVALID' });
   }
 
-  const qty = Number(quantity);
+  // NORASTOCK-DECIMAL: quantised to NUMERIC(20,6) here so every later comparison/guard uses the stored value.
+  const qty = Number.isFinite(Number(quantity)) ? roundQuantity(Number(quantity)) : Number(quantity);
   if (!isValidQuantity(qty) || qty > MAX_MOVEMENT_QUANTITY) {
     return res.status(400).json({ error: `quantity must be a positive number of at most ${MAX_MOVEMENT_QUANTITY}`, code: 'INVENTORY_QUANTITY_INVALID' });
   }
@@ -1256,7 +1259,7 @@ router.post('/inventory/:id/transactions', requireInventoryPermission('inventory
       // removes nothing ('in', or an adjustment at/above the current stock).
       let negativeQuantity: number | null = null;
       if (txType === 'out') negativeQuantity = quantityInBaseUnit;
-      else if (txType === 'adjustment' && quantityInBaseUnit < item.currentStock) negativeQuantity = item.currentStock - quantityInBaseUnit;
+      else if (txType === 'adjustment' && quantityInBaseUnit < item.currentStock) negativeQuantity = subRound(item.currentStock, quantityInBaseUnit, SCALE.quantity);
 
       const transactionId = randomUUID();
       const transactionData = {
@@ -1440,7 +1443,7 @@ router.post('/inventory/:id/transactions', requireInventoryPermission('inventory
           // the same lock, so `reserved` cannot change under this write). Adjustments stay allowed (managerial correction).
           const reserved = (await reservedByItem(tx, siteId, [id], new Date())).get(id) ?? 0;
           const updateResult = await tx.inventoryItem.updateMany({
-            where: { id, siteId, currentStock: { gte: quantityInBaseUnit + reserved } },
+            where: { id, siteId, currentStock: { gte: sumExact([quantityInBaseUnit, reserved], SCALE.quantity) } },
             data: { currentStock: { decrement: quantityInBaseUnit } },
           });
           if (updateResult.count !== 1) {
@@ -1601,7 +1604,7 @@ router.post('/inventory/:id/transactions', requireInventoryPermission('inventory
  * to commit and then finds it here. A replay enqueues no outbox event.
  */
 async function findReplayedMovement(
-  tx: Prisma.TransactionClient,
+  tx: DbTx,
   args: {
     siteId: string;
     requestId: string;
@@ -1615,7 +1618,7 @@ async function findReplayedMovement(
     unlabeledBatchId: string | null;
   },
 ): Promise<{
-  created: Prisma.InventoryTransactionGetPayload<Record<string, never>>;
+  created: Numeric<Prisma.InventoryTransactionGetPayload<Record<string, never>>>;
   newStock: number;
   replayed: true;
   lowStockCheck: false;

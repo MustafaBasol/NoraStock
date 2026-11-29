@@ -73,6 +73,7 @@
 import type { InventoryPermission } from '../../utils/inventoryPermissions.js';
 import type { CustodyEventType, CustodyLocation } from './custodyStateMachine.js';
 import { isPhysicalIdentityQuantity } from './labelReconciliation.js';
+import { roundQuantity, sumExact, SCALE } from '../../lib/decimalMath.js';
 
 export type ManualMovementType = 'in' | 'out' | 'adjustment';
 
@@ -119,10 +120,9 @@ export function resolveManualOutTerminal(
   return (OUT_TERMINALS as Record<string, ManualOutTerminal>)[reason] ?? null;
 }
 
-/** Float-safe equality for quantities (custody quantities are Float columns). */
-const QUANTITY_EPSILON = 1e-9;
+/** Exact equality at the storage scale (custody quantities are NUMERIC(20,6) columns). */
 export function quantitiesEqual(a: number, b: number): boolean {
-  return Math.abs(a - b) <= QUANTITY_EPSILON;
+  return roundQuantity(a) === roundQuantity(b);
 }
 
 export type ManualOutSelectionErrorCode =
@@ -178,7 +178,7 @@ export function planManualOutSelection(input: ManualOutSelectionInput): ManualOu
     };
   }
 
-  const selectedPhysicalQuantity = input.selectedUnits.reduce((sum, u) => sum + u.quantity, 0);
+  const selectedPhysicalQuantity = sumExact(input.selectedUnits.map((u) => u.quantity), SCALE.quantity);
   const total = selectedPhysicalQuantity + unlabeled;
   if (!quantitiesEqual(total, input.requestedQuantity)) {
     return {

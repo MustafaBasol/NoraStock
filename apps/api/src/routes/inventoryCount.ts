@@ -29,6 +29,7 @@ import express, { Response } from 'express';
 import type { AuthRequest } from '../auth/types.js';
 import { requireInventoryProPermission, inventoryContext } from '../middleware/inventoryAuth.js';
 import { getParam } from '../utils/helpers.js';
+import { roundQuantity } from '../lib/decimalMath.js';
 import { writeAuditLog } from '../audit/auditLog.js';
 import { logger } from '../logger.js';
 import { safeErrorFields } from '../utils/safeError.js';
@@ -170,13 +171,14 @@ router.post('/inventory/count/sessions/:sessionId/lines', requireInventoryProPer
   if (typeof countedQuantity !== 'number' || !Number.isFinite(countedQuantity)) {
     return res.status(400).json({ error: 'countedQuantity must be a number', code: 'INVENTORY_COUNT_QUANTITY_INVALID' });
   }
+  const countedQuantityRounded = roundQuantity(countedQuantity);
   try {
     const line = await upsertCountLine({
       siteId,
       sessionId,
       itemId,
       batchId: typeof batchId === 'string' ? batchId : null,
-      countedQuantity,
+      countedQuantity: countedQuantityRounded,
       note: typeof note === 'string' ? note : null,
     });
     res.status(200).json(line);

@@ -52,6 +52,7 @@
  */
 
 /** The stock level a suggestion was measured against. */
+
 export const TARGET_STOCK_SOURCES = ['MINIMUM_STOCK'] as const;
 export type TargetStockSource = (typeof TARGET_STOCK_SOURCES)[number];
 
@@ -152,7 +153,7 @@ export function computeSuggestedQuantity(levels: StockLevels): PurchaseSuggestio
   }
 
   const currentStock = isUsableNumber(levels.currentStock) ? levels.currentStock : 0;
-  const deficit = Math.max(0, targetStock - currentStock);
+  const deficit = Math.max(0, Math.round((targetStock - currentStock) * 1e6) / 1e6) /* pure module: quantised to NUMERIC(20,6) without imports */;
 
   if (deficit <= 0) {
     // Reachable: an item sitting EXACTLY at its minimum is critical under the

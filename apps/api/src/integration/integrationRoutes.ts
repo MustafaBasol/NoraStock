@@ -54,6 +54,7 @@ import { StockError, projectMovementCost } from '../services/consumption/common.
 import { consumeStock } from '../services/consumption/consume.js';
 import { commitReservation, releaseReservation, reserveStock } from '../services/consumption/reservations.js';
 import { reverseMovement } from '../services/consumption/reversal.js';
+import { SCALE, subRound } from '../lib/decimalMath.js';
 
 const router = Router();
 
@@ -489,7 +490,7 @@ router.get(
         trackingType: i.trackingType as ItemLookupResponse['items'][number]['trackingType'],
         unit: i.unit,
         currentStock: i.currentStock,
-        availableStock: i.currentStock - (rmap.get(i.id) ?? 0),
+        availableStock: subRound(i.currentStock, rmap.get(i.id) ?? 0, SCALE.quantity),
         unitCost: canCost ? i.unitCost : null,
         gtin: i.gtin,
         isActive: i.isActive,

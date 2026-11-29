@@ -19,6 +19,7 @@
 import express, { Response } from 'express';
 import { Prisma } from '@prisma/client';
 import prisma from '../db.js';
+import { SCALE, sumExact } from '../lib/decimalMath.js';
 import type { AuthRequest } from '../auth/types.js';
 import { requireProcurementPermission, inventoryContext } from '../middleware/inventoryAuth.js';
 import { getParam } from '../utils/helpers.js';
@@ -225,10 +226,11 @@ router.get('/suppliers/:id/ledger', requireProcurementPermission('inventory.cost
       orderBy: { createdAt: 'asc' },
     });
 
-    let balance = 0;
-    for (const t of transactions) {
-      balance += t.type === 'debit' ? t.amount : -t.amount;
-    }
+    // Exact cent arithmetic (NUMERIC(18,2) ledger): no float accumulation.
+    const balance = sumExact(
+      transactions.map((t) => (t.type === 'debit' ? t.amount : -t.amount)),
+      SCALE.money,
+    );
 
     res.json({
       supplier,

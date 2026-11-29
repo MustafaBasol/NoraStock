@@ -45,6 +45,13 @@ import { writeAuditLogForRequest } from '../services/inventory/custodyAudit.js';
 import { buildCustodyLabelSheet } from '../services/inventory/custodyLabelPdf.js';
 import prisma from '../db.js';
 import { integrationSource } from '../integration/source.js';
+import { roundQuantity } from '../lib/decimalMath.js';
+
+/** Quantises a request quantity to the NUMERIC(20,6) storage scale (non-numbers pass through as NaN for the existing validation). */
+function quantizeInput(raw: unknown): number {
+  const n = Number(raw);
+  return Number.isFinite(n) ? roundQuantity(n) : n;
+}
 
 const router = express.Router();
 
@@ -502,7 +509,7 @@ router.post('/inventory/custody/transfer-location', requireInventoryProPermissio
   // Coerced, never defaulted: an absent/malformed quantity must be judged
   // by the service (INVALID_TRANSFER_QUANTITY), never silently turned into
   // a full or zero move.
-  const quantity = req.body?.quantity !== undefined ? Number(req.body.quantity) : undefined;
+  const quantity = req.body?.quantity !== undefined ? quantizeInput(req.body.quantity) : undefined;
   const requestId = req.body?.requestId ? String(req.body.requestId) : null;
   const reason = req.body?.reason ? String(req.body.reason) : null;
 
@@ -556,7 +563,7 @@ router.post('/inventory/custody/assign-from-stock', requireInventoryProPermissio
   // Coerced, never defaulted: an absent/malformed quantity must be judged by
   // the service (INVALID_TRANSFER_QUANTITY), never silently turned into a full
   // or zero assignment — the same rule parseQuantities() applies.
-  const quantity = Number(req.body?.quantity);
+  const quantity = quantizeInput(req.body?.quantity);
   const requestId = req.body?.requestId ? String(req.body.requestId) : null;
   // EPIC-05-TRACE-UNIT-001 — the lot/serial parcel a LOT/SERIALIZED
   // assignment draws from. Absent for QUANTITY stock; the service decides
@@ -630,7 +637,7 @@ router.post('/inventory/custody/:id/materialize-units', requireInventoryProPermi
   // Coerced, never defaulted — an absent/malformed quantity is judged by the
   // service (INVALID_MATERIALIZATION_QUANTITY), never turned into a silent
   // full or zero split. Same rule parseQuantities() applies.
-  const quantity = Number(req.body?.quantity);
+  const quantity = quantizeInput(req.body?.quantity);
   const requestId = req.body?.requestId ? String(req.body.requestId) : '';
 
   try {

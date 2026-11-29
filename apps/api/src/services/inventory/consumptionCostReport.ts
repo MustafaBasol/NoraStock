@@ -59,6 +59,7 @@ import prisma from '../../db.js';
 import { computeNetConsumption, fetchReversedQuantities } from './netConsumption.js';
 import { baseQuantity, consumptionWhere } from './consumptionClassification.js';
 import { getSiteTimezone, localDateTimeToClinicDate, getZonedDateTimeParts } from './siteTimezone.js';
+import { SCALE, mulRound, sumExact } from '../../lib/decimalMath.js';
 
 // ── Constants ────────────────────────────────────────────────────────────
 
@@ -191,7 +192,7 @@ export function resolveCostBasis(row: { quantity: number; unitCost: number | nul
   if (row.unitCost === null || row.unitCost === undefined || !Number.isFinite(row.unitCost)) {
     return { costBasis: 'UNPRICED', lineCost: null };
   }
-  return { costBasis: 'SNAPSHOT', lineCost: row.quantity * row.unitCost };
+  return { costBasis: 'SNAPSHOT', lineCost: mulRound(row.quantity, row.unitCost, SCALE.unitPrice) };
 }
 
 /**
@@ -261,13 +262,13 @@ export function aggregateConsumption(
     // permitted label appearing only on the rows that have one).
     if (bucket.label === null && label !== null) bucket.label = label;
 
-    bucket.quantity += line.quantity;
+    bucket.quantity = sumExact([bucket.quantity, line.quantity], SCALE.quantity);
     bucket.lineCount += 1;
     bucket.items.add(line.itemId);
     bucket.attribution[line.attributionSource] += 1;
 
     if (line.costBasis === 'SNAPSHOT' && line.lineCost !== null) {
-      bucket.cost += line.lineCost;
+      bucket.cost = sumExact([bucket.cost, line.lineCost], SCALE.unitPrice);
       bucket.basis.snapshotLines += 1;
     } else {
       bucket.basis.unpricedLines += 1;
@@ -625,7 +626,7 @@ export function summariseConsumption(lines: ConsumptionLine[], canReadCost: bool
     items.add(line.itemId);
     quantity += line.quantity;
     if (line.costBasis === 'SNAPSHOT' && line.lineCost !== null) {
-      cost += line.lineCost;
+      cost = sumExact([cost, line.lineCost], SCALE.unitPrice);
       basis.snapshotLines += 1;
     } else {
       basis.unpricedLines += 1;
@@ -729,10 +730,10 @@ export function aggregateConsumptionTrend(
       bucket = { quantity: 0, cost: 0, lineCount: 0, unpricedQuantity: 0 };
       buckets.set(period, bucket);
     }
-    bucket.quantity += line.quantity;
+    bucket.quantity = sumExact([bucket.quantity, line.quantity], SCALE.quantity);
     bucket.lineCount += 1;
     if (line.costBasis === 'SNAPSHOT' && line.lineCost !== null) {
-      bucket.cost += line.lineCost;
+      bucket.cost = sumExact([bucket.cost, line.lineCost], SCALE.unitPrice);
     } else {
       bucket.unpricedQuantity += line.quantity;
     }

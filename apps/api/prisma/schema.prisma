@@ -414,23 +414,23 @@ model ApiKey {
 /// IntegrationTenantLink — caller-supplied tenant claims are never trusted on
 /// their own.
 model IntegrationClient {
-  id                String    @id @default(uuid())
+  id               String    @id @default(uuid())
   /// NORAMEDI | PARTNER
-  kind              String
-  name              String
+  kind             String
+  name             String
   /// Expected `iss` of assertions. Unique across installations.
-  issuer            String    @unique
+  issuer           String    @unique
   /// ACTIVE | DISABLED
-  status            String    @default("ACTIVE")
+  status           String    @default("ACTIVE")
   /// Outbound webhook target (NoraStock → product). HMAC-SHA256 signed.
-  webhookUrl        String?
+  webhookUrl       String?
   /// AES-256-GCM encrypted with NORASTOCK_SECRETS_KEY (never plaintext).
-  webhookSecretEnc  String?
+  webhookSecretEnc String?
   /// Allowed scopes for service calls (e.g. stock.read, stock.consume).
-  scopes            String[]  @default([])
-  createdAt         DateTime  @default(now())
-  updatedAt         DateTime  @updatedAt
-  disabledAt        DateTime?
+  scopes           String[]  @default([])
+  createdAt        DateTime  @default(now())
+  updatedAt        DateTime  @updatedAt
+  disabledAt       DateTime?
 
   keys        IntegrationKey[]
   tenantLinks IntegrationTenantLink[]
@@ -585,17 +585,17 @@ model RefreshTokenTombstone {
 
 /// Inbound event de-duplication (transactional inbox).
 model InboxEvent {
-  id            String    @id @default(uuid())
-  integrationId String
-  eventId       String
-  eventType     String
+  id             String    @id @default(uuid())
+  integrationId  String
+  eventId        String
+  eventType      String
   organizationId String?
   /// RECEIVED | PROCESSED | REJECTED
-  status        String    @default("RECEIVED")
-  resultRef     String?
-  error         String?
-  receivedAt    DateTime  @default(now())
-  processedAt   DateTime?
+  status         String    @default("RECEIVED")
+  resultRef      String?
+  error          String?
+  receivedAt     DateTime  @default(now())
+  processedAt    DateTime?
 
   @@unique([integrationId, eventId])
 }
@@ -638,10 +638,10 @@ model InventoryItem {
   /// Total owned stock, ALWAYS in the consumption (base) unit. Written only by
   /// canonical stock movements (see modules/inventory). Custody movement never
   /// changes it.
-  currentStock    Float        @default(0)
-  minimumStock    Float        @default(0)
-  maximumStock    Float?
-  unitCost        Float?
+  currentStock    Decimal      @default(0) @db.Decimal(20, 6)
+  minimumStock    Decimal      @default(0) @db.Decimal(20, 6)
+  maximumStock    Decimal?     @db.Decimal(20, 6)
+  unitCost        Decimal?     @db.Decimal(18, 6)
   supplier        String?
   barcode         String?
   gtin            String?
@@ -657,7 +657,7 @@ model InventoryItem {
   consumptionUnitId String?
   consumptionUnit   InventoryUnit? @relation("InventoryItemConsumptionUnit", fields: [consumptionUnitId], references: [id])
   /// 1 purchaseUnit = conversionFactor consumptionUnit; must be > 0.
-  conversionFactor  Float?
+  conversionFactor  Decimal?       @db.Decimal(20, 8)
   /// QUANTITY | LOT | SERIALIZED (see services/inventory/trackingType.ts)
   trackingType      String         @default("QUANTITY")
 
@@ -703,26 +703,26 @@ model InventoryUnit {
 /// Immutable stock ledger. Rows are never updated or deleted (trigger-guarded);
 /// corrections are new compensating rows.
 model InventoryTransaction {
-  id        String        @id @default(uuid())
-  siteId    String
-  site      Site          @relation(fields: [siteId], references: [id])
-  itemId    String
-  item      InventoryItem @relation(fields: [itemId], references: [id])
+  id            String        @id @default(uuid())
+  siteId        String
+  site          Site          @relation(fields: [siteId], references: [id])
+  itemId        String
+  item          InventoryItem @relation(fields: [itemId], references: [id])
   /// in | out | adjustment
-  type      String
-  quantity  Float
-  unitCost  Float?
-  reason    String?
+  type          String
+  quantity      Decimal       @db.Decimal(20, 6)
+  unitCost      Decimal?      @db.Decimal(18, 6)
+  reason        String?
   performedById String
-  performedBy   User      @relation("InventoryPerformedBy", fields: [performedById], references: [id])
-  notes     String?
-  createdAt DateTime      @default(now())
+  performedBy   User          @relation("InventoryPerformedBy", fields: [performedById], references: [id])
+  notes         String?
+  createdAt     DateTime      @default(now())
 
   unitId             String?
-  unit               InventoryUnit?  @relation(fields: [unitId], references: [id])
-  quantityInBaseUnit Float?
+  unit               InventoryUnit?     @relation(fields: [unitId], references: [id])
+  quantityInBaseUnit Decimal?           @db.Decimal(20, 6)
   batchId            String?
-  batch              InventoryBatch? @relation(fields: [batchId], references: [id])
+  batch              InventoryBatch?    @relation(fields: [batchId], references: [id])
   locationId         String?
   location           InventoryLocation? @relation("InventoryTransactionLocation", fields: [locationId], references: [id])
 
@@ -805,7 +805,7 @@ model SupplierTransaction {
   supplier      Supplier  @relation(fields: [supplierId], references: [id])
   /// debit | credit (supplier ledger; purchasing.ts)
   type          String
-  amount        Float
+  amount        Decimal   @db.Decimal(18, 2)
   currency      String    @default("TRY")
   description   String?
   referenceType String?
@@ -828,9 +828,9 @@ model PurchaseInvoice {
   invoiceNo           String
   invoiceDate         DateTime
   dueDate             DateTime?
-  subtotal            Float              @default(0)
-  vatAmount           Float              @default(0)
-  total               Float              @default(0)
+  subtotal            Decimal            @default(0) @db.Decimal(18, 2)
+  vatAmount           Decimal            @default(0) @db.Decimal(18, 2)
+  total               Decimal            @default(0) @db.Decimal(18, 2)
   currency            String             @default("TRY")
   /// draft | approved | cancelled
   status              String             @default("draft")
@@ -867,13 +867,13 @@ model PurchaseInvoiceItem {
   inventoryItemId    String
   inventoryItem      InventoryItem   @relation(fields: [inventoryItemId], references: [id])
   description        String?
-  quantity           Float
+  quantity           Decimal         @db.Decimal(20, 6)
   unitId             String?
   unit               InventoryUnit?  @relation(fields: [unitId], references: [id])
-  quantityInBaseUnit Float?
-  unitPrice          Float
-  vatRate            Float           @default(0)
-  lineTotal          Float
+  quantityInBaseUnit Decimal?        @db.Decimal(20, 6)
+  unitPrice          Decimal         @db.Decimal(18, 6)
+  vatRate            Decimal         @default(0) @db.Decimal(7, 4)
+  lineTotal          Decimal         @db.Decimal(18, 2)
   batchLotNo         String?
   serialNo           String?
   serialNumbers      String[]        @default([])
@@ -897,9 +897,9 @@ model InventoryBatch {
   manufacturerBarcode String?
   manufactureDate     DateTime?
   expiryDate          DateTime?
-  quantity            Float         @default(0)
-  receivedQuantity    Float         @default(0)
-  unitCost            Float?
+  quantity            Decimal       @default(0) @db.Decimal(20, 6)
+  receivedQuantity    Decimal       @default(0) @db.Decimal(20, 6)
+  unitCost            Decimal?      @db.Decimal(18, 6)
   supplierId          String?
   supplier            Supplier?     @relation(fields: [supplierId], references: [id])
   receivedAt          DateTime      @default(now())
@@ -963,7 +963,7 @@ model InventoryCustodyRecord {
   physicalLocation           InventoryLocation? @relation(fields: [physicalLocationId], references: [id])
   custodianUserId            String?
   custodian                  User?              @relation("InventoryCustodian", fields: [custodianUserId], references: [id])
-  quantity                   Float              @default(1)
+  quantity                   Decimal            @default(1) @db.Decimal(20, 6)
   isActive                   Boolean            @default(true)
   pendingAcceptanceForUserId String?
   pendingAcceptanceFor       User?              @relation("InventoryPendingAcceptance", fields: [pendingAcceptanceForUserId], references: [id])
@@ -1003,20 +1003,20 @@ model InventoryCustodyEvent {
   fromPhysicalLocation   InventoryLocation?     @relation("InventoryEventFromLocation", fields: [fromPhysicalLocationId], references: [id])
   toPhysicalLocationId   String?
   toPhysicalLocation     InventoryLocation?     @relation("InventoryEventToLocation", fields: [toPhysicalLocationId], references: [id])
-  quantity               Float
+  quantity               Decimal                @db.Decimal(20, 6)
   reason                 String?
   peerCustodyRecordId    String?
   requestId              String?
 
   /// Opaque, pseudonymous subject reference supplied by an integrated product
   /// (e.g. NoraMedi patient token). NoraStock cannot resolve it to a person.
-  subjectRef         String?
-  externalSource     String?
-  externalRefType    String?
-  externalRefId      String?
-  externalGroupRef   String?
+  subjectRef       String?
+  externalSource   String?
+  externalRefType  String?
+  externalRefId    String?
+  externalGroupRef String?
   /// Opaque visit/appointment/work-order reference.
-  externalVisitRef   String?
+  externalVisitRef String?
 
   overrideReason String?
   isOverride     Boolean  @default(false)
@@ -1073,8 +1073,8 @@ model InventoryCountLine {
   item                    InventoryItem         @relation(fields: [itemId], references: [id])
   batchId                 String?
   batch                   InventoryBatch?       @relation(fields: [batchId], references: [id])
-  expectedQuantity        Float
-  countedQuantity         Float
+  expectedQuantity        Decimal               @db.Decimal(20, 6)
+  countedQuantity         Decimal               @db.Decimal(20, 6)
   note                    String?
   createdAt               DateTime              @default(now())
   updatedAt               DateTime              @updatedAt
@@ -1112,7 +1112,7 @@ model ConsumptionKitLine {
   itemId   String
   item     InventoryItem  @relation(fields: [itemId], references: [id])
   /// In the item's consumption (base) unit.
-  quantity Float
+  quantity Decimal        @db.Decimal(20, 6)
 
   @@unique([kitId, itemId])
 }
@@ -1121,30 +1121,30 @@ model ConsumptionKitLine {
 /// reservation never changes currentStock; it lowers `available` for new
 /// reservations/consumption checks and is released or fulfilled exactly once.
 model StockReservation {
-  id             String          @id @default(uuid())
-  siteId         String
-  site           Site            @relation(fields: [siteId], references: [id])
-  itemId         String
-  item           InventoryItem   @relation(fields: [itemId], references: [id])
-  batchId        String?
-  batch          InventoryBatch? @relation(fields: [batchId], references: [id])
-  quantity       Float
+  id                 String          @id @default(uuid())
+  siteId             String
+  site               Site            @relation(fields: [siteId], references: [id])
+  itemId             String
+  item               InventoryItem   @relation(fields: [itemId], references: [id])
+  batchId            String?
+  batch              InventoryBatch? @relation(fields: [batchId], references: [id])
+  quantity           Decimal         @db.Decimal(20, 6)
   /// Lines reserved together by one request share a groupId.
-  groupId        String
+  groupId            String
   /// ACTIVE | FULFILLED | RELEASED | EXPIRED
-  status         String          @default("ACTIVE")
-  externalSource String?
-  externalRefType String?
-  externalRefId  String?
+  status             String          @default("ACTIVE")
+  externalSource     String?
+  externalRefType    String?
+  externalRefId      String?
   /// Opaque grouping / service refs, carried to the movements on commit.
   externalGroupRef   String?
   externalServiceRef String?
-  idempotencyKey String?
-  expiresAt      DateTime?
-  createdById    String
-  createdAt      DateTime        @default(now())
-  updatedAt      DateTime        @updatedAt
-  closedAt       DateTime?
+  idempotencyKey     String?
+  expiresAt          DateTime?
+  createdById        String
+  createdAt          DateTime        @default(now())
+  updatedAt          DateTime        @updatedAt
+  closedAt           DateTime?
 
   @@unique([siteId, idempotencyKey])
   @@index([siteId, itemId, status])

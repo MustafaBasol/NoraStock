@@ -40,6 +40,7 @@
 
 import { Prisma } from '@prisma/client';
 import prisma from '../../db.js';
+import type { Tx as DbTx } from '../../db.js';
 import { auditFromRequest, writeAuditLogInTx, type AuditInput } from '../../audit/auditLog.js';
 import { enqueueOutboxEvent } from '../../integration/outbox.js';
 import {
@@ -54,6 +55,7 @@ import { generateParcelQrCode } from './scanResolver.js';
 import { planSerializedUnits, SerializedUnitPlanError } from './trackingType.js';
 import { assertQuantityPrecision } from './quantityPrecision.js';
 import { reservedByItem } from '../consumption/common.js';
+import { SCALE, sumExact, mulRound, roundTo, subRound, toDecimal } from '../../lib/decimalMath.js';
 
 // ── Errors ───────────────────────────────────────────────────────────────
 
@@ -187,7 +189,8 @@ export function computeUnitCostPerBaseUnit(params: {
   if (role === 'purchase') {
     // computeQuantityInBaseUnit already validates conversionFactor for the
     // 'purchase' role before this is ever reached in the real call site.
-    return unitPrice / (conversionFactor as number);
+    // Exact decimal division, quantised once to the unit-cost scale (NUMERIC(18,6)).
+    return roundTo(toDecimal(unitPrice).div(toDecimal(conversionFactor as number)), SCALE.unitPrice);
   }
   return unitPrice;
 }
@@ -252,7 +255,7 @@ export function addDays(date: Date, days: number): Date {
  * that function documents.
  */
 async function recordPurchaseReceiptCustody(
-  tx: Prisma.TransactionClient,
+  tx: DbTx,
   args: {
     siteId: string;
     itemId: string;
@@ -345,11 +348,16 @@ function planReceiptUnits(
     // Each unit carries 1 base unit, and correspondingly 1/N of the line's
     // own entered quantity — so the N rows still sum to exactly what the line
     // said, in both units, and a cancellation reversing all N nets to zero.
-    const perUnitLineQuantity = line.quantity / plan.length;
-    return plan.map((unit) => ({
+    // NUMERIC(20,6) cannot hold 1/3, so the shares are quantised and the LAST
+    // unit takes the remainder: the N rows sum to EXACTLY the line quantity.
+    const perUnitLineQuantity = roundTo(toDecimal(line.quantity).div(plan.length), SCALE.quantity);
+    return plan.map((unit, index) => ({
       batch: { lotNo: null, serialNo: unit.serialNo },
       quantityInBaseUnit: 1,
-      lineQuantity: perUnitLineQuantity,
+      lineQuantity:
+        index === plan.length - 1
+          ? subRound(line.quantity, mulRound(perUnitLineQuantity, plan.length - 1, SCALE.quantity), SCALE.quantity)
+          : perUnitLineQuantity,
     }));
   }
 
@@ -672,7 +680,7 @@ export async function cancelPurchaseInvoice(args: {
         // cancellation either (the item row is already FOR UPDATE-locked above, the lock reservations are computed under).
         const reservedNow = (await reservedByItem(tx, siteId, [originalTx.itemId], new Date())).get(originalTx.itemId) ?? 0;
         const stockUpdate = await tx.inventoryItem.updateMany({
-          where: { id: originalTx.itemId, siteId, currentStock: { gte: reduceBy + reservedNow } },
+          where: { id: originalTx.itemId, siteId, currentStock: { gte: sumExact([reduceBy, reservedNow], SCALE.quantity) } },
           data: { currentStock: { decrement: reduceBy } },
         });
         if (stockUpdate.count !== 1) {
@@ -725,7 +733,7 @@ export async function cancelPurchaseInvoice(args: {
               },
             });
         if (custodyRecord && custodyRecord.quantity >= reduceBy) {
-          const remaining = custodyRecord.quantity - reduceBy;
+          const remaining = subRound(custodyRecord.quantity, reduceBy, SCALE.quantity);
           await tx.inventoryCustodyRecord.update({
             where: { id: custodyRecord.id },
             data: { quantity: remaining, isActive: remaining > 0, lastEventAt: new Date() },

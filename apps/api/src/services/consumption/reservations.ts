@@ -15,6 +15,7 @@ import prisma, { type Tx } from '../../db.js';
 import { writeAuditLogInTx } from '../../audit/auditLog.js';
 import { enqueueOutboxEvent } from '../../integration/outbox.js';
 import { StockError, aggregateRequirements, evaluateRequirements, lockItems, lockKey, requestHash, actorAuditMeta, toSummary, withIdempotency, type Actor } from './common.js';
+import { SCALE, sumExact } from '../../lib/decimalMath.js';
 import { expandRequirements, externalFields, recordOutMovement, type RequirementSource } from './consume.js';
 
 export type ReserveInput = RequirementSource & {
@@ -150,7 +151,7 @@ export async function commitReservation(input: GroupScope & { actor: Actor; idem
     if (claimed.count !== rows.length) throw new StockError(409, 'RESERVATION_NOT_ACTIVE', 'Reservation changed concurrently', {});
 
     const byItem = new Map<string, number>();
-    for (const r of rows) byItem.set(r.itemId, (byItem.get(r.itemId) ?? 0) + r.quantity);
+    for (const r of rows) byItem.set(r.itemId, sumExact([byItem.get(r.itemId) ?? 0, r.quantity], SCALE.quantity));
     const itemIds = [...byItem.keys()];
     await lockItems(tx, input.siteId, itemIds);
     const items = await tx.inventoryItem.findMany({

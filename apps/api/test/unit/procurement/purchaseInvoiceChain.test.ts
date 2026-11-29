@@ -935,7 +935,7 @@ test('SERIALIZED materializes N units of quantity 1 through the ONE canonical pl
   // of quantity N and ONE custody record of quantity N.
   assert.match(planBlock, /planSerializedUnits\(\{/);
   assert.match(planBlock, /quantityInBaseUnit: 1,/);
-  assert.match(planBlock, /const perUnitLineQuantity = line\.quantity \/ plan\.length;/);
+  assert.match(planBlock, /const perUnitLineQuantity = roundTo\(toDecimal\(line\.quantity\)\.div\(plan\.length\), SCALE\.quantity\);/);
   // ...and the receipt loop writes one batch + one custody record + one
   // InventoryTransaction PER unit, so every unit is individually reversible.
   assert.match(approveBlock, /for \(const unit of unitPlan\) \{/);
@@ -1097,7 +1097,7 @@ test('cancelPurchaseInvoice refuses to cancel an already-cancelled invoice', () 
 });
 
 test('cancelPurchaseInvoice guards the reversal so it can never drive stock/batch quantity negative', () => {
-  assert.match(cancelBlock, /currentStock:\s*\{\s*gte:\s*reduceBy\s*\+\s*reservedNow\s*\}/);
+  assert.match(cancelBlock, /currentStock:\s*\{\s*gte:\s*sumExact\(\[reduceBy,\s*reservedNow\],\s*SCALE\.quantity\)\s*\}/);
   assert.match(cancelBlock, /quantity:\s*\{\s*gte:\s*reduceBy\s*\}/);
   assert.match(cancelBlock, /throw new PurchaseInvoiceCancellationStockShortfallError/);
 });

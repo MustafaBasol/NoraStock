@@ -115,6 +115,7 @@ import prisma from '../../db.js';
 import { getSiteTimezone, getZonedDateTimeParts, localDateTimeToClinicDate } from './siteTimezone.js';
 import { isExpired, isExpiringSoon, DEFAULT_EXPIRY_WARNING_DAYS } from './batchService.js';
 import { consumptionPredicateSql } from './consumptionClassification.js';
+import { SCALE, mulRound, subRound, sumExact } from '../../lib/decimalMath.js';
 import { notFullyReversedSql } from './netConsumption.js';
 
 export { DEFAULT_EXPIRY_WARNING_DAYS };
@@ -424,7 +425,7 @@ export function assembleInventoryRiskRows(input: AssembleInventoryRiskRowsInput)
     if (riskType === null) continue;
 
     const unitCost = batch.unitCost ?? item.unitCost ?? null;
-    const exposureValue = unitCost !== null ? batch.quantity * unitCost : null;
+    const exposureValue = unitCost !== null ? mulRound(batch.quantity, unitCost, SCALE.unitPrice) : null;
 
     if (riskType === 'UNKNOWN_EXPIRY') {
       rows.push({
@@ -488,7 +489,7 @@ export function assembleInventoryRiskRows(input: AssembleInventoryRiskRowsInput)
     if (dead === null) continue;
 
     const unitCost = item.unitCost ?? null;
-    const exposureValue = unitCost !== null ? item.currentStock * unitCost : null;
+    const exposureValue = unitCost !== null ? mulRound(item.currentStock, unitCost, SCALE.unitPrice) : null;
 
     rows.push({
       itemId: item.id,
@@ -634,7 +635,7 @@ export function summariseInventoryRisks(
       // Batch-level rows never overlap each other (see UNIQUE-EXPOSURE FOLD
       // above) — sum directly.
       if (row.exposureValue !== null) {
-        summary.exposureValue += row.exposureValue;
+        summary.exposureValue = sumExact([summary.exposureValue, row.exposureValue], SCALE.unitPrice);
       } else {
         summary.exposureValueComplete = false;
       }
@@ -642,11 +643,11 @@ export function summariseInventoryRisks(
     }
 
     const flaggedBatchQty = flaggedBatchQtyByItem.get(row.itemId) ?? 0;
-    const remainderQty = Math.max(0, row.currentStock - flaggedBatchQty);
+    const remainderQty = Math.max(0, subRound(row.currentStock, flaggedBatchQty, SCALE.quantity));
     if (remainderQty === 0) continue; // fully covered by this item's batch-level row(s), already summed above
 
     if (row.unitCost !== null) {
-      summary.exposureValue += remainderQty * row.unitCost;
+      summary.exposureValue = sumExact([summary.exposureValue, mulRound(remainderQty, row.unitCost, SCALE.unitPrice)], SCALE.unitPrice);
     } else {
       summary.exposureValueComplete = false;
     }

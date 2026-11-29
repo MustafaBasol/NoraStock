@@ -32,6 +32,7 @@
 import express, { Response } from 'express';
 import { Prisma } from '@prisma/client';
 import prisma from '../db.js';
+import { SCALE, subRound } from '../lib/decimalMath.js';
 import type { AuthRequest } from '../auth/types.js';
 import { requireInventoryProPermission, inventoryContext } from '../middleware/inventoryAuth.js';
 import { safeErrorFields } from '../utils/safeError.js';
@@ -278,7 +279,7 @@ router.get(
           totalInventoryValue: canCost ? Number(totalInventoryValueRows?.[0]?.value ?? 0) : null,
           criticalStockItemCount: Number(criticalStockRows[0]?.count ?? 0n),
           expiringLotsWithin60Days: expiringLotsCount,
-          openSupplierPayable: canReport ? debitTotal - creditTotal : null,
+          openSupplierPayable: canReport ? subRound(debitTotal, creditTotal, SCALE.money) : null,
           consumptionCostThisMonth: canCost ? Number(consumptionCostThisMonthRows?.[0]?.cost ?? 0) : null,
           activeCustodyCount: canLocation ? activeCustodyCount : null,
         },

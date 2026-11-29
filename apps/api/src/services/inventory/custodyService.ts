@@ -47,6 +47,7 @@ import { Prisma } from '@prisma/client';
 import { runWithAuditedRawSql } from './custodyRawSql.js';
 import prisma, { type Tx } from '../../db.js';
 import { lockItemAndReadReserved } from '../consumption/common.js';
+import type { Tx as DbTx } from '../../db.js';
 import { writeAuditLogInTx } from './custodyAudit.js';
 import { enqueueOutboxEvent } from '../../integration/outbox.js';
 import { ORG_WIDE_ROLES, type StockRole } from '../../permissions/roles.js';
@@ -66,6 +67,10 @@ import { notifyCustodyAssignment, type CustodyAssignmentKind } from './custodyNo
 import { generateParcelQrCode } from './scanResolver.js';
 import { assertBatchUsable, isExpired, ExpiredBatchUsageBlockedError } from './batchService.js';
 import { assertQuantityPrecision, QuantityPrecisionInvalidError } from './quantityPrecision.js';
+import { SCALE, subRound, sumExact } from '../../lib/decimalMath.js';
+
+/** Exact a + b at the quantity scale (NUMERIC(20,6)). */
+const addQ = (a: number, b: number): number => sumExact([a, b], SCALE.quantity);
 import {
   computeUnmaterializedBatchStock,
   computeUnmaterializedWarehouseStock,
@@ -88,7 +93,7 @@ import {
   type ManualOutUnitEligibilityCode,
 } from './manualStockOutReconciliation.js';
 
-type TxClient = Prisma.TransactionClient;
+type TxClient = DbTx;
 
 /**
  * Outbox: every InventoryTransaction this module writes announces itself in the SAME transaction
@@ -724,7 +729,7 @@ async function applyMovementOrSplit(
     throw new CustodyServiceError(decision.code, decision.message, 409);
   }
 
-  const remaining = row.quantity - qty;
+  const remaining = subRound(row.quantity, qty, SCALE.quantity);
 
   const updatedSource = await tx.inventoryCustodyRecord.update({
     where: { id: row.id },
@@ -1259,7 +1264,7 @@ async function applySplitLocationTransfer(
   reason: string | null,
 ): Promise<LocationTransferResult> {
   const fromLocationId = row.physicalLocationId as string;
-  const remaining = row.quantity - qty;
+  const remaining = subRound(row.quantity, qty, SCALE.quantity);
 
   await tx.inventoryCustodyRecord.update({
     where: { id: row.id },
@@ -2720,7 +2725,7 @@ async function applyUnitMaterialization(
   created: MaterializedUnit[];
 }> {
     const { siteId } = actor;
-    const remaining = row.quantity - quantity;
+    const remaining = subRound(row.quantity, quantity, SCALE.quantity);
     const now = new Date();
 
     // The aggregate keeps its own qrCode while it still represents
@@ -3849,7 +3854,7 @@ export async function consumeCustody(args: CustodyActorContext & {
       // Accounting review 2026-11 (M6): stock promised to ACTIVE integration reservations is not available to a custody consume
       // (decisions.md row 26). Practitioners keep consuming directly from the warehouse (row 10); only the reserved part is protected.
       const itemUpdate = await tx.inventoryItem.updateMany({
-        where: { id: result.before.itemId, siteId: args.siteId, currentStock: { gte: qty + reservedNow } },
+        where: { id: result.before.itemId, siteId: args.siteId, currentStock: { gte: sumExact([qty, reservedNow], SCALE.quantity) } },
         data: { currentStock: { decrement: qty } },
       });
       if (itemUpdate.count !== 1) {
@@ -4086,7 +4091,7 @@ export async function approveLossReport(args: CustodyActorContext & {
       // (decisions.md row 26). The loss REPORT stays recorded; the approval can be retried once the reservation is released,
       // committed or expired.
       const itemUpdate = await tx.inventoryItem.updateMany({
-        where: { id: result.before.itemId, siteId: args.siteId, currentStock: { gte: qty + reservedNow } },
+        where: { id: result.before.itemId, siteId: args.siteId, currentStock: { gte: sumExact([qty, reservedNow], SCALE.quantity) } },
         data: { currentStock: { decrement: qty } },
       });
       if (itemUpdate.count !== 1) {
@@ -4563,7 +4568,7 @@ async function readGroupCustodyRows(
       // count it as one already carrying one — it is simply somewhere else.
       // (STAFF, PRACTITIONER, IN_TRANSIT, RETURN_PENDING — every non-terminal
       // held/in-flight location; terminal ones are already `isActive: false`.)
-      heldOutsideWarehouse += row.quantity;
+      heldOutsideWarehouse = addQ(heldOutsideWarehouse, row.quantity);
       continue;
     }
     const entry = { id: row.id, qrCode: row.qrCode, quantity: row.quantity };
@@ -4588,9 +4593,9 @@ async function readGroupCustodyRows(
  */
 function deriveGroupState(rows: GroupCustodyRows, ownedQuantity: number): WarehouseLabelState {
   let labeledWarehouseQuantity = 0;
-  for (const row of rows.labeled) labeledWarehouseQuantity += row.quantity;
+  for (const row of rows.labeled) labeledWarehouseQuantity = addQ(labeledWarehouseQuantity, row.quantity);
   let aggregateWarehouseQuantity = 0;
-  for (const row of rows.aggregates) aggregateWarehouseQuantity += row.quantity;
+  for (const row of rows.aggregates) aggregateWarehouseQuantity = addQ(aggregateWarehouseQuantity, row.quantity);
 
   return computeWarehouseLabelState({
     ownedQuantity,
@@ -4681,9 +4686,7 @@ export async function listWarehouseLabelGroups(args: {
 }
 
 function sumQuantity(rows: Array<{ quantity: number }>): number {
-  let total = 0;
-  for (const row of rows) total += row.quantity;
-  return total;
+  return sumExact(rows.map((row) => row.quantity), SCALE.quantity);
 }
 
 function toLabelGroup(
@@ -4797,7 +4800,7 @@ async function resolveGroupSpecs(
       batchCustodyQuantity: batchCustody._sum.quantity ?? 0,
     });
     const granted = Math.min(batchRemainder, itemBudget);
-    itemBudget -= granted;
+    itemBudget = subRound(itemBudget, granted, SCALE.quantity);
 
     // `ownedQuantity` is reduced to exactly what this batch may account for:
     // its already-backed quantity plus the share of the item budget it was
@@ -4810,7 +4813,7 @@ async function resolveGroupSpecs(
       expiryDate: batch.expiryDate,
       isExpired: isExpired(batch, now),
       batchFilter: { batchId: batch.id },
-      ownedQuantity: (batchCustody._sum.quantity ?? 0) + granted,
+      ownedQuantity: addQ(batchCustody._sum.quantity ?? 0, granted),
     });
   }
 
@@ -5260,14 +5263,14 @@ export async function listCustodySummary(args: {
       byGroup.set(groupKey, entry);
     }
     const quantity = row._sum.quantity ?? 0;
-    entry.totalActiveQuantity += quantity;
+    entry.totalActiveQuantity = addQ(entry.totalActiveQuantity, quantity);
     entry.recordCount += row._count._all;
-    if (row.location === 'WAREHOUSE') entry.warehouseQuantity += quantity;
-    else if (row.location === 'IN_TRANSIT') entry.inTransitQuantity += quantity;
-    else if (row.location === 'RETURN_PENDING') entry.returnPendingQuantity += quantity;
+    if (row.location === 'WAREHOUSE') entry.warehouseQuantity = addQ(entry.warehouseQuantity, quantity);
+    else if (row.location === 'IN_TRANSIT') entry.inTransitQuantity = addQ(entry.inTransitQuantity, quantity);
+    else if (row.location === 'RETURN_PENDING') entry.returnPendingQuantity = addQ(entry.returnPendingQuantity, quantity);
     // STAFF and PRACTITIONER are both "someone is holding this" — the board's
     // "Zimmetli" column — and the exact role is in the custodian breakdown.
-    else entry.assignedQuantity += quantity;
+    else entry.assignedQuantity = addQ(entry.assignedQuantity, quantity);
   }
 
   const capped = byGroup.size > CUSTODY_SUMMARY_LIMIT;
@@ -5559,8 +5562,8 @@ export async function readManualOutSources(args: { siteId: string; itemId: strin
   const aggregateByBatch = new Map<string, number>();
   for (const row of rows) {
     if (isAggregateQuantity(row.quantity)) {
-      aggregateQuantity += row.quantity;
-      if (row.batchId) aggregateByBatch.set(row.batchId, (aggregateByBatch.get(row.batchId) ?? 0) + row.quantity);
+      aggregateQuantity = addQ(aggregateQuantity, row.quantity);
+      if (row.batchId) aggregateByBatch.set(row.batchId, addQ(aggregateByBatch.get(row.batchId) ?? 0, row.quantity));
       continue;
     }
     units.push({

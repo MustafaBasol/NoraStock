@@ -134,6 +134,7 @@ import { enqueueOutboxEvent } from '../../integration/outbox.js';
 import { resolveScan, type ScanMatch } from './scanResolver.js';
 import { readManualOutUnlabeledCapacityInTx } from './custodyService.js';
 import { assertQuantityPrecision, QuantityPrecisionInvalidError, type QuantityPrecisionSubject } from './quantityPrecision.js';
+import { SCALE, subRound } from '../../lib/decimalMath.js';
 
 export type CountScopeType = 'SITE' | 'LOCATION' | 'CATEGORY';
 export type CountSessionStatus = 'open' | 'submitted' | 'approved' | 'cancelled';
@@ -783,7 +784,7 @@ function lineToResult(line: {
     batchId: line.batchId,
     expectedQuantity: line.expectedQuantity,
     countedQuantity: line.countedQuantity,
-    variance: line.countedQuantity - line.expectedQuantity,
+    variance: subRound(line.countedQuantity, line.expectedQuantity, SCALE.quantity),
     transactionId: line.adjustmentTransactionId,
   };
 }
@@ -845,7 +846,7 @@ export async function approveCountSession(siteId: string, sessionId: string, act
     }
 
     for (const line of preCheck.lines) {
-      const variance = line.countedQuantity - line.expectedQuantity;
+      const variance = subRound(line.countedQuantity, line.expectedQuantity, SCALE.quantity);
       if (variance === 0) {
         finalLines.push(lineToResult(line));
         continue;

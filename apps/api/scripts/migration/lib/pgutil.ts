@@ -12,12 +12,17 @@ function iso1114(v: string): string {
   return new Date(v.replace(' ', 'T') + 'Z').toISOString();
 }
 
+/** NUMERIC (oid 1700) arrives as text from node-pg; the importer/reconciler compare quantities as JS numbers (NUMERIC(20,6) is exact in a double up to 15 significant digits). */
+function parseNumeric(v: string): number {
+  return Number(v);
+}
+
 export function newClient(connectionString: string, applicationName: string): pg.Client {
   return new pg.Client({
     connectionString,
     application_name: applicationName,
     types: {
-      getTypeParser: ((oid: number, format?: 'text' | 'binary') => (oid === 1114 ? iso1114 : pg.types.getTypeParser(oid, format as 'text'))) as never,
+      getTypeParser: ((oid: number, format?: 'text' | 'binary') => (oid === 1114 ? iso1114 : oid === 1700 ? parseNumeric : pg.types.getTypeParser(oid, format as 'text'))) as never,
     },
   });
 }

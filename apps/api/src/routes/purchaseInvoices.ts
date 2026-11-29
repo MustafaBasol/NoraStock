@@ -29,6 +29,7 @@ import { requireProcurementPermission, inventoryContext } from '../middleware/in
 import { getParam } from '../utils/helpers.js';
 import { auditFromRequest, writeAuditLogInTx } from '../audit/auditLog.js';
 import { isSafeStorageKey, toCanonicalMinorUnits } from '../services/inventory/procurementSupport.js';
+import { SCALE, mulRound, roundQuantity, roundTo, roundUnitPrice, sumExact } from '../lib/decimalMath.js';
 import { safeErrorFields } from '../utils/safeError.js';
 import {
   approvePurchaseInvoice,
@@ -125,6 +126,9 @@ export class LineTraceabilityValidationError extends Error {
   }
 }
 
+/** NUMERIC(18,2) holds < 1e16; one line is capped well below so a whole invoice of lines cannot overflow. */
+const MAX_LINE_AMOUNT = 1e12;
+
 export function parseLines(raw: unknown): LineInput[] {
   if (!Array.isArray(raw) || raw.length === 0) {
     throw new LineValidationError('items must be a non-empty array');
@@ -133,17 +137,22 @@ export function parseLines(raw: unknown): LineInput[] {
     if (!line || typeof line !== 'object') throw new LineValidationError(`items[${idx}] must be an object`);
     const inventoryItemId = line.inventoryItemId != null ? String(line.inventoryItemId) : '';
     if (!inventoryItemId) throw new LineValidationError(`items[${idx}].inventoryItemId is required`);
-    const quantity = Number(line.quantity);
+    // NORASTOCK-DECIMAL: every figure is quantised to its NUMERIC scale HERE, so the
+    // value that is validated, totalled and persisted is one and the same number.
+    const quantity = Number.isFinite(Number(line.quantity)) ? roundQuantity(Number(line.quantity)) : NaN;
     if (!Number.isFinite(quantity) || quantity <= 0 || quantity > 1e9) throw new LineValidationError(`items[${idx}].quantity must be a positive number of at most 1e9`);
-    const unitPrice = Number(line.unitPrice);
+    const unitPrice = Number.isFinite(Number(line.unitPrice)) ? roundUnitPrice(Number(line.unitPrice)) : NaN;
     if (!Number.isFinite(unitPrice) || unitPrice < 0 || unitPrice > 1e9) throw new LineValidationError(`items[${idx}].unitPrice must be a non-negative number of at most 1e9`);
-    const vatRate = line.vatRate != null ? Number(line.vatRate) : 0;
+    const vatRate = line.vatRate != null && Number.isFinite(Number(line.vatRate)) ? roundTo(Number(line.vatRate), SCALE.vatRate) : line.vatRate != null ? NaN : 0;
     // vatRate is a FRACTION (0.20 = 20%), matching schema.prisma's comment-free
     // but consistently-used convention across this file. 1 (100%) is the
     // highest rate that can ever be meaningful; anything above it is a unit
     // mistake (e.g. a caller sending "20" instead of "0.20"), not a real tax.
     if (!Number.isFinite(vatRate) || vatRate < 0 || vatRate > 1) {
       throw new LineValidationError(`items[${idx}].vatRate must be between 0 and 1`);
+    }
+    if (mulRound(quantity, unitPrice, SCALE.money) >= MAX_LINE_AMOUNT) {
+      throw new LineValidationError(`items[${idx}] amount (quantity x unitPrice) must be below ${MAX_LINE_AMOUNT}`);
     }
     // SHAPE only. Whether the COUNT matches the line's unit count, and
     // whether the entries are unique, is decided at APPROVAL by the single
@@ -215,13 +224,17 @@ export function roundMoney(amount: number): number {
  */
 export function computeTotals(lines: LineInput[]) {
   const withTotals = lines.map((line) => {
-    const net = roundMoney(line.quantity * line.unitPrice);
-    const vat = roundMoney(net * (line.vatRate ?? 0));
-    return { ...line, netAmount: net, vatAmount: vat, lineTotal: roundMoney(net + vat) };
+    // NORASTOCK-DECIMAL: the products are EXACT decimal arithmetic (never a
+    // double multiplication) rounded half-up to cents once per amount - the
+    // same rule as before, minus the float representation error. The header
+    // sums are exact sums of the already-rounded per-line amounts.
+    const net = mulRound(line.quantity, line.unitPrice, SCALE.money);
+    const vat = mulRound(net, line.vatRate ?? 0, SCALE.money);
+    return { ...line, netAmount: net, vatAmount: vat, lineTotal: sumExact([net, vat], SCALE.money) };
   });
-  const subtotal = withTotals.reduce((sum, l) => sum + toCanonicalMinorUnits(l.netAmount), 0) / 100;
-  const vatAmount = withTotals.reduce((sum, l) => sum + toCanonicalMinorUnits(l.vatAmount), 0) / 100;
-  const total = withTotals.reduce((sum, l) => sum + toCanonicalMinorUnits(l.lineTotal), 0) / 100;
+  const subtotal = sumExact(withTotals.map((l) => l.netAmount), SCALE.money);
+  const vatAmount = sumExact(withTotals.map((l) => l.vatAmount), SCALE.money);
+  const total = sumExact(withTotals.map((l) => l.lineTotal), SCALE.money);
   return { lines: withTotals, subtotal, vatAmount, total };
 }
 
