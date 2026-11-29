@@ -423,6 +423,21 @@ describe('GET /items and /movements', () => {
     expect(nativeRow.performedByExternalSubject).toBeNull();
     expect(nativeRow.external).toBeNull();
 
+    // Resume semantics: lastCursor is the resume point; hasMore mirrors nextCursor; an empty
+    // page echoes the request cursor; overlapSeconds re-reads a window behind the cursor.
+    const full = await api(owner).get('/api/integration/v1/movements').query({ limit: 500 });
+    expect(full.body.hasMore).toBe(false);
+    expect(full.body.nextCursor).toBeNull();
+    expect(full.body.lastCursor).toEqual(expect.any(String));
+    const empty = await api(owner).get('/api/integration/v1/movements').query({ cursor: full.body.lastCursor });
+    expect(empty.body.movements).toHaveLength(0);
+    expect(empty.body.lastCursor).toBe(full.body.lastCursor);
+    const overlap = await api(owner).get('/api/integration/v1/movements').query({ cursor: full.body.lastCursor, overlapSeconds: 3600 });
+    expect(overlap.body.movements.length).toBe(7);
+    const p1 = await api(owner).get('/api/integration/v1/movements').query({ limit: 3 });
+    expect(p1.body.hasMore).toBe(true);
+    expect(p1.body.lastCursor).toBe(p1.body.nextCursor);
+
     // A site-scoped user only sees the sites they can access.
     const mine = await api(dentist).get('/api/integration/v1/movements').query({ limit: 100 });
     expect(mine.body.movements.every((m: { siteId: string }) => m.siteId === t.s1)).toBe(true);

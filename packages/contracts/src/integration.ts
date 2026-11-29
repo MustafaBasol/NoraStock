@@ -190,7 +190,10 @@ export type ReversalResponse = { reversalMovementId: string; originalMovementId:
 // Reversal = compensating 'in' movement, referenceType 'REVERSAL', referenceId = original. Only 'out' movements
 // created by the same integration may be reversed, at most once (409 ALREADY_REVERSED).
 
-// ── GET /api/integration/v1/movements?cursor=&limit=  (projection feed, ordered, at-least-once)
+// ── GET /api/integration/v1/movements?cursor=&limit=&overlapSeconds=  (projection feed, ordered, at-least-once)
+// Page with `nextCursor` while `hasMore`; persist `lastCursor` as the resume point. When resuming a LATER sync,
+// pass overlapSeconds (recommended 300): rows are ordered by their transaction start time, so a long-running
+// transaction can commit rows behind an already-passed cursor. Consumers must upsert by movementId.
 export type MovementFeedResponse = {
   movements: Array<
     MovementSummary & {
@@ -205,7 +208,12 @@ export type MovementFeedResponse = {
       performedByExternalSubject: string | null;
     }
   >;
+  /** Cursor of the next page; null on the last page. */
   nextCursor: string | null;
+  /** true when another page is available now. */
+  hasMore: boolean;
+  /** Resume point for the next sync (last row of this page, or the request cursor when the page is empty). */
+  lastCursor: string | null;
 };
 
 // ── GET /api/integration/v1/items?siteRef=&q=&ids=  (lookup for clinical UIs)

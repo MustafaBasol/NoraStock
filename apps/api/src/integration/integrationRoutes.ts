@@ -399,8 +399,16 @@ router.get(
 
     const limit = Math.min(Math.max(Number(queryString(req.query.limit) ?? 100) || 100, 1), 500);
     const cursorRaw = queryString(req.query.cursor);
-    const cursor = cursorRaw ? decodeCursor(cursorRaw) : null;
-    if (cursorRaw && !cursor) throw new HttpError(400, 'INVALID_CURSOR', 'Invalid cursor');
+    const decoded = cursorRaw ? decodeCursor(cursorRaw) : null;
+    if (cursorRaw && !decoded) throw new HttpError(400, 'INVALID_CURSOR', 'Invalid cursor');
+    // Resume with an overlap window: createdAt is the inserting transaction's
+    // start time, so a long transaction can commit rows "behind" a cursor the
+    // consumer already passed. Re-reading the window is safe (consumers upsert
+    // by movement id).
+    const overlapSeconds = Math.min(Math.max(Number(queryString(req.query.overlapSeconds) ?? 0) || 0, 0), 3600);
+    const cursor = decoded && overlapSeconds > 0
+      ? { createdAt: new Date(decoded.createdAt.getTime() - overlapSeconds * 1000), id: '' }
+      : decoded;
     const rows = await prisma.inventoryTransaction.findMany({
       where: {
         siteId: { in: allowed.map((l) => l.siteId) },
@@ -437,6 +445,8 @@ router.get(
         };
       }),
       nextCursor: rows.length > limit && page.length > 0 ? encodeCursor(page[page.length - 1]!.createdAt, page[page.length - 1]!.id) : null,
+      hasMore: rows.length > limit,
+      lastCursor: page.length > 0 ? encodeCursor(page[page.length - 1]!.createdAt, page[page.length - 1]!.id) : (cursorRaw ?? null),
     };
     res.json(out);
   }),
