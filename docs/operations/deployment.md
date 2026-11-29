@@ -36,13 +36,13 @@ backup must be reconciled — see runbook).
 
 | Variable | Notes |
 |---|---|
-| `NODE_ENV=production` | refuses to start with development secrets |
+| `NODE_ENV=production` | required (no default); refuses development secrets, a missing `METRICS_TOKEN`, and http/localhost origins |
 | `DATABASE_URL` | dedicated NoraStock database |
 | `NORASTOCK_JWT_SECRET` | ≥ 32 random chars; rotation invalidates access tokens (≤ 15 min) |
 | `NORASTOCK_SECRETS_KEY` | 32-byte base64; encrypts webhook secrets at rest — rotation requires re-encryption (runbook) |
-| `WEB_ORIGIN`, `PUBLIC_BASE_URL` | public app URL (launch links, invitation links) |
+| `WEB_ORIGIN`, `PUBLIC_BASE_URL` | public https app URL (launch links, invitation links) |
 | `CORS_EXTRA_ORIGINS` | normally empty (NoraMedi integration is server-to-server) |
 | `ALLOW_SELF_SIGNUP` | `false` until commercial launch, if desired |
-| `METRICS_TOKEN` | protect `/metrics` |
+| `METRICS_TOKEN` | required in production; protects `/metrics` |
 
 Never copy NoraMedi production configuration into NoraStock.

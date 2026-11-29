@@ -5,7 +5,7 @@ Requirements: Node 22+, PostgreSQL 16 (local or `docker compose up postgres`), n
 ```bash
 git clone https://github.com/MustafaBasol/NoraStock.git && cd NoraStock
 npm ci
-cp .env.example apps/api/.env          # adjust DATABASE_URL if needed
+cp .env.example apps/api/.env          # adjust DATABASE_URL if needed; NODE_ENV must be set (development)
 ```
 
 Database (local PostgreSQL):
