@@ -485,6 +485,29 @@ model IntegrationLinkCode {
   @@index([organizationId])
 }
 
+/// KVKK/GDPR subject erasure: hashed subjectRef of an erased subject. Readers
+/// and exports redact matching subjectRef values (ledgers stay append-only).
+model SubjectErasure {
+  id             String   @id @default(uuid())
+  organizationId String
+  /// sha256('subject:' + subjectRef) — see integration/subjectErasure.ts
+  subjectHash    String
+  integrationId  String?
+  erasedAt       DateTime @default(now())
+
+  @@unique([organizationId, subjectHash])
+}
+
+/// Retired refresh-token hashes; presenting one again = token theft → revoke the user's sessions.
+model RefreshTokenTombstone {
+  hash      String   @id
+  sessionId String
+  userId    String
+  createdAt DateTime @default(now())
+
+  @@index([createdAt])
+}
+
 /// Inbound event de-duplication (transactional inbox).
 model InboxEvent {
   id            String    @id @default(uuid())
