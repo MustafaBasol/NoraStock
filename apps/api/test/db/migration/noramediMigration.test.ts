@@ -386,6 +386,13 @@ describe.skipIf(!prerequisitesPresent())('NoraMedi -> NoraStock migration (synth
       for (const f of readdirSync(bundleDir)) expect(readFileSync(path.join(bundleDir, f), 'utf8')).not.toContain(IDS.patient1);
     }, 120_000);
 
+    it('the import records no KVKK free-text ownership marker (INSERT only; NoraMedi keeps overlaying migrated fields)', async () => {
+      expect((await tgt('SELECT count(*)::int AS n FROM "FreeTextOwnership"'))[0]!.n).toBe(0);
+      // the migrated rows exist and their free text is NULL (the overlay's precondition)
+      expect((await tgt('SELECT count(*)::int AS n FROM "InventoryItem"'))[0]!.n).toBeGreaterThan(0);
+      expect((await tgt('SELECT count(*)::int AS n FROM "InventoryItem" WHERE notes IS NOT NULL'))[0]!.n).toBe(0);
+    });
+
     it('reconciliation is clean; source anomalies are reported separately and do not fail it', async () => {
       const r = await reconcileLib();
       expect(r.ok).toBe(true);

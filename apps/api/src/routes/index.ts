@@ -16,6 +16,7 @@ import inventoryPurchaseSuggestionsRoutes from './inventoryPurchaseSuggestions.j
 import inventoryImportRoutes from './inventoryImport.js';
 import consumptionKitsRoutes from './consumptionKits.js';
 import reservationsRoutes from './reservations.js';
+import inventoryFreeTextOwnershipRoutes from './inventoryFreeTextOwnership.js';
 import inventoryRoutes from './inventory.js';
 import inventoryUnitsRoutes from './inventoryUnits.js';
 import suppliersRoutes from './suppliers.js';
@@ -36,6 +37,7 @@ export const INVENTORY_ROUTERS_IN_MOUNT_ORDER: ReadonlyArray<[name: string, rout
   ['inventoryImport', inventoryImportRoutes],
   ['consumptionKits', consumptionKitsRoutes],
   ['reservations', reservationsRoutes],
+  ['inventoryFreeTextOwnership', inventoryFreeTextOwnershipRoutes],
   ['inventory', inventoryRoutes],
   ['inventoryUnits', inventoryUnitsRoutes],
   ['suppliers', suppliersRoutes],

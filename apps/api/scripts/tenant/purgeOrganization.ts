@@ -6,7 +6,7 @@
  *
  * Everything runs in ONE transaction with `SET LOCAL norastock.ledger_purge='on'`
  * (the only sanctioned bypass of the append-only triggers on AuditLog,
- * InventoryTransaction and InventoryCustodyEvent). Rows are deleted children
+ * InventoryTransaction, InventoryCustodyEvent and FreeTextOwnership). Rows are deleted children
  * first. Users are removed only when this organization was their only one
  * (never platform admins). A SYSTEM audit row (organizationId = null, counts
  * only — no personal data) records the purge.
@@ -28,6 +28,8 @@ function steps(organizationId: string, siteIds: string[], userIds: string[]): St
     run: async (tx, dryRun) => (dryRun ? count(tx) : (await del(tx)).count),
   });
   return [
+    // KVKK free-text ownership markers (no FK; keyed by siteId). Monotonic except for this purge.
+    step('freeTextOwnership', (tx) => tx.freeTextOwnership.count({ where: bySite }), (tx) => tx.freeTextOwnership.deleteMany({ where: bySite })),
     step('countLines', (tx) => tx.inventoryCountLine.count({ where: bySite }), (tx) => tx.inventoryCountLine.deleteMany({ where: bySite })),
     step('countSessions', (tx) => tx.inventoryCountSession.count({ where: bySite }), (tx) => tx.inventoryCountSession.deleteMany({ where: bySite })),
     step('reservations', (tx) => tx.stockReservation.count({ where: bySite }), (tx) => tx.stockReservation.deleteMany({ where: bySite })),

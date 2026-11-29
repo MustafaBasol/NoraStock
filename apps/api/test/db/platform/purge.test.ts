@@ -11,8 +11,11 @@ describe('tenant purge', () => {
   async function setup() {
     const a = await createTenantWithRoles(['OWNER', 'VIEWER'], { features: { 'api.access': true } });
     const b = await createTenantWithRoles(['OWNER']);
-    await seedTenantData(a.org.id, a.site.id, a.members.OWNER.user.id, 'AAA');
-    await seedTenantData(b.org.id, b.site.id, b.members.OWNER.user.id, 'BBB');
+    const seededA = await seedTenantData(a.org.id, a.site.id, a.members.OWNER.user.id, 'AAA');
+    const seededB = await seedTenantData(b.org.id, b.site.id, b.members.OWNER.user.id, 'BBB');
+    // KVKK free-text ownership markers (written by the UPDATE trigger) are tenant data too
+    await prisma.inventoryItem.update({ where: { id: seededA.item.id }, data: { notes: 'AAA note' } });
+    await prisma.inventoryItem.update({ where: { id: seededB.item.id }, data: { notes: 'BBB note' } });
     const svc = await prisma.user.create({ data: { email: 'apikey-x@service.norastock.invalid', name: 'svc' } });
     await prisma.apiKey.create({ data: { organizationId: a.org.id, name: 'k', prefix: 'nsk_xxxxxxxx', keyHash: 'h'.repeat(64), serviceUserId: svc.id, createdById: a.members.OWNER.user.id } });
     // a user who also belongs to org B must survive
@@ -29,6 +32,7 @@ describe('tenant purge', () => {
     events: await prisma.inventoryCustodyEvent.count({ where: { siteId } }),
     audit: await prisma.auditLog.count({ where: { organizationId: orgId } }),
     memberships: await prisma.membership.count({ where: { organizationId: orgId } }),
+    freeTextOwnership: await prisma.freeTextOwnership.count({ where: { siteId } }),
   });
 
   it('dry run counts rows and deletes nothing; confirm must match the slug', async () => {
@@ -36,7 +40,7 @@ describe('tenant purge', () => {
     const before = await counts(a.org.id, a.site.id);
     const dry = await purgeOrganization({ slug: a.org.slug });
     expect(dry.dryRun).toBe(true);
-    expect(dry.counts).toMatchObject({ items: 1, movements: 1, custodyEvents: 1, batches: 1, organization: 1, sites: 1, apiKeys: 1 });
+    expect(dry.counts).toMatchObject({ items: 1, movements: 1, custodyEvents: 1, batches: 1, organization: 1, sites: 1, apiKeys: 1, freeTextOwnership: 1 });
     expect(dry.total).toBeGreaterThan(20);
     expect(await counts(a.org.id, a.site.id)).toEqual(before);
     await expect(purgeOrganization({ slug: a.org.slug, confirm: 'other' })).rejects.toThrow(/confirm/);
@@ -58,6 +62,8 @@ describe('tenant purge', () => {
     expect(await prisma.inventoryCustodyEvent.count({ where: { siteId: a.site.id } })).toBe(0);
     expect(await prisma.auditLog.count({ where: { organizationId: a.org.id } })).toBe(0);
     expect(await prisma.apiKey.count({ where: { organizationId: a.org.id } })).toBe(0);
+    expect(await prisma.freeTextOwnership.count({ where: { siteId: a.site.id } })).toBe(0);
+    expect(bBefore.freeTextOwnership).toBe(1);
     expect(await prisma.user.count({ where: { id: a.members.OWNER.user.id } })).toBe(0);
     expect(await prisma.user.count({ where: { email: 'apikey-x@service.norastock.invalid' } })).toBe(0);
     expect(await prisma.user.count({ where: { id: shared.user.id } })).toBe(1);
@@ -72,5 +78,6 @@ describe('tenant purge', () => {
     const { a, b } = await setup();
     await purgeOrganization({ slug: a.org.slug, confirm: a.org.slug });
     await expect(prisma.inventoryTransaction.deleteMany({ where: { siteId: b.site.id } })).rejects.toThrow(/NS_APPEND_ONLY/);
+    await expect(prisma.freeTextOwnership.deleteMany({ where: { siteId: b.site.id } })).rejects.toThrow(/NS_APPEND_ONLY/);
   });
 });

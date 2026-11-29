@@ -37,8 +37,9 @@ export async function checkInventoryAccessForSite(
   siteId: string,
   required: InventoryPermission[],
   feature: FeatureKey = 'inventory',
+  method: string = req.method,
 ): Promise<CheckResult> {
-  const r = await resolveSiteRole(req.user!, siteId, req.method);
+  const r = await resolveSiteRole(req.user!, siteId, method);
   if (!r.ok) return { ok: false, status: r.status, body: { error: r.error, code: r.code } };
   if (!(await hasFeature(r.organizationId, 'inventory')) || (feature !== 'inventory' && !(await hasFeature(r.organizationId, feature)))) {
     return {
@@ -55,7 +56,7 @@ export async function checkInventoryAccessForSite(
   return { ok: true, ctx: { organizationId: r.organizationId, siteId: r.siteId, role: r.role, permissions, userId: req.user!.id } };
 }
 
-function build(required: InventoryPermission[], feature: FeatureKey): RequestHandler {
+function build(required: InventoryPermission[], feature: FeatureKey, readOnly = false): RequestHandler {
   if (required.length === 0) throw new Error('requireInventoryPermission() needs at least one permission');
   return (async (req: AuthRequest, res: Response, next: NextFunction) => {
     if (!req.user) return res.status(401).json({ error: 'Unauthorized', code: 'UNAUTHORIZED' });
@@ -64,7 +65,7 @@ function build(required: InventoryPermission[], feature: FeatureKey): RequestHan
       if (!siteId) {
         return res.status(400).json({ error: 'Select a site (siteId)', code: 'SITE_SELECTION_REQUIRED' });
       }
-      const result = await checkInventoryAccessForSite(req, siteId, required, feature);
+      const result = await checkInventoryAccessForSite(req, siteId, required, feature, readOnly ? 'GET' : req.method);
       if (!result.ok) return res.status(result.status).json(result.body);
       req.inventoryContext = result.ctx;
       next();
@@ -79,6 +80,17 @@ function build(required: InventoryPermission[], feature: FeatureKey): RequestHan
 /** Core inventory route guard (feature `inventory`). */
 export function requireInventoryPermission(...required: InventoryPermission[]): RequestHandler {
   return build(required, 'inventory');
+}
+
+/**
+ * Core inventory guard for a POST that only READS (its body carries a long id list that does not fit a query string).
+ * Identical to requireInventoryPermission() — same site selector, membership/SiteAccess/API-key resolution, federation
+ * block, entitlement and permission checks — except that the write-only gates (organization SUSPENDED, site inactive)
+ * are evaluated as for a GET, so the endpoint stays readable exactly when the matching GET routes are. Never use it on a
+ * handler that writes.
+ */
+export function requireInventoryReadPermission(...required: InventoryPermission[]): RequestHandler {
+  return build(required, 'inventory', true);
 }
 
 /** Guard for Pro features (custody chain, lots/QR, analytics) — NoraMedi "Stok Pro". */

@@ -1151,3 +1151,23 @@ model StockReservation {
   @@index([siteId, groupId])
   @@index([status, expiresAt])
 }
+
+/// KVKK free-text ownership marker (migration 20261211100000_free_text_ownership).
+/// One row per (table, row, free-text column) that was WRITTEN by an UPDATE in
+/// NoraStock (DB trigger `ns_record_free_text_write`; INSERTs, and therefore the
+/// NoraMedi importer, never record). NoraMedi's BFF treats such a field as
+/// NoraStock-owned and never fills it from its retained pre-migration copy, so
+/// a value cleared in NoraStock cannot be resurrected. Holds NO free text —
+/// only table/row/column names. Monotonic: rows are never updated or deleted
+/// (append-only trigger); only the audited tenant purge removes them.
+/// No foreign keys on purpose: the marker must outlive the row it describes.
+model FreeTextOwnership {
+  tableName      String
+  rowId          String
+  column         String
+  siteId         String
+  firstWrittenAt DateTime @default(now())
+
+  @@id([rowId, column, tableName])
+  @@index([siteId, rowId])
+}
