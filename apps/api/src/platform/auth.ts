@@ -10,6 +10,7 @@ import { Router, type Request } from 'express';
 import { z } from 'zod';
 import type { MeResponse, SessionTokensResponse } from '@norastock/contracts';
 import prisma from '../db.js';
+import type { Tx } from '../db.js';
 import { config } from '../config.js';
 import { authenticate } from '../auth/authenticate.js';
 import type { AuthRequest } from '../auth/types.js';
@@ -26,7 +27,7 @@ import {
   setRefreshCookie,
   toSessionUser,
 } from './common.js';
-import { sendMail } from './mail.js';
+import { cancelPendingEmails, enqueueEmail, kickEmailOutbox } from './emailOutbox.js';
 import { createRateLimiter, emailSchema, INDUSTRIES, isFederatedEmail, isReservedEmail } from './helpers.js';
 import { createOrganizationWithOwner } from './organizationFactory.js';
 import { redeemLaunchCode } from '../integration/launch.js';
@@ -39,6 +40,9 @@ const loginLimiter = createRateLimiter({ max: 10, windowMs: 15 * 60_000 });
 const loginIpLimiter = createRateLimiter({ max: 50, windowMs: 15 * 60_000 });
 const signupLimiter = createRateLimiter({ max: 20, windowMs: 60 * 60_000 });
 const resetLimiter = createRateLimiter({ max: 10, windowMs: 60 * 60_000 });
+/** E-mail verification resend: per client IP and per user (limits come from MAIL_RATE_PER_IP_HOUR / recipient budget). */
+const verifyIpLimiter = createRateLimiter({ max: config.MAIL_RATE_PER_IP_HOUR, windowMs: 60 * 60_000 });
+const verifyUserLimiter = createRateLimiter({ max: config.MAIL_RATE_PER_RECIPIENT_HOUR, windowMs: 60 * 60_000 });
 
 /** Test hook: clear all auth rate limiters. */
 export function __resetAuthRateLimiters(): void {
@@ -46,6 +50,8 @@ export function __resetAuthRateLimiters(): void {
   loginIpLimiter.clear();
   signupLimiter.clear();
   resetLimiter.clear();
+  verifyIpLimiter.clear();
+  verifyUserLimiter.clear();
 }
 
 // Constant-time-ish dummy so unknown emails cost the same as wrong passwords.
@@ -80,6 +86,30 @@ export function userAgentOf(req: Request): string | null {
   return typeof ua === 'string' ? ua : null;
 }
 
+// ── e-mail verification helpers ─────────────────────────────────────────────
+const VERIFY_TTL_MS = 24 * 3_600_000;
+
+/**
+ * Invalidate older unused verification tokens, store a fresh hashed one and enqueue the message
+ * (all in the caller's transaction). The raw token only ever exists inside the encrypted outbox URL.
+ */
+async function queueVerificationEmail(tx: Tx, user: { id: string; email: string; locale: string }): Promise<void> {
+  const token = randomToken(32);
+  const expiresAt = new Date(Date.now() + VERIFY_TTL_MS);
+  const old = await tx.emailVerificationToken.findMany({ where: { userId: user.id, usedAt: null }, select: { id: true } });
+  await cancelPendingEmails(tx, old.map((t) => `email_verification:${t.id}`), 'superseded');
+  await tx.emailVerificationToken.updateMany({ where: { userId: user.id, usedAt: null }, data: { usedAt: new Date() } });
+  const row = await tx.emailVerificationToken.create({ data: { userId: user.id, tokenHash: sha256(token), expiresAt } });
+  await enqueueEmail(tx, {
+    dedupeKey: `email_verification:${row.id}`,
+    template: 'email_verification',
+    to: user.email,
+    locale: user.locale,
+    url: `${config.PUBLIC_BASE_URL}/verify-email/${token}`,
+    expiresAt,
+  });
+}
+
 // ── signup ──────────────────────────────────────────────────────────────────
 const signupSchema = z.object({
   name: z.string().trim().min(1).max(120),
@@ -112,6 +142,7 @@ router.post('/auth/signup', async (req: AuthRequest, res) => {
       industry: body.industry,
       locale: body.locale,
     });
+    await queueVerificationEmail(tx, user);
     await writeAuditLogInTx(tx, {
       ...auditFromRequest(req),
       actorUserId: user.id,
@@ -123,6 +154,7 @@ router.post('/auth/signup', async (req: AuthRequest, res) => {
     });
     return user;
   });
+  kickEmailOutbox();
   const issued = await issueSession(user.id, { kind: 'PASSWORD', ip: req.ip, userAgent: userAgentOf(req) });
   setRefreshCookie(res, issued.refreshToken, issued.refreshExpiresAt);
   res.status(201).json(sessionResponse(issued, user, false));
@@ -195,7 +227,7 @@ router.get('/auth/me', authenticate, async (req: AuthRequest, res) => {
     orderBy: { createdAt: 'asc' },
   });
   const body: MeResponse = {
-    user: toSessionUser(principal, principal.federated === true),
+    user: toSessionUser({ ...principal, emailVerifiedAt: (await prisma.user.findUnique({ where: { id: principal.id }, select: { emailVerifiedAt: true } }))?.emailVerifiedAt }, principal.federated === true),
     memberships: memberships.map((m) => ({
       organizationId: m.organizationId,
       organizationName: m.organization.name,
@@ -237,6 +269,8 @@ router.post('/auth/me/password', authenticate, async (req: AuthRequest, res) => 
   await prisma.$transaction(async (tx) => {
     await tx.user.update({ where: { id: user.id }, data: { passwordHash } });
     await tx.authSession.updateMany({ where: { userId: user.id, revokedAt: null, id: { not: principal.sessionId } }, data: { revokedAt: new Date() } });
+    // A password change invalidates every outstanding reset link.
+    await tx.passwordResetToken.updateMany({ where: { userId: user.id, usedAt: null }, data: { usedAt: new Date() } });
     await writeAuditLogInTx(tx, { ...auditFromRequest(req), action: 'auth.password_changed', entityType: 'User', entityId: user.id });
   });
   res.status(204).end();
@@ -255,11 +289,22 @@ router.post('/auth/password-reset/request', async (req: AuthRequest, res) => {
     if (user && user.isActive && user.passwordHash && !isFederatedEmail(user.email)) {
       const token = randomToken(32);
       await prisma.$transaction(async (tx) => {
+        const old = await tx.passwordResetToken.findMany({ where: { userId: user.id, usedAt: null }, select: { id: true } });
+        await cancelPendingEmails(tx, old.map((t) => `password_reset:${t.id}`), 'superseded');
         await tx.passwordResetToken.updateMany({ where: { userId: user.id, usedAt: null }, data: { usedAt: new Date() } });
-        await tx.passwordResetToken.create({ data: { userId: user.id, tokenHash: sha256(token), expiresAt: new Date(Date.now() + RESET_TTL_MS) } });
+        const expiresAt = new Date(Date.now() + RESET_TTL_MS);
+        const row = await tx.passwordResetToken.create({ data: { userId: user.id, tokenHash: sha256(token), expiresAt } });
+        await enqueueEmail(tx, {
+          dedupeKey: `password_reset:${row.id}`,
+          template: 'password_reset',
+          to: user.email,
+          locale: user.locale,
+          url: `${config.PUBLIC_BASE_URL}/reset-password/${token}`,
+          expiresAt,
+        });
         await writeAuditLogInTx(tx, { ...auditFromRequest(req), actorUserId: user.id, action: 'auth.password_reset_requested', entityType: 'User', entityId: user.id });
       });
-      await sendMail({ to: user.email, template: 'password_reset', url: `${config.PUBLIC_BASE_URL}/reset-password/${token}`, locale: user.locale });
+      kickEmailOutbox();
     }
   }
   res.status(202).json({ status: 'accepted' });
@@ -277,9 +322,47 @@ router.post('/auth/password-reset/confirm', async (req: AuthRequest, res) => {
   await prisma.$transaction(async (tx) => {
     const claimed = await tx.passwordResetToken.updateMany({ where: { id: row.id, usedAt: null }, data: { usedAt: new Date() } });
     if (claimed.count !== 1) throw badRequest('RESET_TOKEN_INVALID', 'Reset link is invalid or expired');
-    await tx.user.update({ where: { id: row.userId }, data: { passwordHash } });
+    // Receiving the reset link proves control of the mailbox.
+    await tx.user.update({ where: { id: row.userId }, data: { passwordHash, ...(row.user.emailVerifiedAt ? {} : { emailVerifiedAt: new Date() }) } });
+    await tx.passwordResetToken.updateMany({ where: { userId: row.userId, usedAt: null }, data: { usedAt: new Date() } });
     await tx.authSession.updateMany({ where: { userId: row.userId, revokedAt: null }, data: { revokedAt: new Date() } });
     await writeAuditLogInTx(tx, { ...auditFromRequest(req), actorUserId: row.userId, action: 'auth.password_reset_completed', entityType: 'User', entityId: row.userId });
+  });
+  res.status(204).end();
+});
+
+// ── e-mail verification ─────────────────────────────────────────────────────
+/** Resend the verification e-mail for the signed-in user. Always 202 (no state is revealed). */
+router.post('/auth/email-verification/request', authenticate, async (req: AuthRequest, res) => {
+  const principal = sessionPrincipal(req);
+  const ipKey = ipOf(req);
+  if (verifyIpLimiter.isBlocked(ipKey) || verifyUserLimiter.isBlocked(principal.id)) {
+    return tooMany(res, Math.max(verifyIpLimiter.retryAfterSeconds(ipKey), verifyUserLimiter.retryAfterSeconds(principal.id)));
+  }
+  verifyIpLimiter.hit(ipKey);
+  verifyUserLimiter.hit(principal.id);
+  // Federated / delegated users are verified by the integrated product's assertion.
+  if (!principal.federated) {
+    const user = await prisma.user.findUnique({ where: { id: principal.id } });
+    if (user && user.isActive && !user.emailVerifiedAt && !isReservedEmail(user.email)) {
+      await prisma.$transaction((tx) => queueVerificationEmail(tx, user));
+      kickEmailOutbox();
+    }
+  }
+  res.status(202).json({ status: 'accepted' });
+});
+
+router.post('/auth/email-verification/confirm', async (req: AuthRequest, res) => {
+  const body = parse(z.object({ token: z.string().min(10).max(200) }), req.body);
+  const row = await prisma.emailVerificationToken.findUnique({ where: { tokenHash: sha256(body.token) }, include: { user: true } });
+  if (!row || row.usedAt || row.expiresAt < new Date() || !row.user.isActive) {
+    throw badRequest('EMAIL_VERIFICATION_TOKEN_INVALID', 'Verification link is invalid or expired');
+  }
+  await prisma.$transaction(async (tx) => {
+    const claimed = await tx.emailVerificationToken.updateMany({ where: { id: row.id, usedAt: null }, data: { usedAt: new Date() } });
+    if (claimed.count !== 1) throw badRequest('EMAIL_VERIFICATION_TOKEN_INVALID', 'Verification link is invalid or expired');
+    if (!row.user.emailVerifiedAt) await tx.user.update({ where: { id: row.userId }, data: { emailVerifiedAt: new Date() } });
+    await writeAuditLogInTx(tx, { ...auditFromRequest(req), actorUserId: row.userId, action: 'auth.email_verified', entityType: 'User', entityId: row.userId });
   });
   res.status(204).end();
 });

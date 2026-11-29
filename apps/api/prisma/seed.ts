@@ -1,5 +1,5 @@
 /**
- * Demo seed (development / staging only; refuses NODE_ENV=production).
+ * Demo seed (development / staging only; see seedGuard.ts: refuses production, unset NODE_ENV and non-local databases).
  *
  *   npm run db:seed -w apps/api        # DEMO_PASSWORD overrides the default demo password
  *
@@ -21,9 +21,12 @@ import prisma from '../src/db.js';
 import type { Tx } from '../src/db.js';
 import { hashPassword } from '../src/auth/password.js';
 import { writeAuditLogInTx } from '../src/audit/auditLog.js';
+import { assertSeedAllowed } from './seedGuard.js';
 
-if (process.env.NODE_ENV === 'production') {
-  console.error('Refusing to seed demo data when NODE_ENV=production.');
+try {
+  assertSeedAllowed(process.env);
+} catch (err) {
+  console.error(err instanceof Error ? err.message : err);
   process.exit(1);
 }
 

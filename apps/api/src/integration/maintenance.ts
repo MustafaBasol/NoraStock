@@ -1,6 +1,7 @@
 /** Periodic maintenance jobs of the worker (also callable from tests). */
 import prisma from '../db.js';
 import { pruneRefreshTombstones } from '../auth/sessions.js';
+import { purgeEmailOutbox } from '../platform/emailOutbox.js';
 import { expireReservations } from '../services/consumption/reservations.js';
 
 export type PruneResult = { replayGuards: number; launchCodes: number; idempotencyRecords: number; linkCodes: number; dispatchedOutbox: number; refreshTombstones: number };
@@ -21,5 +22,6 @@ export async function pruneExpired(now: Date = new Date()): Promise<PruneResult>
 export async function runMaintenance(now: Date = new Date()) {
   const expired = await expireReservations(now);
   const pruned = await pruneExpired(now);
-  return { expiredReservations: expired, pruned };
+  const email = await purgeEmailOutbox(now);
+  return { expiredReservations: expired, pruned, email };
 }

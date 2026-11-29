@@ -20,6 +20,8 @@ export type SessionUser = {
   locale: string;
   isPlatformAdmin: boolean;
   federated: boolean;
+  /** E-mail ownership proven (verification link, accepted invitation, reset link) or asserted by a federated product. */
+  emailVerified?: boolean;
 };
 
 /** GET /api/v1/auth/me */

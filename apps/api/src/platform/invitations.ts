@@ -22,7 +22,7 @@ import { getParam, parse } from '../http/validate.js';
 import { canGrantRole } from '../permissions/roles.js';
 import { ADMIN_ROLES, requireNativeSession, requireOrgAccess, setRefreshCookie, toSessionUser } from './common.js';
 import { emailSchema, isFederatedEmail, isReservedEmail, maskEmail } from './helpers.js';
-import { sendMail } from './mail.js';
+import { cancelPendingEmails, enqueueEmail, kickEmailOutbox } from './emailOutbox.js';
 import { assertGrantableSiteRoles, assertSitesInOrganization, isOrgWideRole, lockOrganization, replaceSiteAccess } from './membershipOps.js';
 
 const router = Router();
@@ -39,6 +39,10 @@ router.post('/organizations/:id/invitations', authenticate, async (req: AuthRequ
   requireNativeSession(req);
   const ctx = await requireOrgAccess(req, ADMIN_ROLES);
   const body = parse(createSchema, req.body);
+  if (config.REQUIRE_VERIFIED_EMAIL === 'true') {
+    const inviter = await prisma.user.findUnique({ where: { id: req.user!.id }, select: { emailVerifiedAt: true } });
+    if (!inviter?.emailVerifiedAt) throw forbidden('EMAIL_NOT_VERIFIED', 'Verify your e-mail address before inviting people');
+  }
   if (isReservedEmail(body.email)) throw badRequest('EMAIL_NOT_ALLOWED', 'This email address cannot be invited');
   if (!canGrantRole(ctx.role, body.role)) throw forbidden('ROLE_NOT_GRANTABLE', 'You cannot grant this role');
   const orgWide = isOrgWideRole(body.role);
@@ -59,6 +63,8 @@ router.post('/organizations/:id/invitations', authenticate, async (req: AuthRequ
       if (m?.status === 'ACTIVE') throw new HttpError(409, 'ALREADY_MEMBER', 'This person is already a member');
     }
     // A newer invitation supersedes older pending ones for the same address.
+    const superseded = await tx.invitation.findMany({ where: { organizationId: ctx.organizationId, email: body.email, acceptedAt: null, revokedAt: null }, select: { id: true } });
+    await cancelPendingEmails(tx, superseded.map((i) => `invitation:${i.id}`), 'superseded');
     await tx.invitation.updateMany({
       where: { organizationId: ctx.organizationId, email: body.email, acceptedAt: null, revokedAt: null },
       data: { revokedAt: new Date() },
@@ -75,6 +81,16 @@ router.post('/organizations/:id/invitations', authenticate, async (req: AuthRequ
         expiresAt,
       },
     });
+    await enqueueEmail(tx, {
+      dedupeKey: `invitation:${inv.id}`,
+      template: 'invitation',
+      to: body.email,
+      locale: org.defaultLocale,
+      url: `${config.PUBLIC_BASE_URL}/invite/${token}`,
+      context: { organizationName: org.name, role: body.role },
+      organizationId: ctx.organizationId,
+      expiresAt,
+    });
     await writeAuditLogInTx(tx, {
       ...auditFromRequest(req),
       organizationId: ctx.organizationId,
@@ -86,7 +102,7 @@ router.post('/organizations/:id/invitations', authenticate, async (req: AuthRequ
     return inv;
   });
   const acceptUrl = `${config.PUBLIC_BASE_URL}/invite/${token}`;
-  await sendMail({ to: body.email, template: 'invitation', url: acceptUrl, context: { organizationName: org.name, role: body.role } });
+  kickEmailOutbox();
   res.status(201).json({
     id: invitation.id,
     email: invitation.email,
@@ -130,6 +146,7 @@ router.delete('/organizations/:id/invitations/:invitationId', authenticate, asyn
     if (inv.acceptedAt) throw new HttpError(409, 'INVITATION_ACCEPTED', 'Invitation was already accepted');
     if (!inv.revokedAt) {
       await tx.invitation.update({ where: { id }, data: { revokedAt: new Date() } });
+      await cancelPendingEmails(tx, [`invitation:${id}`], 'revoked');
       await writeAuditLogInTx(tx, { ...auditFromRequest(req), organizationId: ctx.organizationId, action: 'invitation.revoked', entityType: 'Invitation', entityId: id });
     }
   });

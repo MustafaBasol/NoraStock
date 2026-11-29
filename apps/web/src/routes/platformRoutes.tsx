@@ -4,6 +4,7 @@ import Signup from '../pages/auth/Signup';
 import ForgotPassword from '../pages/auth/ForgotPassword';
 import ResetPassword from '../pages/auth/ResetPassword';
 import AcceptInvitation from '../pages/auth/AcceptInvitation';
+import VerifyEmail from '../pages/auth/VerifyEmail';
 import Launch from '../pages/auth/Launch';
 import CreateOrganization from '../pages/onboarding/CreateOrganization';
 import SettingsLayout from '../components/platform/SettingsLayout';
@@ -25,6 +26,8 @@ export const platformPublicRoutes: RouteObject[] = [
   { path: '/signup', element: <Signup /> },
   { path: '/forgot-password', element: <ForgotPassword /> },
   { path: '/reset-password', element: <ResetPassword /> },
+  { path: '/reset-password/:token', element: <ResetPassword /> },
+  { path: '/verify-email/:token', element: <VerifyEmail /> },
   { path: '/invite/:token', element: <AcceptInvitation /> },
   { path: '/launch', element: <Launch /> },
 ];

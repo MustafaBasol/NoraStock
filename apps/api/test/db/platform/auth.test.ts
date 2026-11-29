@@ -2,7 +2,9 @@ import { afterAll, beforeEach, describe, expect, it } from 'vitest';
 import { resetDatabase, prisma } from '../../support/db.js';
 import { api } from './_app.js';
 import { __resetAuthRateLimiters } from '../../../src/platform/auth.js';
-import { setMailTransport, type MailMessage } from '../../../src/platform/mail.js';
+import { setMailProvider } from '../../../src/platform/mail.js';
+import { MemoryMailProvider } from '../../../src/platform/mailProviders.js';
+import { processEmailOutbox } from '../../../src/platform/emailOutbox.js';
 import { sha256 } from '../../../src/lib/crypto.js';
 import { hashPassword } from '../../../src/auth/password.js';
 
@@ -24,7 +26,7 @@ describe('platform auth', () => {
   beforeEach(async () => {
     await resetDatabase();
     __resetAuthRateLimiters();
-    setMailTransport(null);
+    setMailProvider(new MemoryMailProvider('test'));
   });
   afterAll(() => prisma.$disconnect());
 
@@ -157,14 +159,20 @@ describe('platform auth', () => {
   });
 
   it('password reset: always 202, token hashed, single use, revokes sessions, refuses federated', async () => {
-    const sent: MailMessage[] = [];
-    setMailTransport({ send: async (m) => void sent.push(m) });
+    const mem = new MemoryMailProvider('test');
+    setMailProvider(mem);
+    const sent = mem.messages;
+    const urlOf = (m: { text: string }) => /https?:\/\/\S+/.exec(m.text)![0];
     const su = await signup();
+    await processEmailOutbox(); // sign-up verification e-mail
+    sent.length = 0;
     expect((await api().post('/api/v1/auth/password-reset/request').send({ email: 'ghost@acme.test' })).status).toBe(202);
+    await processEmailOutbox();
     expect(sent).toHaveLength(0);
     expect((await api().post('/api/v1/auth/password-reset/request').send({ email: 'owner@acme.test' })).status).toBe(202);
+    await processEmailOutbox();
     expect(sent).toHaveLength(1);
-    const token = sent[0]!.url.split('/').pop()!;
+    const token = urlOf(sent[0]!).split('/').pop()!;
     const row = await prisma.passwordResetToken.findFirstOrThrow();
     expect(row.tokenHash).toBe(sha256(token));
     expect(row.tokenHash).not.toBe(token);
@@ -178,6 +186,7 @@ describe('platform auth', () => {
 
     await prisma.user.create({ data: { email: 'x@noramedi.federated.invalid', name: 'F', passwordHash: await hashPassword(PASSWORD) } });
     await api().post('/api/v1/auth/password-reset/request').send({ email: 'x@noramedi.federated.invalid' }).expect(202);
+    await processEmailOutbox();
     expect(sent).toHaveLength(1);
   });
 

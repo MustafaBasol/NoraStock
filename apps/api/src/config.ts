@@ -31,6 +31,31 @@ const schema = z.object({
   OUTBOUND_WEBHOOK_TIMEOUT_MS: z.coerce.number().int().min(500).max(120_000).default(10_000),
   /** Resolve webhook hostnames when a platform admin registers a URL (delivery-time checks stay authoritative). */
   OUTBOUND_WEBHOOK_REGISTRATION_DNS_CHECK: z.enum(['true', 'false']).default('true'),
+  /**
+   * Outbound e-mail provider. Unset: `log` in development, `memory` in test, and a startup
+   * REFUSAL in production (`smtp` is the only production provider).
+   */
+  MAIL_PROVIDER: z.enum(['smtp', 'memory', 'log']).optional(),
+  /** RFC 5322 From, e.g. `NoraStock <no-reply@mail.example.com>`. Required in production. */
+  MAIL_FROM: z.string().min(3).max(200).default('NoraStock <no-reply@norastock.invalid>'),
+  SMTP_HOST: z.string().min(1).optional(),
+  SMTP_PORT: z.coerce.number().int().min(1).max(65535).default(587),
+  /** true = implicit TLS (port 465); false = STARTTLS is REQUIRED (port 587). */
+  SMTP_SECURE: z.enum(['true', 'false']).default('false'),
+  /** Local development ONLY (plaintext SMTP, e.g. Mailpit). Refused in production. */
+  SMTP_ALLOW_INSECURE: z.enum(['true', 'false']).default('false'),
+  SMTP_USER: z.string().min(1).optional(),
+  /** Secret. Never logged, never echoed in config errors. */
+  SMTP_PASSWORD: z.string().min(1).optional(),
+  /** Max security e-mails (reset / verification / invitation) per recipient address per hour. */
+  MAIL_RATE_PER_RECIPIENT_HOUR: z.coerce.number().int().min(1).max(1000).default(5),
+  /** Max verification-resend / reset requests per client IP per hour. */
+  MAIL_RATE_PER_IP_HOUR: z.coerce.number().int().min(1).max(10_000).default(20),
+  MAIL_MAX_ATTEMPTS: z.coerce.number().int().min(1).max(50).default(8),
+  /** SENT / DEAD outbox rows (and their recipient address) are deleted after this many days. */
+  MAIL_RETENTION_DAYS: z.coerce.number().int().min(1).max(365).default(14),
+  /** When true, creating invitations requires the inviter's e-mail to be verified (native sessions). */
+  REQUIRE_VERIFIED_EMAIL: z.enum(['true', 'false']).default('false'),
 });
 
 const DEV_JWT_PREFIX = 'dev-only';
@@ -44,7 +69,15 @@ export function loadConfig(env: NodeJS.ProcessEnv) {
     const keys = parsed.error.issues.map((i) => i.path.join('.')).join(', ');
     throw new Error(`Invalid NoraStock configuration: ${keys}`);
   }
-  const c = parsed.data;
+  const mailProviderSet = parsed.data.MAIL_PROVIDER !== undefined;
+  const c = {
+    ...parsed.data,
+    MAIL_PROVIDER: (parsed.data.MAIL_PROVIDER ?? (parsed.data.NODE_ENV === 'test' ? 'memory' : 'log')) as 'smtp' | 'memory' | 'log',
+  };
+  if (c.MAIL_PROVIDER === 'smtp') {
+    if (!c.SMTP_HOST) throw new Error('Invalid NoraStock configuration: SMTP_HOST (required for MAIL_PROVIDER=smtp)');
+    if (!!c.SMTP_USER !== !!c.SMTP_PASSWORD) throw new Error('Invalid NoraStock configuration: SMTP_USER and SMTP_PASSWORD must be set together');
+  }
   for (const p of c.OUTBOUND_WEBHOOK_ALLOWED_PORTS.split(',').map((x) => x.trim()).filter(Boolean)) {
     if (!/^\d{1,5}$/.test(p) || Number(p) < 1 || Number(p) > 65535) throw new Error('Invalid NoraStock configuration: OUTBOUND_WEBHOOK_ALLOWED_PORTS');
   }
@@ -55,6 +88,13 @@ export function loadConfig(env: NodeJS.ProcessEnv) {
       throw new Error('Refusing to start in production with development secrets');
     }
     if (c.OUTBOUND_WEBHOOK_ALLOW_HTTP === 'true') throw new Error('Refusing to start in production with OUTBOUND_WEBHOOK_ALLOW_HTTP=true');
+    if (!mailProviderSet || c.MAIL_PROVIDER !== 'smtp') {
+      throw new Error('Refusing to start in production without MAIL_PROVIDER=smtp (log/memory providers are development-only)');
+    }
+    if (c.SMTP_ALLOW_INSECURE === 'true') throw new Error('Refusing to start in production with SMTP_ALLOW_INSECURE=true');
+    if (/@(norastock\.invalid|localhost|example\.(com|org|net))\b/i.test(c.MAIL_FROM) || !/@[^>\s]+\.[^>\s]+/.test(c.MAIL_FROM)) {
+      throw new Error('Refusing to start in production without a real MAIL_FROM address');
+    }
     if (!c.METRICS_TOKEN) throw new Error('Refusing to start in production without METRICS_TOKEN');
     for (const key of ['WEB_ORIGIN', 'PUBLIC_BASE_URL'] as const) {
       let host = '';

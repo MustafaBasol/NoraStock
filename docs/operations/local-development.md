@@ -20,7 +20,7 @@ or with Docker: `docker compose up -d postgres` and set `DATABASE_URL=postgresql
 ```bash
 cd apps/api
 ../../node_modules/.bin/prisma migrate deploy
-npm run db:seed                         # demo tenants & users (refuses NODE_ENV=production)
+npm run db:seed                         # demo tenants & users (refuses production, unset NODE_ENV and non-local databases: prisma/seedGuard.ts)
 npm run dev                             # API on :4100
 npm run dev:worker                      # outbox dispatcher / scheduled jobs (separate terminal)
 ```

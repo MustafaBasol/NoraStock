@@ -15,6 +15,9 @@ const PROD_OK = {
   METRICS_TOKEN: 'm'.repeat(24),
   WEB_ORIGIN: 'https://stock.example.com',
   PUBLIC_BASE_URL: 'https://stock.example.com',
+  MAIL_PROVIDER: 'smtp',
+  MAIL_FROM: 'NoraStock <no-reply@mail.stock.example.com>',
+  SMTP_HOST: 'smtp.mail.stock.example.com',
 };
 
 describe('config (L3, L4)', () => {

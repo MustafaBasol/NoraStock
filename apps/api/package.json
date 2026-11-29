@@ -32,14 +32,15 @@
     "helmet": "^8.1.0",
     "jsonwebtoken": "^9.0.3",
     "multer": "^2.0.2",
+    "nodemailer": "^7.0.13",
     "pdfkit": "^0.17.2",
     "pg": "8.16.3",
     "pino": "^10.1.0",
     "pino-http": "^11.0.0",
+    "prisma": "7.9.1",
     "qrcode": "^1.5.4",
-    "zod": "^4.1.12",
     "tsx": "^4.20.6",
-    "prisma": "7.9.1"
+    "zod": "^4.1.12"
   },
   "devDependencies": {
     "@types/bcryptjs": "^2.4.6",
@@ -49,10 +50,13 @@
     "@types/jsonwebtoken": "^9.0.10",
     "@types/multer": "^2.0.0",
     "@types/node": "^22.18.0",
+    "@types/nodemailer": "^8.0.2",
     "@types/pdfkit": "^0.17.3",
     "@types/pg": "^8.15.5",
     "@types/qrcode": "^1.5.5",
+    "@types/smtp-server": "^3.5.13",
     "@types/supertest": "^6.0.3",
+    "smtp-server": "^3.21.7",
     "supertest": "^7.1.4",
     "typescript": "^5.9.3",
     "vitest": "^4.0.8"

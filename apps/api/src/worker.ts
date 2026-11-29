@@ -5,7 +5,12 @@ const { logger } = await import('./logger.js');
 const { config } = await import('./config.js');
 const { default: prisma } = await import('./db.js');
 const { dispatchOutboxBatch } = await import('./integration/outboxDispatcher.js');
+const { processEmailOutbox } = await import('./platform/emailOutbox.js');
+const { getMailProvider } = await import('./platform/mail.js');
 const { runMaintenance } = await import('./integration/maintenance.js');
+
+// Fail fast on an unusable mail configuration (e.g. log provider in production).
+getMailProvider();
 
 const MAINTENANCE_INTERVAL_MS = 60_000;
 let stopping = false;
@@ -31,6 +36,12 @@ loop('outbox', config.OUTBOX_POLL_MS, async () => {
   // Drain while full batches keep coming, then sleep.
   for (let i = 0; i < 20 && !stopping; i++) {
     const r = await dispatchOutboxBatch({ batchSize: 25 });
+    if (r.claimed < 25) break;
+  }
+});
+loop('email', config.OUTBOX_POLL_MS, async () => {
+  for (let i = 0; i < 20 && !stopping; i++) {
+    const r = await processEmailOutbox({ limit: 25 });
     if (r.claimed < 25) break;
   }
 });

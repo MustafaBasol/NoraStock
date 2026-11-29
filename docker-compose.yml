@@ -12,6 +12,9 @@ services:
       test: ["CMD-SHELL", "pg_isready -U norastock -d norastock_dev"]
       interval: 5s
       retries: 20
+  mailpit:
+    image: axllent/mailpit:latest
+    ports: ["8025:8025"]
   migrate:
     build: { context: ., dockerfile: docker/Dockerfile.api }
     command: ["../../node_modules/.bin/prisma", "migrate", "deploy"]
@@ -20,11 +23,17 @@ services:
       DATABASE_URL: postgresql://norastock:norastock_local@postgres:5432/norastock_dev
       WEB_ORIGIN: http://localhost:8080
       PUBLIC_BASE_URL: http://localhost:8080
+      # Local mail catcher (web UI http://localhost:8025). Plaintext SMTP is allowed for development only.
+      MAIL_PROVIDER: smtp
+      MAIL_FROM: NoraStock <no-reply@norastock.invalid>
+      SMTP_HOST: mailpit
+      SMTP_PORT: "1025"
+      SMTP_ALLOW_INSECURE: "true"
     depends_on: { postgres: { condition: service_healthy } }
   api:
     build: { context: ., dockerfile: docker/Dockerfile.api }
     environment: *apienv
-    depends_on: { migrate: { condition: service_completed_successfully } }
+    depends_on: { migrate: { condition: service_completed_successfully }, mailpit: { condition: service_started } }
     ports: ["4100:4100"]
   worker:
     build: { context: ., dockerfile: docker/Dockerfile.api }

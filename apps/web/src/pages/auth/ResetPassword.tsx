@@ -1,5 +1,5 @@
 import { useState, type FormEvent } from 'react';
-import { Link, useSearchParams } from 'react-router-dom';
+import { Link, useParams, useSearchParams } from 'react-router-dom';
 import { useTranslation } from 'react-i18next';
 import { api } from '../../lib/api';
 import { AuthLayout } from '../../components/platform/AuthLayout';
@@ -9,7 +9,9 @@ import { errorMessage } from '../../components/platform/errors';
 export default function ResetPassword() {
   const { t } = useTranslation(['auth']);
   const [params] = useSearchParams();
-  const token = params.get('token') ?? '';
+  // The e-mailed link is /reset-password/<token>; ?token= stays supported.
+  const { token: pathToken } = useParams();
+  const token = pathToken ?? params.get('token') ?? '';
   const [password, setPassword] = useState('');
   const [confirm, setConfirm] = useState('');
   const [busy, setBusy] = useState(false);
@@ -24,7 +26,7 @@ export default function ResetPassword() {
     setBusy(true);
     setError(null);
     try {
-      await api.post('/auth/password-reset/confirm', { token, password });
+      await api.post('/auth/password-reset/confirm', { token, newPassword: password });
       setDone(true);
     } catch (err) {
       setError(errorMessage(t, err));

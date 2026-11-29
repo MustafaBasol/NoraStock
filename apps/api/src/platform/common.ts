@@ -45,8 +45,12 @@ export async function requireOrgAccess(req: AuthRequest, roles?: readonly StockR
 
 export const ADMIN_ROLES: readonly StockRole[] = ['OWNER', 'ORG_ADMIN'];
 
-export function toSessionUser(user: { id: string; email: string; name: string; locale: string; isPlatformAdmin: boolean }, federated: boolean): SessionUser {
-  return { id: user.id, email: user.email, name: user.name, locale: user.locale, isPlatformAdmin: user.isPlatformAdmin, federated };
+export function toSessionUser(
+  user: { id: string; email: string; name: string; locale: string; isPlatformAdmin: boolean; emailVerifiedAt?: Date | null },
+  federated: boolean,
+): SessionUser {
+  // FEDERATED / DELEGATED users are verified by the integrated product's assertion.
+  return { id: user.id, email: user.email, name: user.name, locale: user.locale, isPlatformAdmin: user.isPlatformAdmin, federated, emailVerified: federated || !!user.emailVerifiedAt };
 }
 
 export function setRefreshCookie(res: Response, refreshToken: string, expiresAt: Date): void {

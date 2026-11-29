@@ -1,46 +1,49 @@
 /**
- * Outbound mail abstraction. NoraStock has NO mail provider configured yet:
- * the default transport only logs, and only outside production (the URL
- * contains a bearer secret). To enable real delivery, implement `MailTransport`
- * (SMTP / SES / Resend …) and call `setMailTransport()` during startup.
+ * Mail provider abstraction. Business code never sends mail directly: it enqueues into the
+ * durable `EmailOutbox` (see emailOutbox.ts); the worker renders (mailTemplates.ts) and hands a
+ * `RenderedEmail` to the configured provider (smtp | memory | log, see mailProviders.ts).
  */
 import { config } from '../config.js';
-import { logger } from '../logger.js';
+import { createMailProvider } from './mailProviders.js';
 
-export type MailMessage = {
+export type RenderedEmail = {
+  from: string;
   to: string;
-  template: 'password_reset' | 'invitation';
-  /** Secret-bearing action URL (reset / accept). */
-  url: string;
-  locale?: string;
-  context?: Record<string, string>;
+  subject: string;
+  text: string;
+  html: string;
 };
 
-export interface MailTransport {
-  send(message: MailMessage): Promise<void>;
+export type MailSendResult = { messageId?: string };
+
+export interface MailProvider {
+  readonly name: 'smtp' | 'memory' | 'log';
+  send(message: RenderedEmail): Promise<MailSendResult>;
 }
 
-class LogMailTransport implements MailTransport {
-  async send(message: MailMessage): Promise<void> {
-    if (config.NODE_ENV === 'production') {
-      logger.warn({ template: message.template }, 'no mail transport configured; message not delivered');
-      return;
-    }
-    logger.info({ template: message.template, to: message.to, url: message.url }, '[dev-mail] message (no transport configured)');
-  }
+let provider: MailProvider | null = null;
+
+/** Lazily built from config (throws on unusable config, e.g. log provider in production). */
+export function getMailProvider(): MailProvider {
+  provider ??= createMailProvider({
+    provider: config.MAIL_PROVIDER,
+    nodeEnv: config.NODE_ENV,
+    smtp:
+      config.MAIL_PROVIDER === 'smtp'
+        ? {
+            host: config.SMTP_HOST!,
+            port: config.SMTP_PORT,
+            secure: config.SMTP_SECURE === 'true',
+            allowInsecure: config.SMTP_ALLOW_INSECURE === 'true',
+            user: config.SMTP_USER,
+            password: config.SMTP_PASSWORD,
+          }
+        : undefined,
+  });
+  return provider;
 }
 
-let transport: MailTransport = new LogMailTransport();
-
-export function setMailTransport(t: MailTransport | null): void {
-  transport = t ?? new LogMailTransport();
-}
-
-/** Never throws: delivery problems must not change API behaviour (or leak existence). */
-export async function sendMail(message: MailMessage): Promise<void> {
-  try {
-    await transport.send(message);
-  } catch (err) {
-    logger.error({ err: (err as Error).message, template: message.template }, 'mail delivery failed');
-  }
+/** Test / bootstrap hook. `null` resets to the configured provider. */
+export function setMailProvider(p: MailProvider | null): void {
+  provider = p;
 }

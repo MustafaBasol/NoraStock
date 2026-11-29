@@ -137,6 +137,7 @@ model User {
   siteAccess          SiteAccess[]
   sessions            AuthSession[]
   passwordResetTokens PasswordResetToken[]
+  emailVerificationTokens EmailVerificationToken[]
   externalIdentities  ExternalIdentity[]
   notifications       Notification[]
 
@@ -237,6 +238,51 @@ model PasswordResetToken {
   expiresAt DateTime
   usedAt    DateTime?
   createdAt DateTime  @default(now())
+}
+
+/// Single-use e-mail ownership proof. Only the sha256 of the token is stored.
+model EmailVerificationToken {
+  id        String    @id @default(uuid())
+  userId    String
+  user      User      @relation(fields: [userId], references: [id])
+  tokenHash String    @unique
+  expiresAt DateTime
+  usedAt    DateTime?
+  createdAt DateTime  @default(now())
+
+  @@index([userId])
+}
+
+/// Durable outbound e-mail queue, written in the same transaction as the business
+/// action. `urlEnc` holds the secret-bearing action URL encrypted with
+/// NORASTOCK_SECRETS_KEY (tokens are stored hashed elsewhere and cannot be re-derived);
+/// it is nulled as soon as the row is SENT/DEAD and rows are purged after retention.
+model EmailOutbox {
+  id            String    @id @default(uuid())
+  /// One message per business event, e.g. `invitation:<id>`.
+  dedupeKey     String    @unique
+  template      String
+  toEmail       String
+  locale        String    @default("en")
+  /// Non-secret template variables (organization name, role, ...).
+  context       Json?
+  urlEnc        String?
+  organizationId String?
+  /// PENDING | SENT | DEAD
+  status        String    @default("PENDING")
+  attempts      Int       @default(0)
+  maxAttempts   Int       @default(8)
+  nextAttemptAt DateTime  @default(now())
+  /// The message is pointless after this instant (the token it carries expired).
+  expiresAt     DateTime
+  lastError     String?
+  providerMessageId String?
+  sentAt        DateTime?
+  createdAt     DateTime  @default(now())
+
+  @@index([status, nextAttemptAt])
+  @@index([toEmail, template, createdAt])
+  @@index([createdAt])
 }
 
 /// Commercial foundation only — no payment provider is wired. `planCode` is

@@ -32,6 +32,13 @@ Rollback: redeploy the previous image tag. Because migrations are additive, the 
 newer schema; if a migration itself must be undone, restore from the pre-release backup (data written after the
 backup must be reconciled — see runbook).
 
+## Demo data is impossible in production
+
+`npm run db:seed` (demo tenants, shared demo password) refuses to run when `NODE_ENV=production`, when `NODE_ENV` is not
+explicitly `development`/`test`, and against any non-local database unless `ALLOW_DEMO_SEED_NON_LOCAL=true` **and** an
+explicit `DEMO_PASSWORD` is set (staging only). There is no production bootstrap mode and no default password in
+production: the first production account is created through sign-up. Guard: `apps/api/prisma/seedGuard.ts` (unit tested).
+
 ## Required production configuration
 
 | Variable | Notes |
@@ -45,6 +52,14 @@ backup must be reconciled — see runbook).
 | `ALLOW_SELF_SIGNUP` | `false` until commercial launch, if desired |
 | `METRICS_TOKEN` | required in production; protects `/metrics` |
 | `OUTBOUND_WEBHOOK_ALLOWED_PORTS`, `OUTBOUND_WEBHOOK_CONNECT_TIMEOUT_MS`, `OUTBOUND_WEBHOOK_TIMEOUT_MS`, `OUTBOUND_WEBHOOK_REGISTRATION_DNS_CHECK` | optional webhook egress tuning (defaults: 443 only, 5 s, 10 s, check on); `OUTBOUND_WEBHOOK_ALLOW_HTTP=true` is refused in production |
+| `MAIL_PROVIDER=smtp` | required in production (`log`/`memory` are refused at startup); see [email.md](./email.md) |
+| `MAIL_FROM` | real sender address on a domain with SPF/DKIM/DMARC; placeholder/`localhost`/`example.*` refused in production |
+| `SMTP_HOST`, `SMTP_PORT`, `SMTP_SECURE` | provider endpoint; TLS is mandatory (`SMTP_SECURE=true` implicit TLS, else STARTTLS enforced) |
+| `SMTP_USER`, `SMTP_PASSWORD` | provider credentials (set together; secret, never logged) |
+| `SMTP_ALLOW_INSECURE` | local development only; production refuses `true` |
+| `MAIL_RATE_PER_RECIPIENT_HOUR`, `MAIL_RATE_PER_IP_HOUR` | security-mail throttles (defaults 5 / 20) |
+| `MAIL_MAX_ATTEMPTS`, `MAIL_RETENTION_DAYS` | outbox retry cap (8) and retention of sent/dead rows (14 days) |
+| `REQUIRE_VERIFIED_EMAIL` | `true` = native users must verify their e-mail before inviting members (default `false`) |
 
 ### Outbound webhook egress (defence in depth)
 

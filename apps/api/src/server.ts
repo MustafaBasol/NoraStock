@@ -2,6 +2,10 @@ import { createApp } from './app.js';
 import { config } from './config.js';
 import prisma from './db.js';
 import { logger } from './logger.js';
+import { getMailProvider } from './platform/mail.js';
+
+// Fail fast on an unusable mail configuration.
+getMailProvider();
 
 const app = createApp();
 const server = app.listen(config.PORT, () => logger.info({ port: config.PORT }, 'NoraStock API listening'));
