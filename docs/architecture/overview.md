@@ -73,7 +73,7 @@ There is never more than one writable balance: after cutover, NoraMedi code path
   assert a human. The product signs a `norastock.service-assertion+v1` (`sub:'service'`, `org`, `sites[]`, `scopes[]`,
   optional `act` = opaque originating-user reference, ≤ 120 s, single-use `jti`, same `IntegrationKey`/kid rotation) and
   exchanges it at the existing `POST /api/integration/v1/token` for a **SERVICE** session: bound to exactly one
-  `IntegrationClient` + one `IntegrationTenantLink` (ACTIVE, per-link `serviceAccessEnabled`) + the asserted sites that carry an
+  `IntegrationClient` + one `IntegrationTenantLink` (ACTIVE, per-link `serviceAccessEnabled` — opt-in, default off; enabled explicitly for NoraMedi links at provisioning / link-code redemption; `IntegrationClient.scopes` is an explicit allowlist, empty = none except the deprecated NORAMEDI legacy case) + the asserted sites that carry an
   `IntegrationSiteLink` of that link (any unlinked/foreign site rejects the exchange); ≤ 15 min, never refreshable; granted
   scopes = requested ∩ the fixed set `stock.commit|consume|release|reverse|read|cost.read` (∩ `IntegrationClient.scopes` when
   set). It resolves to a per-(client, organization) **non-login service user** (`IntegrationServiceUser`: no password,

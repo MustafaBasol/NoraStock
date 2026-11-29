@@ -24,7 +24,7 @@ function InvitationsInner() {
   const [form, setForm] = useState<{ email: string; role: StockRoleName; allSites: boolean; siteIds: string[] } | null>(null);
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
-  const [created, setCreated] = useState<{ email: string; url: string } | null>(null);
+  const [created, setCreated] = useState<{ email: string; url: string | null } | null>(null);
 
   const create = async (e: FormEvent) => {
     e.preventDefault();
@@ -32,8 +32,8 @@ function InvitationsInner() {
     setBusy(true); setError(null);
     const allSites = ORG_WIDE_ROLES.has(form.role) || form.allSites;
     try {
-      const { data } = await api.post<{ invitation: Invitation; acceptUrl: string }>(`/organizations/${orgId}/invitations`, { email: form.email.trim(), role: form.role, allSites, siteIds: allSites ? [] : form.siteIds });
-      setCreated({ email: form.email.trim(), url: absoluteUrl(data.acceptUrl) });
+      const { data } = await api.post<{ invitation: Invitation; acceptUrl?: string }>(`/organizations/${orgId}/invitations`, { email: form.email.trim(), role: form.role, allSites, siteIds: allSites ? [] : form.siteIds });
+      setCreated({ email: form.email.trim(), url: data.acceptUrl ? absoluteUrl(data.acceptUrl) : null });
       setForm(null);
       await list.reload();
     } catch (err) { setError(errorMessage(t, err)); } finally { setBusy(false); }
@@ -53,8 +53,14 @@ function InvitationsInner() {
         <Alert kind="success" className="mb-6">
           <div className="space-y-3">
             <p className="font-medium">{t('settings:invitations.createdTitle', { email: created.email })}</p>
-            <p>{t('settings:invitations.createdHint')}</p>
-            <CopyField label={t('settings:invitations.acceptLink')} value={created.url} copyLabel={t('settings:copy')} copiedLabel={t('settings:copied')} />
+            {created.url ? (
+              <>
+                <p>{t('settings:invitations.createdHint')}</p>
+                <CopyField label={t('settings:invitations.acceptLink')} value={created.url} copyLabel={t('settings:copy')} copiedLabel={t('settings:copied')} />
+              </>
+            ) : (
+              <p>{t('settings:invitations.createdMailSent')}</p>
+            )}
             <Button variant="secondary" onClick={() => setCreated(null)}>{t('settings:invitations.dismiss')}</Button>
           </div>
         </Alert>

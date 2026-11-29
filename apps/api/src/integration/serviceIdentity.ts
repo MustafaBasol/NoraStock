@@ -19,6 +19,7 @@ import type { IntegrationClient, IntegrationTenantLink, Prisma } from '@prisma/c
 import { ALL_SERVICE_SCOPES, type ServiceAssertionClaims } from '@norastock/contracts';
 import prisma, { type Tx } from '../db.js';
 import { forbidden } from '../http/errors.js';
+import { logger } from '../logger.js';
 import { writeAuditLogInTx } from '../audit/auditLog.js';
 import { SERVICE_EMAIL_DOMAIN } from '../platform/helpers.js';
 import { sha256 } from '../lib/crypto.js';
@@ -33,6 +34,8 @@ export type ServiceResolution = {
   siteIds: string[];
   scopes: string[];
   actorRef: string | null;
+  /** kid of the key that signed the assertion. */
+  kid: string;
   /** Primary NoraStock site (first asserted) — convenience for single-clinic callers. */
   siteId: string;
 };
@@ -61,13 +64,19 @@ export function assertServiceLinkUsable(link: Pick<IntegrationTenantLink, 'statu
   if (!link.serviceAccessEnabled) throw forbidden('SERVICE_ACCESS_DISABLED', 'Service access is disabled for this organization');
 }
 
-export function grantedServiceScopes(client: Pick<IntegrationClient, 'scopes'>, requested: readonly string[]): string[] {
-  const allowedByClient = client.scopes.length > 0 ? new Set(client.scopes) : null;
+/**
+ * Granted = requested ∩ SERVICE_SCOPES ∩ client.scopes. `client.scopes` is an EXPLICIT allowlist: empty means NO service scope.
+ * Legacy exception (deprecated): a NORAMEDI client with EMPTY scopes keeps the full set (the first-party product registered
+ * before scopes were enforced); set explicit scopes on it, the exception will be removed.
+ */
+export function grantedServiceScopes(client: Pick<IntegrationClient, 'scopes'> & Partial<Pick<IntegrationClient, 'kind'>>, requested: readonly string[]): string[] {
+  const legacyFirstParty = client.scopes.length === 0 && client.kind === 'NORAMEDI';
+  const allowedByClient = legacyFirstParty ? null : new Set(client.scopes);
   return [...new Set(requested)].filter((s) => (ALL_SERVICE_SCOPES as readonly string[]).includes(s) && (!allowedByClient || allowedByClient.has(s)));
 }
 
 export async function authenticateServiceAssertion(token: string): Promise<ServiceResolution> {
-  const { client, claims } = await verifyServiceAssertion(token);
+  const { client, claims, kid } = await verifyServiceAssertion(token);
   const link = await resolveActiveTenantLink(client.id, claims.org);
   assertServiceLinkUsable(link);
   const org = await prisma.organization.findUnique({ where: { id: link.organizationId } });
@@ -79,6 +88,7 @@ export async function authenticateServiceAssertion(token: string): Promise<Servi
   const byExternal = new Map(siteLinks.map((l) => [l.externalSiteId, l.siteId]));
   const siteIds = externalSites.map((e) => byExternal.get(e)!);
 
+  if (client.kind === 'NORAMEDI' && client.scopes.length === 0) logger.warn({ integrationId: client.id }, 'NORAMEDI integration client has empty scopes (legacy: full service scope set); set explicit scopes');
   const scopes = grantedServiceScopes(client, claims.scopes);
   if (scopes.length === 0) throw forbidden('SERVICE_SCOPE_DENIED', 'No requested scope is permitted for this integration');
 
@@ -104,7 +114,7 @@ export async function authenticateServiceAssertion(token: string): Promise<Servi
     }
     throw e;
   });
-  return { client, serviceUserId, organizationId: link.organizationId, tenantLinkId: link.id, siteIds, scopes, actorRef: claims.act ?? null, siteId: siteIds[0]! };
+  return { client, serviceUserId, organizationId: link.organizationId, tenantLinkId: link.id, siteIds, scopes, actorRef: claims.act ?? null, kid, siteId: siteIds[0]! };
 }
 
 export type { ServiceAssertionClaims };

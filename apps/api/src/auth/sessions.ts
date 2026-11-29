@@ -22,6 +22,8 @@ export async function issueSession(
     integrationId?: string | null;
     ip?: string | null;
     userAgent?: string | null;
+    /** DELEGATED / SERVICE: kid of the key whose assertion created this session (re-validated on every request). */
+    assertionKid?: string | null;
     /** SERVICE only. */
     service?: { tenantLinkId: string; siteIds: string[]; scopes: string[]; actorRef: string | null };
   },
@@ -42,6 +44,7 @@ export async function issueSession(
       userId,
       kind: opts.kind,
       integrationId: opts.integrationId ?? null,
+      assertionKid: opts.assertionKid ?? null,
       ...(opts.kind === 'SERVICE' && opts.service
         ? { tenantLinkId: opts.service.tenantLinkId, serviceSiteIds: opts.service.siteIds, serviceScopes: opts.service.scopes, actorRef: opts.service.actorRef }
         : {}),

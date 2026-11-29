@@ -33,6 +33,8 @@ export type FederatedResolution = {
   organizationId: string;
   siteId: string | null;
   tenantLinkId: string;
+  /** kid of the key that signed the verified assertion. */
+  kid: string;
 };
 
 export function syntheticEmail(issuer: string, subject: string, integrationId: string): string {
@@ -141,7 +143,7 @@ export async function syncEntitlementsFromClaims(tx: Tx, client: Pick<Integratio
 
 /** Verify the assertion and (re)provision user/membership/entitlements. Audits every exchange. */
 export async function authenticateAssertion(token: string, action: 'integration.token.exchange' | 'integration.launch'): Promise<FederatedResolution> {
-  const { client, claims } = await verifyUserAssertion(token);
+  const { client, claims, kid } = await verifyUserAssertion(token);
   const link = await resolveActiveTenantLink(client.id, claims.org);
   const org = await prisma.organization.findUnique({ where: { id: link.organizationId } });
   if (!org || org.status === 'CLOSED') throw forbidden('ORGANIZATION_CLOSED', 'Organization is closed');
@@ -169,5 +171,5 @@ export async function authenticateAssertion(token: string, action: 'integration.
     });
     return { userId: user.id, siteId };
   });
-  return { client, userId: result.userId, organizationId: link.organizationId, siteId: result.siteId, tenantLinkId: link.id };
+  return { client, userId: result.userId, organizationId: link.organizationId, siteId: result.siteId, tenantLinkId: link.id, kid };
 }

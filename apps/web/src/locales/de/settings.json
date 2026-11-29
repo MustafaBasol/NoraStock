@@ -157,6 +157,7 @@
     "noEmailNote": "Es wird keine E-Mail gesendet. Nach dem Erstellen erhalten Sie einen Link, den Sie selbst teilen.",
     "createdTitle": "Einladung für {{email}} erstellt",
     "createdHint": "Kopieren Sie diesen Link und senden Sie ihn der eingeladenen Person. Er wird nur einmal angezeigt.",
+    "createdMailSent": "Die Einladung wurde per E-Mail versendet. Die eingeladene Person muss den Link in dieser E-Mail öffnen.",
     "acceptLink": "Einladungslink",
     "dismiss": "Ich habe ihn kopiert",
     "sites": "Standorte",

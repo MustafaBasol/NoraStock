@@ -49,8 +49,11 @@ export type AssertionFailureReason =
   | 'REPLAYED';
 
 export class AssertionError extends HttpError {
-  constructor(public readonly reason: AssertionFailureReason) {
+  /** Set once the `iss` mapped to an IntegrationClient: only then is a rejection attributable (and worth an audit row). */
+  public integrationId?: string;
+  constructor(public readonly reason: AssertionFailureReason, integrationId?: string) {
     super(401, reason === 'REPLAYED' ? 'ASSERTION_REPLAYED' : 'ASSERTION_INVALID', 'Invalid assertion');
+    this.integrationId = integrationId;
   }
 }
 
@@ -74,11 +77,12 @@ function keyMatchesAlg(pem: string, alg: Alg): boolean {
   }
 }
 
-export type VerifiedUserAssertion = { client: IntegrationClient; claims: UserAssertionClaims };
-export type VerifiedServiceAssertion = { client: IntegrationClient; claims: ServiceAssertionClaims };
-export type VerifiedProvisionAssertion = { client: IntegrationClient; claims: ProvisionAssertionClaims };
+/** `kid` = the signing key that verified the assertion (recorded on the sessions it creates; a RETIRED key kills them). */
+export type VerifiedUserAssertion = { client: IntegrationClient; claims: UserAssertionClaims; kid: string };
+export type VerifiedServiceAssertion = { client: IntegrationClient; claims: ServiceAssertionClaims; kid: string };
+export type VerifiedProvisionAssertion = { client: IntegrationClient; claims: ProvisionAssertionClaims; kid: string };
 
-async function verifyCommon(token: string, typ: string, now: Date): Promise<{ client: IntegrationClient; payload: Record<string, unknown> }> {
+async function verifyCommon(token: string, typ: string, now: Date): Promise<{ client: IntegrationClient; payload: Record<string, unknown>; kid: string }> {
   const decoded = jwt.decode(token, { complete: true });
   if (!decoded || typeof decoded.payload !== 'object' || decoded.payload === null) throw new AssertionError('MALFORMED');
   const alg = decoded.header.alg;
@@ -90,10 +94,11 @@ async function verifyCommon(token: string, typ: string, now: Date): Promise<{ cl
 
   const client = await prisma.integrationClient.findUnique({ where: { issuer: unverifiedIss } });
   if (!client) throw new AssertionError('UNKNOWN_ISSUER');
-  if (client.status !== 'ACTIVE') throw new AssertionError('INTEGRATION_DISABLED');
+  const fail = (reason: AssertionFailureReason) => new AssertionError(reason, client.id);
+  if (client.status !== 'ACTIVE') throw fail('INTEGRATION_DISABLED');
   const key = await prisma.integrationKey.findUnique({ where: { integrationId_kid: { integrationId: client.id, kid } } });
-  if (!key || key.status !== 'ACTIVE') throw new AssertionError('UNKNOWN_KEY');
-  if (!keyMatchesAlg(key.publicKeyPem, alg as Alg)) throw new AssertionError('KEY_ALG_MISMATCH');
+  if (!key || key.status !== 'ACTIVE') throw fail('UNKNOWN_KEY');
+  if (!keyMatchesAlg(key.publicKeyPem, alg as Alg)) throw fail('KEY_ALG_MISMATCH');
 
   let payload: Record<string, unknown>;
   try {
@@ -106,45 +111,45 @@ async function verifyCommon(token: string, typ: string, now: Date): Promise<{ cl
     }) as Record<string, unknown>;
   } catch (e) {
     const msg = (e as Error).message ?? '';
-    throw new AssertionError(msg.includes('audience') ? 'BAD_AUDIENCE' : 'BAD_SIGNATURE');
+    throw fail(msg.includes('audience') ? 'BAD_AUDIENCE' : 'BAD_SIGNATURE');
   }
-  if (payload.typ !== typ) throw new AssertionError('BAD_TYP');
+  if (payload.typ !== typ) throw fail('BAD_TYP');
   const timing = validateAssertionTiming({ iat: payload.iat as number, exp: payload.exp as number }, Math.floor(now.getTime() / 1000));
-  if (timing) throw new AssertionError(timing);
-  return { client, payload };
+  if (timing) throw fail(timing);
+  return { client, payload, kid };
 }
 
 async function consumeJti(integrationId: string, jti: string, exp: number): Promise<void> {
   try {
     await prisma.integrationReplayGuard.create({ data: { jti: `${integrationId}:${jti}`, integrationId, expiresAt: new Date((exp + ASSERTION_CLOCK_SKEW_SECONDS) * 1000) } });
   } catch (e) {
-    if ((e as { code?: string }).code === 'P2002') throw new AssertionError('REPLAYED');
+    if ((e as { code?: string }).code === 'P2002') throw new AssertionError('REPLAYED', integrationId);
     throw e;
   }
 }
 
 export async function verifyUserAssertion(token: string, now: Date = new Date()): Promise<VerifiedUserAssertion> {
-  const { client, payload } = await verifyCommon(token, AssertionTyp.user, now);
+  const { client, payload, kid } = await verifyCommon(token, AssertionTyp.user, now);
   const parsed = UserAssertionClaims.safeParse(payload);
-  if (!parsed.success) throw new AssertionError('BAD_CLAIMS');
+  if (!parsed.success) throw new AssertionError('BAD_CLAIMS', client.id);
   await consumeJti(client.id, parsed.data.jti, parsed.data.exp);
-  return { client, claims: parsed.data };
+  return { client, claims: parsed.data, kid };
 }
 
 export async function verifyProvisionAssertion(token: string, now: Date = new Date()): Promise<VerifiedProvisionAssertion> {
-  const { client, payload } = await verifyCommon(token, AssertionTyp.provision, now);
+  const { client, payload, kid } = await verifyCommon(token, AssertionTyp.provision, now);
   const parsed = ProvisionAssertionClaims.safeParse(payload);
-  if (!parsed.success) throw new AssertionError('BAD_CLAIMS');
+  if (!parsed.success) throw new AssertionError('BAD_CLAIMS', client.id);
   await consumeJti(client.id, parsed.data.jti, parsed.data.exp);
-  return { client, claims: parsed.data };
+  return { client, claims: parsed.data, kid };
 }
 
 export async function verifyServiceAssertion(token: string, now: Date = new Date()): Promise<VerifiedServiceAssertion> {
-  const { client, payload } = await verifyCommon(token, AssertionTyp.service, now);
+  const { client, payload, kid } = await verifyCommon(token, AssertionTyp.service, now);
   const parsed = ServiceAssertionClaims.safeParse(payload);
-  if (!parsed.success) throw new AssertionError('BAD_CLAIMS');
+  if (!parsed.success) throw new AssertionError('BAD_CLAIMS', client.id);
   await consumeJti(client.id, parsed.data.jti, parsed.data.exp);
-  return { client, claims: parsed.data };
+  return { client, claims: parsed.data, kid };
 }
 
 /**

@@ -14,6 +14,7 @@ async function lastRejection(): Promise<string | undefined> {
   const row = await prisma.auditLog.findFirst({ where: { action: 'integration.token.rejected' }, orderBy: { createdAt: 'desc' } });
   return (row?.metadata as { reason?: string } | null)?.reason;
 }
+const UNATTRIBUTABLE = new Set(['UNKNOWN_ISSUER', 'ALG_NOT_ALLOWED', 'MISSING_KID', 'MALFORMED']);
 const post = (assertion: string) => api().post('/api/integration/v1/token').send({ assertion });
 
 describe('integration assertions (token exchange)', () => {
@@ -56,7 +57,9 @@ describe('integration assertions (token exchange)', () => {
       const res = await post(make());
       expect(res.status).toBe(401);
       expect(['ASSERTION_INVALID', 'ASSERTION_REPLAYED']).toContain(res.body.code);
-      expect(await lastRejection()).toBe(reason);
+      // L5: only rejections attributable to a KNOWN integration are audited; unknown issuer / alg / malformed tokens are log-only.
+      if (UNATTRIBUTABLE.has(reason)) expect(await prisma.auditLog.count({ where: { action: { endsWith: '.rejected' } } })).toBe(0);
+      else expect(await lastRejection()).toBe(reason);
       expect(await prisma.user.count({ where: { email: { endsWith: '.federated.invalid' } } })).toBe(0);
     });
   }

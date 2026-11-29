@@ -53,7 +53,11 @@ Only non-secret template variables (organization name, role) are stored in plain
 | `MAIL_RATE_PER_IP_HOUR` | `20` | verification resend per client IP (password-reset requests keep their 10/h per IP limiter) |
 | `MAIL_MAX_ATTEMPTS` | `8` | |
 | `MAIL_RETENTION_DAYS` | `14` | sent/dead rows and recipient addresses are deleted afterwards |
-| `REQUIRE_VERIFIED_EMAIL` | `false` | `true`: creating invitations requires the inviter's verified e-mail (native sessions) |
+| `REQUIRE_VERIFIED_EMAIL` | production: `true`, dev/test: `false` | creating invitations requires the inviter's verified e-mail (native sessions; FEDERATED/DELEGATED sessions cannot invite at all). Set `false` explicitly only if you accept unverified accounts inviting people |
+| `INVITATION_RATE_PER_ORG_HOUR` | `50` | max invitations (= invitation mails) per organization per rolling hour; over the cap → `429 INVITATION_RATE_LIMITED`, nothing created |
+| `INVITATION_RATE_PER_INVITER_HOUR` | `20` | same, per inviting user |
+| `PASSWORD_RESET_MIN_RESPONSE_MS` | production/dev: `400`, test: `0` | response-time floor of `POST /auth/password-reset/request` (existing and unknown addresses are indistinguishable by timing) |
+| `TRUST_PROXY_HOPS` | `1` | number of reverse proxies in front of the API (express `trust proxy`); see "Rate limiters and proxies" |
 
 TLS: the connection uses Node's default trust store with `rejectUnauthorized: true` and TLS >= 1.2.
 
@@ -104,12 +108,43 @@ secret and restarting api + worker (the provider is built at startup; a bad conf
   EMAIL_VERIFICATION_TOKEN_INVALID`. Web route: `/verify-email/:token`.
 * `User.emailVerifiedAt` is also set by accepting an invitation (the invitee proved the mailbox) and by completing a
   password reset. `SessionUser.emailVerified` is exposed on session/`/auth/me`.
-* **Which actions require a verified e-mail:** by default none (existing flows are unchanged). With
-  `REQUIRE_VERIFIED_EMAIL=true`, creating invitations requires it (`403 EMAIL_NOT_VERIFIED`). FEDERATED/DELEGATED
+* **Which actions require a verified e-mail:** creating invitations (production default; see `REQUIRE_VERIFIED_EMAIL`) (`403 EMAIL_NOT_VERIFIED`). FEDERATED/DELEGATED
   sessions are always treated as verified (asserted by the integrated product) and never receive verification mail;
   invitations are native-session only anyway.
-* Enumeration: password-reset requests always return `202`; per-recipient suppression is silent. Sign-up still
+* **Rate-limited mails never burn tokens (review 2, L4):** when the per-recipient budget is exhausted, a reset /
+  verification request creates no token and leaves the user's existing unused token untouched (a third party cannot lock a
+  victim out by spamming requests). A rate-limited invitation is rolled back (the earlier pending invitation survives).
+* Enumeration: password-reset requests always return `202` and take at least `PASSWORD_RESET_MIN_RESPONSE_MS`; per-recipient suppression is silent. Sign-up still
   returns `409 EMAIL_TAKEN` (accepted, rate limited per IP; see the security review).
+
+## Invitation mails: From domain, phishing and abuse (review 2, M1 / M10)
+
+Invitation mails are sent **from our own domain (`MAIL_FROM`)** but carry text chosen by the inviting customer (their
+organization name) and an action link. That makes the sender domain's reputation a shared resource. Controls:
+
+* The organization name is rendered **inside quotes**, stripped of control/bidi characters, quotes, `/ \ @ :` and
+  domain-looking dots, capped at 60 characters, escaped in HTML and **never a link**; every locale states that the name was
+  typed by the inviter and is not verified by NoraStock. The only link in the mail is the action button.
+* Caps: `INVITATION_RATE_PER_ORG_HOUR` / `INVITATION_RATE_PER_INVITER_HOUR` (429 `INVITATION_RATE_LIMITED`) on top of the
+  per-recipient `MAIL_RATE_PER_RECIPIENT_HOUR`.
+* The inviter must have a verified e-mail address in production (`REQUIRE_VERIFIED_EMAIL`), so throw-away unverified sign-ups
+  cannot send invitations.
+* `POST /organizations/:id/invitations` returns `acceptUrl` **only** for the `log`/`memory` providers outside production. With a
+  real provider the link exists solely in the mail to the invitee, so an admin cannot accept an invitation for an address they
+  do not own and obtain an e-mail-verified account for it. (The web UI shows "sent by e-mail" instead of a copy field.)
+* Operator checklist: publish SPF, DKIM and a DMARC policy (`p=quarantine` or `reject`) for the `MAIL_FROM` domain; use a
+  **dedicated sub-domain** for transactional mail (e.g. `mail.example.com`) so abuse cannot damage the corporate domain;
+  watch the provider's complaint/bounce dashboard and the `invitation` rows of `EmailOutbox` per organization; suspend an
+  organization that sends complaint-prone invitations (`platform` admin).
+
+## Rate limiters and proxies
+
+* `TRUST_PROXY_HOPS` (default `1`) is the number of trusted reverse proxies; `req.ip` (hence every IP limiter and audit row) is
+  taken that many hops from the right of `X-Forwarded-For`. Set it to the real hop count (CDN + load balancer = `2`); `0`
+  when the API is exposed directly (XFF is then ignored). A value larger than the real chain lets clients spoof their IP.
+* The IP limiters (login, signup, reset, verification resend, assertion rejects) are **in-memory per process**: with N API
+  processes the effective budget is up to N times higher and resets on restart. The e-mail budgets (per recipient, per
+  inviter, per organization) are DB-backed and exact. A DB/Redis-backed IP limiter is a follow-up if the API scales out.
 
 ## Operations
 

@@ -34,6 +34,15 @@ export async function upsertIntegrationEntitlements(tx: Tx, organizationId: stri
   }
 }
 
+/**
+ * SERVICE (background) access is OPT-IN per link (DB default false; the organization owner switches it on for a partner).
+ * Exception: a NoraMedi link is enabled explicitly at creation, because NoraMedi's durable operations (outbox consumption,
+ * reservation commit/release, reversals) authenticate as the product's SERVICE identity and would otherwise stop working.
+ */
+function defaultServiceAccess(client: Pick<IntegrationClient, 'kind'>): boolean {
+  return client.kind === 'NORAMEDI';
+}
+
 async function provisionOnce(client: IntegrationClient, req: ProvisionRequest): Promise<ProvisionResponse> {
   return prisma.$transaction(async (tx) => {
     let created = false;
@@ -68,7 +77,7 @@ async function provisionOnce(client: IntegrationClient, req: ProvisionRequest): 
           });
           if (other) throw conflict('ORGANIZATION_ALREADY_LINKED', 'Organization is already linked to this integration under another external id');
           link = await tx.integrationTenantLink.create({
-            data: { integrationId: client.id, externalOrganizationId: req.externalOrganizationId, organizationId: org.id },
+            data: { integrationId: client.id, externalOrganizationId: req.externalOrganizationId, organizationId: org.id, serviceAccessEnabled: defaultServiceAccess(client) },
           });
         }
       }
@@ -86,7 +95,7 @@ async function provisionOnce(client: IntegrationClient, req: ProvisionRequest): 
       await tx.organizationSubscription.create({ data: { organizationId: org.id, planCode: INTEGRATION_PLAN_CODE, status: 'ACTIVE' } });
       await upsertIntegrationEntitlements(tx, org.id, { inventory: true, 'integration.noramedi': true });
       link = await tx.integrationTenantLink.create({
-        data: { integrationId: client.id, externalOrganizationId: req.externalOrganizationId, organizationId: org.id },
+        data: { integrationId: client.id, externalOrganizationId: req.externalOrganizationId, organizationId: org.id, serviceAccessEnabled: defaultServiceAccess(client) },
       });
       created = true;
     }

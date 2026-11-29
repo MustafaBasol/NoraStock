@@ -157,6 +157,7 @@
     "noEmailNote": "E-posta gönderilmez. Daveti oluşturduktan sonra kendiniz paylaşacağınız bir bağlantı alırsınız.",
     "createdTitle": "{{email}} için davet oluşturuldu",
     "createdHint": "Bu bağlantıyı kopyalayıp davetliye gönderin. Yalnızca bir kez gösterilir.",
+    "createdMailSent": "Davet e-posta ile gönderildi. Davetli, e-postadaki bağlantıyı açmalıdır.",
     "acceptLink": "Davet bağlantısı",
     "dismiss": "Kopyaladım",
     "sites": "Lokasyonlar",

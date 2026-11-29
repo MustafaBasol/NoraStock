@@ -25,6 +25,22 @@ describe('mail configuration', () => {
     expect(loadConfig({ ...base, NODE_ENV: 'development' }).MAIL_PROVIDER).toBe('log');
   });
 
+  it('security-review-2 defaults: verified inviter e-mail required in production only, trust proxy 1 hop, reset timing floor', () => {
+    const base = { DATABASE_URL: 'postgresql://u:p@localhost:5432/x' };
+    expect(loadConfig({ ...PROD, SMTP_USER: 'apikey', SMTP_PASSWORD: 'secret-pass' }).REQUIRE_VERIFIED_EMAIL).toBe('true');
+    expect(loadConfig({ ...PROD, SMTP_USER: 'apikey', SMTP_PASSWORD: 'secret-pass', REQUIRE_VERIFIED_EMAIL: 'false' }).REQUIRE_VERIFIED_EMAIL).toBe('false');
+    expect(loadConfig({ ...base, NODE_ENV: 'development' }).REQUIRE_VERIFIED_EMAIL).toBe('false');
+    expect(loadConfig({ ...base, NODE_ENV: 'test' }).REQUIRE_VERIFIED_EMAIL).toBe('false');
+    const c = loadConfig({ ...base, NODE_ENV: 'development' });
+    expect(c.TRUST_PROXY_HOPS).toBe(1);
+    expect(c.INVITATION_RATE_PER_ORG_HOUR).toBe(50);
+    expect(c.INVITATION_RATE_PER_INVITER_HOUR).toBe(20);
+    expect(c.PASSWORD_RESET_MIN_RESPONSE_MS).toBe(400);
+    expect(loadConfig({ ...base, NODE_ENV: 'test' }).PASSWORD_RESET_MIN_RESPONSE_MS).toBe(0);
+    expect(loadConfig({ ...base, NODE_ENV: 'development', TRUST_PROXY_HOPS: '2' }).TRUST_PROXY_HOPS).toBe(2);
+    expect(() => loadConfig({ ...base, NODE_ENV: 'development', TRUST_PROXY_HOPS: '9' })).toThrow(/TRUST_PROXY_HOPS/);
+  });
+
   it('production accepts a complete smtp configuration', () => {
     const c = loadConfig({ ...PROD, SMTP_USER: 'apikey', SMTP_PASSWORD: 'secret-pass' });
     expect(c.MAIL_PROVIDER).toBe('smtp');

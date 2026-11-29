@@ -2,6 +2,7 @@ import { describe, expect, it } from 'vitest';
 import { signWebhook, verifyWebhookSignature, computeWebhookMac } from '@norastock/contracts/webhook-signature';
 import { validateAssertionTiming } from '../../../src/integration/assertions.js';
 import { computeBackoffMs, OUTBOX_MAX_ATTEMPTS } from '../../../src/integration/outboxDispatcher.js';
+import { grantedServiceScopes } from '../../../src/integration/serviceIdentity.js';
 import { syntheticEmail } from '../../../src/integration/federation.js';
 import { decodeCursor, encodeCursor, integrationSource } from '../../../src/integration/integrationRoutes.js';
 import { hashSubjectRef, redactSubjectRef } from '../../../src/integration/subjectErasure.js';
@@ -96,5 +97,20 @@ describe('misc pure helpers', () => {
     expect(requestHash({ a: 1, b: { c: 2, d: [1, { x: 1, y: 2 }] } })).toBe(requestHash({ b: { d: [1, { y: 2, x: 1 }], c: 2 }, a: 1 }));
     expect(requestHash({ a: 1 })).not.toBe(requestHash({ a: 2 }));
     expect(requestHash({ a: 1, b: undefined })).toBe(requestHash({ a: 1 }));
+  });
+});
+
+describe('grantedServiceScopes: explicit allowlist (L6)', () => {
+  const all = ['stock.consume', 'stock.read', 'stock.cost.read', 'stock.commit', 'stock.release', 'stock.reverse'];
+  it('empty client.scopes means NO service scope for a partner', () => {
+    expect(grantedServiceScopes({ scopes: [], kind: 'PARTNER' }, all)).toEqual([]);
+  });
+  it('intersects requested scopes with the client allowlist', () => {
+    expect(grantedServiceScopes({ scopes: ['stock.read'], kind: 'PARTNER' }, all)).toEqual(['stock.read']);
+    expect(grantedServiceScopes({ scopes: ['stock.read'], kind: 'NORAMEDI' }, ['stock.consume'])).toEqual([]);
+  });
+  it('legacy first-party exception: a NORAMEDI client with empty scopes keeps the full set (deprecated)', () => {
+    expect(grantedServiceScopes({ scopes: [], kind: 'NORAMEDI' }, all)).toEqual(all);
+    expect(grantedServiceScopes({ scopes: [], kind: 'NORAMEDI' }, ['bogus'])).toEqual([]);
   });
 });

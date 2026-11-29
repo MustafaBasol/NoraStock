@@ -50,16 +50,31 @@ export type EnqueueEmail = {
 
 export type EnqueueResult = { queued: boolean; reason?: 'duplicate' | 'rate_limited' };
 
+/**
+ * true while `to` is still under the per-recipient security-mail budget. Callers that invalidate existing tokens when they issue a
+ * new one MUST check this BEFORE touching the old tokens: a rate-limited (not enqueued) mail must neither burn the user's
+ * still-valid token nor mint a new one (otherwise a third party can lock a victim out of reset / verification by spamming requests).
+ */
+export async function securityMailBudgetAvailable(tx: Tx, to: string, now: Date = new Date()): Promise<boolean> {
+  const recent = await tx.emailOutbox.count({
+    where: { toEmail: to.trim().toLowerCase(), template: { in: [...SECURITY_TEMPLATES] }, createdAt: { gt: new Date(now.getTime() - HOUR) } },
+  });
+  return recent < config.MAIL_RATE_PER_RECIPIENT_HOUR;
+}
+
+/** Thrown inside a business transaction to roll it back when its mail turned out rate-limited. */
+export class MailRateLimitedError extends Error {
+  constructor() {
+    super('mail rate limited');
+    this.name = 'MailRateLimitedError';
+  }
+}
+
 /** Call inside the business transaction. Never throws for duplicates / rate limits. */
 export async function enqueueEmail(tx: Tx, msg: EnqueueEmail): Promise<EnqueueResult> {
   const now = msg.now ?? new Date();
   const to = msg.to.trim().toLowerCase();
-  if (SECURITY_TEMPLATES.includes(msg.template)) {
-    const recent = await tx.emailOutbox.count({
-      where: { toEmail: to, template: { in: [...SECURITY_TEMPLATES] }, createdAt: { gt: new Date(now.getTime() - HOUR) } },
-    });
-    if (recent >= config.MAIL_RATE_PER_RECIPIENT_HOUR) return { queued: false, reason: 'rate_limited' };
-  }
+  if (SECURITY_TEMPLATES.includes(msg.template) && !(await securityMailBudgetAvailable(tx, to, now))) return { queued: false, reason: 'rate_limited' };
   const res = await tx.emailOutbox.createMany({
     data: [
       {

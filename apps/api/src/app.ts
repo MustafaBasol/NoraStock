@@ -5,7 +5,7 @@ import cookieParser from 'cookie-parser';
 import { randomUUID } from 'node:crypto';
 import { config } from './config.js';
 import prisma from './db.js';
-import { errorHandler } from './http/errors.js';
+import { errorHandler, routeTemplateOf } from './http/errors.js';
 import { authenticate } from './auth/authenticate.js';
 import type { AuthRequest } from './auth/types.js';
 import { INVENTORY_ROUTERS_IN_MOUNT_ORDER } from './routes/index.js';
@@ -28,7 +28,7 @@ export const API_VERSION = 'v1';
 export function createApp() {
   const app = express();
   app.disable('x-powered-by');
-  app.set('trust proxy', 1);
+  app.set('trust proxy', config.TRUST_PROXY_HOPS);
   app.use(helmet());
   const origins = [config.WEB_ORIGIN, ...config.CORS_EXTRA_ORIGINS.split(',').map((s) => s.trim()).filter(Boolean)];
   app.use(cors({ origin: origins, credentials: true }));
@@ -44,7 +44,7 @@ export function createApp() {
     res.on('finish', () => {
       const ms = Date.now() - started;
       // Route TEMPLATE only (bounded cardinality, no ids in labels).
-      const route = req.route?.path ? `${req.baseUrl}${req.route.path}` : 'unmatched';
+      const route = routeTemplateOf(req);
       recordRequest(req.method, route, res.statusCode, ms);
       if (config.NODE_ENV === 'test') return;
       logger.info({ requestId: req.requestId, method: req.method, route, status: res.statusCode, ms }, 'request');

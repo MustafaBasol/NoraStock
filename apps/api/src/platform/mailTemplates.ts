@@ -29,6 +29,22 @@ export function escapeHtml(value: string): string {
   return value.replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;').replace(/"/g, '&quot;').replace(/'/g, '&#39;');
 }
 
+/**
+ * Caller-controlled organization name, made safe to embed in a security-adjacent mail: no control / format / bidi characters,
+ * no quote characters (the templates add their own quotes), no `/ \\ @ :` (no URL- or address-looking text) and no domain-looking
+ * dots (clients auto-link `evil.com`), capped at 60 characters. Never rendered as a link.
+ */
+export function sanitizeOrganizationName(raw: string): string {
+  return raw
+    .replace(/[\p{C}\p{Zl}\p{Zp}]+/gu, ' ')
+    .replace(/["`“”„«»‹›<>/\\@:]+/g, ' ')
+    .replace(/(\p{L}|\p{N})\.(?=\p{L})/gu, '$1. ')
+    .replace(/\s+/g, ' ')
+    .trim()
+    .slice(0, 60)
+    .trim();
+}
+
 const oneLine = (v: string) => v.replace(/[\r\n\u2028\u2029]+/g, ' ').trim().slice(0, 200);
 
 function safeUrl(url: string | null | undefined): string | null {
@@ -64,26 +80,26 @@ type Copy = {
 const COPY: Record<MailTemplate, Record<MailLocale, Copy>> = {
   invitation: {
     tr: {
-      subject: (v) => `${v.organizationName} organizasyonuna davet edildiniz`,
-      intro: (v) => `${v.organizationName} sizi ${PRODUCT_NAME} üzerinde "${v.role}" rolüyle davet etti.`,
+      subject: (v) => `"${v.organizationName}" organizasyonuna davet edildiniz`,
+      intro: (v) => `"${v.organizationName}" organizasyonu sizi ${PRODUCT_NAME} üzerinde "${v.role}" rolüyle davet etti. Organizasyon adını davet eden kişi girmiştir; ${PRODUCT_NAME} tarafından doğrulanmamıştır.`,
       action: 'Daveti kabul et',
       outro: 'Bu davet 7 gün geçerlidir. Beklemiyorsanız bu e-postayı yok sayabilirsiniz.',
     },
     en: {
-      subject: (v) => `You have been invited to ${v.organizationName}`,
-      intro: (v) => `${v.organizationName} has invited you to ${PRODUCT_NAME} with the role "${v.role}".`,
+      subject: (v) => `You have been invited to "${v.organizationName}"`,
+      intro: (v) => `The organization "${v.organizationName}" has invited you to ${PRODUCT_NAME} with the role "${v.role}". The organization name was typed by the person who invited you and is not verified by ${PRODUCT_NAME}.`,
       action: 'Accept the invitation',
       outro: 'This invitation is valid for 7 days. If you did not expect it, you can ignore this e-mail.',
     },
     fr: {
-      subject: (v) => `Vous êtes invité(e) à rejoindre ${v.organizationName}`,
-      intro: (v) => `${v.organizationName} vous invite sur ${PRODUCT_NAME} avec le rôle « ${v.role} ».`,
+      subject: (v) => `Vous êtes invité(e) à rejoindre « ${v.organizationName} »`,
+      intro: (v) => `L'organisation « ${v.organizationName} » vous invite sur ${PRODUCT_NAME} avec le rôle « ${v.role} ». Le nom de l'organisation a été saisi par la personne qui vous invite et n'est pas vérifié par ${PRODUCT_NAME}.`,
       action: "Accepter l'invitation",
       outro: "Cette invitation est valable 7 jours. Si vous ne l'attendiez pas, ignorez simplement cet e-mail.",
     },
     de: {
-      subject: (v) => `Einladung zu ${v.organizationName}`,
-      intro: (v) => `${v.organizationName} hat Sie als „${v.role}“ zu ${PRODUCT_NAME} eingeladen.`,
+      subject: (v) => `Einladung zu „${v.organizationName}“`,
+      intro: (v) => `Die Organisation „${v.organizationName}“ hat Sie als „${v.role}“ zu ${PRODUCT_NAME} eingeladen. Der Organisationsname wurde von der einladenden Person eingegeben und von ${PRODUCT_NAME} nicht geprüft.`,
       action: 'Einladung annehmen',
       outro: 'Diese Einladung ist 7 Tage gültig. Falls Sie sie nicht erwartet haben, ignorieren Sie diese E-Mail.',
     },
@@ -188,7 +204,7 @@ export function renderEmail(input: TemplateInput): TemplateOutput {
   const roleLabel = ctx.role ? (ROLE_LABELS[ctx.role]?.[locale] ?? ctx.role) : '';
   // Raw (unescaped) single-line values; escaped once at HTML emission.
   const vars: Record<string, string> = {
-    organizationName: oneLine(ctx.organizationName ?? ''),
+    organizationName: sanitizeOrganizationName(ctx.organizationName ?? ''),
     integrationName: oneLine(ctx.integrationName ?? ''),
     role: oneLine(roleLabel),
   };

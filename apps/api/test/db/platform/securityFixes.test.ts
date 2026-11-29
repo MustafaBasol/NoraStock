@@ -165,7 +165,9 @@ describe('M6 + H1: data export strips external refs and redacts erased subjects'
     }
     const bundle = JSON.parse(text);
     expect(bundle.movements[0]).not.toHaveProperty('externalRefId');
-    expect(bundle.movements[0].externalSource).toBe('noramedi'); // source label is not an opaque patient/visit ref
+    // Review 2 (M2): the source label of an integration-written row is gated too (it is the key that identifies which product wrote it).
+    expect(bundle.movements[0]).not.toHaveProperty('externalSource');
+    expect(bundle.movements[0]).not.toHaveProperty('referenceId');
   });
 
   it('OWNER + includeExternalRefs=true includes refs but erased subjects stay redacted; ORG_ADMIN is refused', async () => {

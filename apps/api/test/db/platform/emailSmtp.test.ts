@@ -90,7 +90,7 @@ describe('SMTP provider (nodemailer) against a local SMTP server', () => {
     expect(body).toContain('Content-Type: text/html');
     expect(body).toContain('Auto-Submitted: auto-generated');
     expect(body).toContain('https://stock.example.com/invite/TOKEN_abc-123_very_long_token_value_0123456789abcdef0123456789');
-    expect(body).toContain('Clinique &lt;Soleil&gt;');
+    expect(body).toContain('Clinique Soleil'); // markup characters of the caller-controlled organization name are stripped (review 2, M1)
     expect(body).toContain('Responsable d');
     const row = await prisma.emailOutbox.findFirstOrThrow();
     expect(row).toMatchObject({ status: 'SENT', urlEnc: null });

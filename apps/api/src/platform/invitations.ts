@@ -27,6 +27,19 @@ import { assertGrantableSiteRoles, assertSitesInOrganization, isOrgWideRole, loc
 
 const router = Router();
 const INVITATION_TTL_MS = 7 * 86_400_000;
+const HOUR_MS = 3_600_000;
+
+/**
+ * The plaintext accept URL is returned to the inviting admin ONLY for log/memory mail providers outside production (local
+ * development and tests: no mailbox to open). With a real provider the link exists solely in the mail to the invitee — otherwise an
+ * admin could accept an invitation for an address they do not own and mint an e-mail-verified account for it (M10).
+ */
+export function invitationAcceptUrlExposed(): boolean {
+  return config.NODE_ENV !== 'production' && config.MAIL_PROVIDER !== 'smtp';
+}
+
+const rateLimited = (what: 'organization' | 'inviter') =>
+  new HttpError(429, 'INVITATION_RATE_LIMITED', `Too many invitations sent by this ${what} in the last hour. Try again later.`);
 
 const createSchema = z.object({
   email: emailSchema,
@@ -55,6 +68,11 @@ router.post('/organizations/:id/invitations', authenticate, async (req: AuthRequ
   const expiresAt = new Date(Date.now() + INVITATION_TTL_MS);
   const org = await prisma.organization.findUniqueOrThrow({ where: { id: ctx.organizationId } });
   const invitation = await prisma.$transaction(async (tx) => {
+    // M1: hourly caps on invitation mails (serialised per organization so parallel requests cannot overshoot).
+    await lockOrganization(tx, ctx.organizationId);
+    const since = new Date(Date.now() - HOUR_MS);
+    if ((await tx.invitation.count({ where: { organizationId: ctx.organizationId, createdAt: { gt: since } } })) >= config.INVITATION_RATE_PER_ORG_HOUR) throw rateLimited('organization');
+    if ((await tx.invitation.count({ where: { invitedById: req.user!.id, createdAt: { gt: since } } })) >= config.INVITATION_RATE_PER_INVITER_HOUR) throw rateLimited('inviter');
     await assertSitesInOrganization(tx, ctx.organizationId, siteIds);
     if (siteIds.length) assertGrantableSiteRoles(ctx.role, body.role, siteIds.map((siteId) => ({ siteId })));
     const existingUser = await tx.user.findUnique({ where: { email: body.email }, select: { id: true } });
@@ -81,7 +99,7 @@ router.post('/organizations/:id/invitations', authenticate, async (req: AuthRequ
         expiresAt,
       },
     });
-    await enqueueEmail(tx, {
+    const mail = await enqueueEmail(tx, {
       dedupeKey: `invitation:${inv.id}`,
       template: 'invitation',
       to: body.email,
@@ -91,6 +109,8 @@ router.post('/organizations/:id/invitations', authenticate, async (req: AuthRequ
       organizationId: ctx.organizationId,
       expiresAt,
     });
+    // The recipient already received the per-address security-mail maximum: roll back (the superseded invitation survives).
+    if (!mail.queued && mail.reason === 'rate_limited') throw rateLimited('organization');
     await writeAuditLogInTx(tx, {
       ...auditFromRequest(req),
       organizationId: ctx.organizationId,
@@ -101,7 +121,6 @@ router.post('/organizations/:id/invitations', authenticate, async (req: AuthRequ
     });
     return inv;
   });
-  const acceptUrl = `${config.PUBLIC_BASE_URL}/invite/${token}`;
   kickEmailOutbox();
   res.status(201).json({
     id: invitation.id,
@@ -110,7 +129,7 @@ router.post('/organizations/:id/invitations', authenticate, async (req: AuthRequ
     allSites: invitation.allSites,
     siteIds: invitation.siteIds,
     expiresAt: invitation.expiresAt,
-    acceptUrl,
+    ...(invitationAcceptUrlExposed() ? { acceptUrl: `${config.PUBLIC_BASE_URL}/invite/${token}` } : {}),
   });
 });
 
@@ -182,6 +201,8 @@ async function bearerUserId(req: AuthRequest): Promise<string | null> {
   if (!claims) return null;
   const session = await prisma.authSession.findUnique({ where: { id: claims.sid }, include: { user: true } });
   if (!session || session.userId !== claims.sub || session.revokedAt || session.expiresAt < new Date() || !session.user.isActive) return null;
+  // Defence in depth: a SERVICE (product background) identity is never a person accepting an invitation.
+  if (session.kind === 'SERVICE') return null;
   return session.userId;
 }
 

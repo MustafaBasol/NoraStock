@@ -60,8 +60,30 @@ const schema = z.object({
   MAIL_MAX_ATTEMPTS: z.coerce.number().int().min(1).max(50).default(8),
   /** SENT / DEAD outbox rows (and their recipient address) are deleted after this many days. */
   MAIL_RETENTION_DAYS: z.coerce.number().int().min(1).max(365).default(14),
-  /** When true, creating invitations requires the inviter's e-mail to be verified (native sessions). */
-  REQUIRE_VERIFIED_EMAIL: z.enum(['true', 'false']).default('false'),
+  /**
+   * Creating invitations requires the inviter's e-mail to be verified (native sessions; federated/delegated sessions are verified
+   * by the integration's assertion). Unset: `true` in production, `false` in development/test.
+   */
+  REQUIRE_VERIFIED_EMAIL: z.enum(['true', 'false']).optional(),
+  /** Max invitation e-mails per organization per hour (abuse: the From domain is ours, the content is partly caller-controlled). */
+  INVITATION_RATE_PER_ORG_HOUR: z.coerce.number().int().min(1).max(10_000).default(50),
+  /** Max invitation e-mails per inviting user per hour. */
+  INVITATION_RATE_PER_INVITER_HOUR: z.coerce.number().int().min(1).max(10_000).default(20),
+  /**
+   * Number of reverse-proxy hops in front of the API (express `trust proxy`). 1 = exactly one trusted proxy (default);
+   * 0 = no proxy (use the socket address; X-Forwarded-For is ignored). Set it to the real hop count, never higher.
+   */
+  TRUST_PROXY_HOPS: z.coerce.number().int().min(0).max(5).default(1),
+  /**
+   * Per-client-IP budget (per minute) of REJECTED (401) calls on the unauthenticated /api/integration/v1 token / launch /
+   * provision / events endpoints; beyond it the IP is answered 429 until the window ends. Successful calls never count.
+   */
+  INTEGRATION_RATE_PER_IP_MINUTE: z.coerce.number().int().min(1).max(100_000).default(60),
+  /**
+   * Minimum response time (ms) of POST /auth/password-reset/request, so existing and unknown addresses are indistinguishable by
+   * timing. Unset: 400 in production/development, 0 in test.
+   */
+  PASSWORD_RESET_MIN_RESPONSE_MS: z.coerce.number().int().min(0).max(5_000).optional(),
 });
 
 const DEV_JWT_PREFIX = 'dev-only';
@@ -78,6 +100,8 @@ export function loadConfig(env: NodeJS.ProcessEnv) {
   const mailProviderSet = parsed.data.MAIL_PROVIDER !== undefined;
   const c = {
     ...parsed.data,
+    REQUIRE_VERIFIED_EMAIL: (parsed.data.REQUIRE_VERIFIED_EMAIL ?? (parsed.data.NODE_ENV === 'production' ? 'true' : 'false')) as 'true' | 'false',
+    PASSWORD_RESET_MIN_RESPONSE_MS: parsed.data.PASSWORD_RESET_MIN_RESPONSE_MS ?? (parsed.data.NODE_ENV === 'test' ? 0 : 400),
     MAIL_PROVIDER: (parsed.data.MAIL_PROVIDER ?? (parsed.data.NODE_ENV === 'test' ? 'memory' : 'log')) as 'smtp' | 'memory' | 'log',
   };
   if (c.MAIL_PROVIDER === 'smtp') {

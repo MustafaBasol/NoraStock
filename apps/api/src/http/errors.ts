@@ -24,6 +24,15 @@ export const conflict = (code: string, message?: string, details?: Record<string
 
 type StatusError = Error & { statusCode?: number; status?: number; code?: string; details?: unknown };
 
+/**
+ * Route TEMPLATE for logs/metrics (`/api/v1/invitations/:token/accept`), never the concrete path: invitation / reset / launch tokens
+ * travel in URL paths and must not reach the logs. Unmatched requests log the constant `unmatched`.
+ */
+export function routeTemplateOf(req: Pick<Request, 'baseUrl' | 'route'>): string {
+  const p = (req.route as { path?: unknown } | undefined)?.path;
+  return typeof p === 'string' ? `${req.baseUrl ?? ''}${p}` : 'unmatched';
+}
+
 /** Express error handler. Response shape: { error, code, details? } (NoraMedi-compatible). */
 export function errorHandler(err: unknown, req: Request, res: Response, _next: NextFunction): void {
   if (res.headersSent) return;
@@ -57,6 +66,6 @@ export function errorHandler(err: unknown, req: Request, res: Response, _next: N
   const errInfo = isPrisma
     ? { name: ctorName.startsWith('PrismaClient') ? ctorName : e?.name, code: (e as { code?: string }).code }
     : { name: e?.name, message: e?.message, code: (e as { code?: string })?.code };
-  logger.error({ err: errInfo, path: req.path }, 'unhandled error');
+  logger.error({ err: errInfo, route: routeTemplateOf(req), method: req.method, requestId: (req as { requestId?: string }).requestId }, 'unhandled error');
   res.status(500).json({ error: 'Internal server error', code: 'INTERNAL_ERROR' });
 }

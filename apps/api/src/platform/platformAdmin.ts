@@ -270,7 +270,9 @@ router.post('/platform/integrations/:id/keys/:kid/retire', async (req: AuthReque
   const retired = await prisma.$transaction(async (tx) => {
     const k = key.status === 'RETIRED' ? key : await tx.integrationKey.update({ where: { id: key.id }, data: { status: 'RETIRED', retiredAt: new Date() } });
     if (key.status !== 'RETIRED') {
-      await writeAuditLogInTx(tx, adminAudit(req, { integrationId: c.id, action: 'platform.integration_key_retired', entityType: 'IntegrationKey', entityId: key.id, metadata: { kid } }));
+      // L8: sessions minted from this key's assertions die with it (also re-checked on every request by `authenticate`).
+      const revoked = await tx.authSession.updateMany({ where: { integrationId: c.id, assertionKid: kid, revokedAt: null }, data: { revokedAt: new Date() } });
+      await writeAuditLogInTx(tx, adminAudit(req, { integrationId: c.id, action: 'platform.integration_key_retired', entityType: 'IntegrationKey', entityId: key.id, metadata: { kid, sessionsRevoked: revoked.count } }));
     }
     return k;
   });

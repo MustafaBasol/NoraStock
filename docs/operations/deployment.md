@@ -59,7 +59,10 @@ production: the first production account is created through sign-up. Guard: `app
 | `SMTP_ALLOW_INSECURE` | local development only; production refuses `true` |
 | `MAIL_RATE_PER_RECIPIENT_HOUR`, `MAIL_RATE_PER_IP_HOUR` | security-mail throttles (defaults 5 / 20) |
 | `MAIL_MAX_ATTEMPTS`, `MAIL_RETENTION_DAYS` | outbox retry cap (8) and retention of sent/dead rows (14 days) |
-| `REQUIRE_VERIFIED_EMAIL` | `true` = native users must verify their e-mail before inviting members (default `false`) |
+| `REQUIRE_VERIFIED_EMAIL` | native users must verify their e-mail before inviting members (default `true` in production, `false` otherwise) |
+| `TRUST_PROXY_HOPS` | number of reverse proxies in front of the API (default `1`; `0` = none). Must match the real chain: it determines `req.ip` for every limiter and audit row |
+| `INVITATION_RATE_PER_ORG_HOUR` / `INVITATION_RATE_PER_INVITER_HOUR` | invitation caps (default 50 / 20 per hour) |
+| `INTEGRATION_RATE_PER_IP_MINUTE` | rejected-assertion budget per client IP on the unauthenticated integration endpoints (default 60/min) |
 
 ### Outbound webhook egress (defence in depth)
 

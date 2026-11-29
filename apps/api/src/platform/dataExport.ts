@@ -56,10 +56,31 @@ const EXTERNAL_REF_FIELDS = [
   'idempotencyKey',
 ] as const;
 
+/** Extra fields that carry (or echo) an external reference on rows WRITTEN BY AN INTEGRATION (`externalSource` set). */
+const INTEGRATION_ROW_REF_FIELDS = ['referenceType', 'referenceId', 'externalActorRef', 'externalSource'] as const;
+
 function stripExternalRefs(row: Record<string, unknown>): Record<string, unknown> {
   const copy = { ...row };
+  // M2: an integration-written ledger row mirrors its external context into the native reference columns, the originating
+  // human's opaque ref and free text (`notes`); all of that is gated exactly like the dedicated external* columns. Native rows
+  // keep their (non-external) reference columns and notes.
+  if (copy.externalSource != null) {
+    for (const f of INTEGRATION_ROW_REF_FIELDS) delete copy[f];
+    if ('notes' in copy) copy.notes = null;
+  }
   for (const f of EXTERNAL_REF_FIELDS) delete copy[f];
   return copy;
+}
+
+/** Audit metadata keys that attribute a write to an integration service / the human it acted for (opaque external ref). */
+const AUDIT_ATTRIBUTION_KEYS = ['onBehalfOf', 'service', 'refType'] as const;
+
+export function stripAuditAttribution(row: Record<string, unknown>): Record<string, unknown> {
+  const meta = row.metadata;
+  if (!meta || typeof meta !== 'object' || Array.isArray(meta)) return row;
+  const copy = { ...(meta as Record<string, unknown>) };
+  for (const k of AUDIT_ATTRIBUTION_KEYS) delete copy[k];
+  return { ...row, metadata: copy };
 }
 
 router.get('/organizations/:id/export', async (req: AuthRequest, res) => {
@@ -136,7 +157,7 @@ router.get('/organizations/:id/export', async (req: AuthRequest, res) => {
     await writeArray(res, 'countSessions', pager((a) => prisma.inventoryCountSession.findMany({ where: bySite, include: { lines: true }, ...a })));
     await writeArray(res, 'kits', pager((a) => prisma.consumptionKit.findMany({ where: bySite, include: { lines: true }, ...a })));
     await writeArray(res, 'reservations', pager((a) => prisma.stockReservation.findMany({ where: bySite, ...a })), includeRefs ? undefined : stripExternalRefs);
-    await writeArray(res, 'auditLog', pager((a) => prisma.auditLog.findMany({ where: { organizationId }, ...a })));
+    await writeArray(res, 'auditLog', pager((a) => prisma.auditLog.findMany({ where: { organizationId }, ...a })), includeRefs ? undefined : stripAuditAttribution);
     await write(res, '}');
     res.end();
   } catch (err) {

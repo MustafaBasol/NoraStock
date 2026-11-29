@@ -20,6 +20,7 @@ import { auditFromRequest, writeAuditLog, writeAuditLogInTx } from '../audit/aud
 import { randomToken, sha256 } from '../lib/crypto.js';
 import { badRequest, forbidden, HttpError, unauthorized } from '../http/errors.js';
 import { parse } from '../http/validate.js';
+import { withMinimumDuration } from '../lib/timing.js';
 import {
   clearRefreshCookie,
   requireCsrfHeader,
@@ -27,7 +28,7 @@ import {
   setRefreshCookie,
   toSessionUser,
 } from './common.js';
-import { cancelPendingEmails, enqueueEmail, kickEmailOutbox } from './emailOutbox.js';
+import { cancelPendingEmails, enqueueEmail, kickEmailOutbox, MailRateLimitedError, securityMailBudgetAvailable } from './emailOutbox.js';
 import { createRateLimiter, emailSchema, INDUSTRIES, isFederatedEmail, isReservedEmail } from './helpers.js';
 import { createOrganizationWithOwner } from './organizationFactory.js';
 import { redeemLaunchCode } from '../integration/launch.js';
@@ -93,14 +94,16 @@ const VERIFY_TTL_MS = 24 * 3_600_000;
  * Invalidate older unused verification tokens, store a fresh hashed one and enqueue the message
  * (all in the caller's transaction). The raw token only ever exists inside the encrypted outbox URL.
  */
-async function queueVerificationEmail(tx: Tx, user: { id: string; email: string; locale: string }): Promise<void> {
+async function queueVerificationEmail(tx: Tx, user: { id: string; email: string; locale: string }): Promise<boolean> {
+  // L4: when the mail would be rate-limited, keep the user's existing unused token and mint nothing.
+  if (!(await securityMailBudgetAvailable(tx, user.email))) return false;
   const token = randomToken(32);
   const expiresAt = new Date(Date.now() + VERIFY_TTL_MS);
   const old = await tx.emailVerificationToken.findMany({ where: { userId: user.id, usedAt: null }, select: { id: true } });
   await cancelPendingEmails(tx, old.map((t) => `email_verification:${t.id}`), 'superseded');
   await tx.emailVerificationToken.updateMany({ where: { userId: user.id, usedAt: null }, data: { usedAt: new Date() } });
   const row = await tx.emailVerificationToken.create({ data: { userId: user.id, tokenHash: sha256(token), expiresAt } });
-  await enqueueEmail(tx, {
+  const res = await enqueueEmail(tx, {
     dedupeKey: `email_verification:${row.id}`,
     template: 'email_verification',
     to: user.email,
@@ -108,6 +111,9 @@ async function queueVerificationEmail(tx: Tx, user: { id: string; email: string;
     url: `${config.PUBLIC_BASE_URL}/verify-email/${token}`,
     expiresAt,
   });
+  // Lost a race against another request for the same address: undo (restores the old tokens) rather than leave a mail-less token.
+  if (!res.queued && res.reason === 'rate_limited') throw new MailRateLimitedError();
+  return res.queued;
 }
 
 // ── signup ──────────────────────────────────────────────────────────────────
@@ -282,31 +288,42 @@ const RESET_TTL_MS = 60 * 60_000;
 router.post('/auth/password-reset/request', async (req: AuthRequest, res) => {
   const body = parse(z.object({ email: emailSchema }), req.body);
   const key = ipOf(req);
-  // Always 202 — never reveal whether the address exists (also when throttled).
-  if (!resetLimiter.isBlocked(key)) {
+  // Always 202 — never reveal whether the address exists (also when throttled). L9: the DB/mail work of an existing account is
+  // several times slower than the unknown-address path, so every response is padded to a common floor.
+  await withMinimumDuration(config.PASSWORD_RESET_MIN_RESPONSE_MS, async () => {
+    if (resetLimiter.isBlocked(key)) return;
     resetLimiter.hit(key);
     const user = await prisma.user.findUnique({ where: { email: body.email } });
     if (user && user.isActive && user.passwordHash && !isFederatedEmail(user.email)) {
       const token = randomToken(32);
-      await prisma.$transaction(async (tx) => {
-        const old = await tx.passwordResetToken.findMany({ where: { userId: user.id, usedAt: null }, select: { id: true } });
-        await cancelPendingEmails(tx, old.map((t) => `password_reset:${t.id}`), 'superseded');
-        await tx.passwordResetToken.updateMany({ where: { userId: user.id, usedAt: null }, data: { usedAt: new Date() } });
-        const expiresAt = new Date(Date.now() + RESET_TTL_MS);
-        const row = await tx.passwordResetToken.create({ data: { userId: user.id, tokenHash: sha256(token), expiresAt } });
-        await enqueueEmail(tx, {
-          dedupeKey: `password_reset:${row.id}`,
-          template: 'password_reset',
-          to: user.email,
-          locale: user.locale,
-          url: `${config.PUBLIC_BASE_URL}/reset-password/${token}`,
-          expiresAt,
+      const queued = await prisma
+        .$transaction(async (tx) => {
+          // L4: a rate-limited mail must not invalidate the user's still-valid reset link nor create a new (mail-less) token.
+          if (!(await securityMailBudgetAvailable(tx, user.email))) return false;
+          const old = await tx.passwordResetToken.findMany({ where: { userId: user.id, usedAt: null }, select: { id: true } });
+          await cancelPendingEmails(tx, old.map((t) => `password_reset:${t.id}`), 'superseded');
+          await tx.passwordResetToken.updateMany({ where: { userId: user.id, usedAt: null }, data: { usedAt: new Date() } });
+          const expiresAt = new Date(Date.now() + RESET_TTL_MS);
+          const row = await tx.passwordResetToken.create({ data: { userId: user.id, tokenHash: sha256(token), expiresAt } });
+          const res = await enqueueEmail(tx, {
+            dedupeKey: `password_reset:${row.id}`,
+            template: 'password_reset',
+            to: user.email,
+            locale: user.locale,
+            url: `${config.PUBLIC_BASE_URL}/reset-password/${token}`,
+            expiresAt,
+          });
+          if (!res.queued && res.reason === 'rate_limited') throw new MailRateLimitedError(); // lost a race: roll back, old link survives
+          await writeAuditLogInTx(tx, { ...auditFromRequest(req), actorUserId: user.id, action: 'auth.password_reset_requested', entityType: 'User', entityId: user.id });
+          return true;
+        })
+        .catch((e) => {
+          if (e instanceof MailRateLimitedError) return false;
+          throw e;
         });
-        await writeAuditLogInTx(tx, { ...auditFromRequest(req), actorUserId: user.id, action: 'auth.password_reset_requested', entityType: 'User', entityId: user.id });
-      });
-      kickEmailOutbox();
+      if (queued) kickEmailOutbox();
     }
-  }
+  });
   res.status(202).json({ status: 'accepted' });
 });
 
@@ -345,7 +362,9 @@ router.post('/auth/email-verification/request', authenticate, async (req: AuthRe
   if (!principal.federated) {
     const user = await prisma.user.findUnique({ where: { id: principal.id } });
     if (user && user.isActive && !user.emailVerifiedAt && !isReservedEmail(user.email)) {
-      await prisma.$transaction((tx) => queueVerificationEmail(tx, user));
+      await prisma.$transaction((tx) => queueVerificationEmail(tx, user)).catch((e) => {
+        if (!(e instanceof MailRateLimitedError)) throw e;
+      });
       kickEmailOutbox();
     }
   }

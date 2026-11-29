@@ -78,7 +78,9 @@ describe('service assertion exchange', () => {
     it(`rejects: ${name}`, async () => {
       const res = await post(make());
       expect(res.status).toBe(401);
-      expect(await lastRejection()).toBe(reason);
+      // L5: an unknown issuer is not attributable to any integration -> log only, no audit row.
+      if (reason === 'UNKNOWN_ISSUER') expect(await prisma.auditLog.count({ where: { action: { endsWith: '.rejected' } } })).toBe(0);
+      else expect(await lastRejection()).toBe(reason);
       expect(await prisma.authSession.count({ where: { kind: 'SERVICE' } })).toBe(0);
     });
   }

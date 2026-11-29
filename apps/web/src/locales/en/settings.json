@@ -157,6 +157,7 @@
     "noEmailNote": "No email is sent. After creating the invitation you will get a link to share yourself.",
     "createdTitle": "Invitation for {{email}} created",
     "createdHint": "Copy this link and send it to the invitee. It is shown only once.",
+    "createdMailSent": "The invitation was sent by e-mail. The invitee must open the link in that e-mail.",
     "acceptLink": "Invitation link",
     "dismiss": "I have copied it",
     "sites": "Sites",

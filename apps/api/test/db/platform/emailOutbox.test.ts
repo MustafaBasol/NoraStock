@@ -197,8 +197,10 @@ describe('business flows write the outbox (and invitation accept is unchanged)',
     const mail = mem.messages[0]!;
     expect(mail.subject).toContain('Einladung');
     expect(urlOf(mail)).toBe(res.body.acceptUrl);
-    expect(mail.html).toContain('Müller &lt;b&gt;GmbH&lt;/b&gt;');
+    // The caller-controlled organization name is stripped of markup characters (security review 2, M1), then HTML-escaped.
+    expect(mail.html).toContain('Müller b GmbH b');
     expect(mail.html).not.toContain('<b>GmbH</b>');
+    expect(mail.html).not.toContain('&lt;b&gt;');
     const accept = await api().post(`/api/v1/invitations/${res.body.acceptUrl.split('/invite/')[1]}/accept`).send({ name: 'New P', password: PW });
     expect(accept.status).toBe(201);
     expect(accept.body.user.emailVerified).toBe(true);

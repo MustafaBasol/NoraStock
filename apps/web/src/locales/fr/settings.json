@@ -157,6 +157,7 @@
     "noEmailNote": "Aucun e-mail n'est envoyé. Après création, vous obtiendrez un lien à partager vous-même.",
     "createdTitle": "Invitation créée pour {{email}}",
     "createdHint": "Copiez ce lien et envoyez-le à l'invité. Il n'est affiché qu'une fois.",
+    "createdMailSent": "L'invitation a été envoyée par e-mail. L'invité doit ouvrir le lien contenu dans cet e-mail.",
     "acceptLink": "Lien d'invitation",
     "dismiss": "Je l'ai copié",
     "sites": "Sites",

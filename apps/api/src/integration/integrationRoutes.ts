@@ -35,6 +35,9 @@ import type { AuthRequest } from '../auth/types.js';
 import { forbidden, HttpError } from '../http/errors.js';
 import { getParam, queryString } from '../http/validate.js';
 import { writeAuditLog } from '../audit/auditLog.js';
+import { config } from '../config.js';
+import { logger } from '../logger.js';
+import { createRateLimiter } from '../platform/helpers.js';
 import { checkInventoryAccessForSite } from '../middleware/inventoryAuth.js';
 import { accessibleSites, requestedOrganizationId, SITE_HEADER } from '../tenancy/context.js';
 import { hasFeature } from '../entitlements/entitlements.js';
@@ -66,11 +69,43 @@ export function integrationSource(client: Pick<IntegrationClient, 'kind' | 'id'>
   return client.kind === 'NORAMEDI' ? 'noramedi' : `partner-${client.id.slice(0, 8)}`;
 }
 
+/**
+ * L5: the assertion endpoints are unauthenticated, so garbage must not become unbounded append-only audit rows. Only a rejection
+ * attributable to a KNOWN integration (the `iss` mapped to an IntegrationClient) is audited (and bounded by the IP limiter below);
+ * everything else (unknown issuer, malformed token, bad alg/kid) is logged only.
+ */
 async function auditRejected(req: Request, err: unknown, action: string) {
-  if (err instanceof AssertionError) {
-    await writeAuditLog({ actorType: 'INTEGRATION', action: `${action}.rejected`, metadata: { reason: err.reason }, ip: req.ip ?? null, requestId: (req as AuthRequest).requestId ?? null });
+  if (!(err instanceof AssertionError)) return;
+  const requestId = (req as AuthRequest).requestId ?? null;
+  if (!err.integrationId) {
+    logger.warn({ action: `${action}.rejected`, reason: err.reason, ip: req.ip ?? null, requestId }, 'integration assertion rejected (unattributable)');
+    return;
   }
+  await writeAuditLog({ actorType: 'INTEGRATION', integrationId: err.integrationId, action: `${action}.rejected`, metadata: { reason: err.reason }, ip: req.ip ?? null, requestId });
 }
+
+/**
+ * Per-client-IP budget of REJECTED (401) calls on the unauthenticated assertion endpoints (token / launch / provision / events).
+ * Legitimate calls never count, so a product's steady traffic from one egress IP is unaffected; a spraying client is answered 429
+ * before any key lookup / signature work. In-memory, per process (see docs/operations/rate-limiting).
+ */
+const assertionRejectLimiter = createRateLimiter({ max: config.INTEGRATION_RATE_PER_IP_MINUTE, windowMs: 60_000 });
+export function __resetIntegrationRateLimiter(): void {
+  assertionRejectLimiter.clear();
+}
+const assertionAbuseGuard: RequestHandler = (req, res, next) => {
+  const key = req.ip ?? 'unknown';
+  if (assertionRejectLimiter.isBlocked(key)) {
+    res.setHeader('Retry-After', String(assertionRejectLimiter.retryAfterSeconds(key)));
+    res.status(429).json({ error: 'Too many rejected requests. Try again later.', code: 'RATE_LIMITED' });
+    return;
+  }
+  res.on('finish', () => {
+    if (res.statusCode === 401) assertionRejectLimiter.hit(key);
+  });
+  next();
+};
+for (const path of ['/provision', '/events', '/token', '/launch']) router.use(path, assertionAbuseGuard);
 
 // ── System calls ────────────────────────────────────────────────────────────
 router.post(
@@ -156,6 +191,7 @@ router.post(
         kind: 'SERVICE',
         integrationId: sr.client.id,
         service: { tenantLinkId: sr.tenantLinkId, siteIds: sr.siteIds, scopes: sr.scopes, actorRef: sr.actorRef },
+        assertionKid: sr.kid,
         ...sessionMeta,
       });
       const out: TokenExchangeResponse = {
@@ -178,7 +214,7 @@ router.post(
       await auditRejected(req, e, 'integration.token');
       throw e;
     }
-    const session = await issueSession(r.userId, { kind: 'DELEGATED', integrationId: r.client.id, ...sessionMeta });
+    const session = await issueSession(r.userId, { kind: 'DELEGATED', integrationId: r.client.id, assertionKid: r.kid, ...sessionMeta });
     const out: TokenExchangeResponse = {
       accessToken: session.accessToken,
       tokenType: 'Bearer',
@@ -558,6 +594,9 @@ router.get(
     const out: MovementFeedResponse = {
       movements: page.map((t) => {
         const canCost = canCostAt(t.siteId);
+        // M3: a row written by ANOTHER integration (externalSource set and not ours) mirrors that product's external context into
+        // referenceType/referenceId/reason; none of it may reach this caller. Native rows (no externalSource) keep theirs.
+        const foreign = t.externalSource != null && t.externalSource !== ownSource;
         return {
           movementId: t.id,
           itemId: t.itemId,
@@ -570,9 +609,9 @@ router.get(
           externalSiteId: extBySite.get(t.siteId) ?? null,
           batchId: t.batchId,
           locationId: t.locationId,
-          reason: t.reason,
-          referenceType: t.referenceType,
-          referenceId: t.referenceId,
+          reason: foreign ? null : t.reason,
+          referenceType: foreign ? null : t.referenceType,
+          referenceId: foreign ? null : t.referenceId,
           // Another integration's (or native) external context / actor identity is never exposed through this feed.
           external: t.externalSource && t.externalSource === ownSource
             ? { source: t.externalSource, refType: t.externalRefType ?? undefined, refId: t.externalRefId ?? undefined, groupRef: t.externalGroupRef ?? undefined, serviceRef: t.externalServiceRef ?? undefined }

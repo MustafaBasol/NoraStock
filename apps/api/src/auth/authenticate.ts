@@ -81,6 +81,14 @@ export async function authenticate(req: AuthRequest, res: Response, next: NextFu
         res.status(401).json({ error: 'Session is no longer valid', code: 'SESSION_INVALID' });
         return;
       }
+      // L8: DELEGATED / SERVICE sessions live no longer than the key that vouched for them (retiring a key kills them at once).
+      if (session.assertionKid) {
+        const key = await prisma.integrationKey.findUnique({ where: { integrationId_kid: { integrationId: session.integrationId, kid: session.assertionKid } }, select: { status: true } });
+        if (!key || key.status !== 'ACTIVE') {
+          res.status(401).json({ error: 'Session is no longer valid', code: 'SESSION_INVALID' });
+          return;
+        }
+      }
     }
     if (session.kind === 'SERVICE') {
       // Defence in depth on top of the missing membership: a service session is refused on every native route outright.
