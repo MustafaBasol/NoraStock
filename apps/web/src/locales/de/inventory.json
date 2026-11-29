@@ -1,0 +1,1677 @@
+{
+  "title": "Bestandsverwaltung",
+  "subtitle": "Implantate, Prothetik und Verbrauchsmaterial verwalten",
+  "optional": "Optional",
+  "tabs": {
+    "list": "Bestandsliste",
+    "alerts": "Niedriger Bestand",
+    "history": "Bewegungsverlauf",
+    "units": "Einheiten",
+    "batches": "Ablauf / Chargen"
+  },
+  "unitManagement": {
+    "newUnit": "Neue Einheit",
+    "createTitle": "Neue Einheit",
+    "editTitle": "Einheit bearbeiten",
+    "empty": "Es sind noch keine Einheiten definiert.",
+    "forbidden": "Sie haben keine Berechtigung, Einheiten anzuzeigen.",
+    "fields": {
+      "name": "Einheitsname",
+      "abbreviation": "Abkuerzung",
+      "status": "Status"
+    },
+    "placeholders": {
+      "name": "z. B. Karton",
+      "abbreviation": "z. B. Karton"
+    },
+    "status": {
+      "active": "Aktiv",
+      "inactive": "Inaktiv"
+    }
+  },
+  "unitConversion": {
+    "sectionTitle": "Einheitenumrechnung (optional)",
+    "sectionHint": "Festlegen, wenn sich Einkaufs- und Verbrauchseinheit unterscheiden (z. B. Karton / Stueck).",
+    "purchaseUnit": "Einkaufseinheit",
+    "consumptionUnit": "Verbrauchseinheit",
+    "conversionFactor": "Umrechnungsfaktor",
+    "none": "Nicht verwendet (bisheriges Einheitenfeld)",
+    "inactiveSuffix": " (inaktiv)"
+  },
+  "actions": {
+    "newItem": "Neuer Artikel",
+    "addTransaction": "Bestandsbewegung hinzufuegen",
+    "addStockIn": "Bestandseingang hinzufuegen",
+    "importExcel": "Aus Excel importieren",
+    "transferCustody": "Zuweisen / Uebertragen"
+  },
+  "filters": {
+    "searchPlaceholder": "Artikel oder Lieferant suchen...",
+    "allCategories": "Alle Kategorien",
+    "stockStatus": "Bestandsstatus",
+    "allStockStatuses": "Alle Bestandsstatus",
+    "stockStatuses": {
+      "critical": "Kritisch",
+      "normal": "Normal",
+      "out": "Nicht auf Lager"
+    },
+    "allSuppliers": "Alle Lieferanten",
+    "noSupplierValues": "Bei den Artikeln dieser Filiale ist kein Lieferant hinterlegt",
+    "productStatus": "Produktstatus"
+  },
+  "empty": {
+    "noItems": "Kein Bestandseintrag gefunden.",
+    "addItemHint": "Sie koennen einen Eintrag mit der Schaltflaeche \"Neuer Artikel\" hinzufuegen.",
+    "noFilterMatches": "Keine Artikel entsprechen den gewählten Filtern."
+  },
+  "categories": {
+    "implant": "Implantat",
+    "prosthetic": "Prothetik",
+    "consumable": "Verbrauchsmaterial",
+    "medication": "Medikament",
+    "equipment": "Geraet",
+    "other": "Andere"
+  },
+  "units": {
+    "piece": "Stueck",
+    "box": "Box",
+    "ml": "ml",
+    "gram": "g",
+    "vial": "Flakon",
+    "set": "Set"
+  },
+  "itemForm": {
+    "createTitle": "Neuer Artikel",
+    "editTitle": "Artikel bearbeiten",
+    "addNewSupplier": "+ Neuen Lieferanten hinzufuegen",
+    "fields": {
+      "name": "Artikelname",
+      "category": "Kategorie",
+      "unit": "Einheit",
+      "openingStock": "Anfangsbestand",
+      "minimumStock": "Mindestbestand (Warnung)",
+      "unitCost": "Stueckkosten",
+      "supplier": "Lieferant",
+      "barcode": "Barcode",
+      "notes": "Notizen",
+      "trackingType": "Nachverfolgungsmethode",
+      "gtin": "GTIN (GS1/UDI)"
+    },
+    "placeholders": {
+      "name": "z. B. Bio-Oss 0.25g"
+    },
+    "hints": {
+      "trackingTypeChangeLimited": "Die Nachverfolgungsmethode lässt sich nur ändern, solange der Artikel vollständig unbenutzt ist — sobald Bestand, Bewegungen, Chargen oder Übergaben existieren, wird die Änderung abgelehnt."
+    },
+    "gtinPlaceholder": "z. B. 04012345678901",
+    "gtinHint": "Die auf der Packung gedruckte GS1-Produktnummer. Optional; falls angegeben, wird die Prüfziffer geprüft.",
+    "openingStock": {
+      "sectionTitle": "Anfangsbestand und Rückverfolgbarkeit",
+      "hints": {
+        "QUANTITY": "Für diesen Artikel wird nur die Gesamtmenge verfolgt. Geben Sie bei Bedarf einen Anfangsbestand ein.",
+        "LOT": "Wenn Sie eine Anfangsmenge eingeben, sind die zugehörige Chargennummer und das Verfallsdatum verpflichtend.",
+        "SERIALIZED": "Jede physische Einheit wird über ihre eigene Seriennummer verfolgt. Hier können Sie nur die erste Einheit anlegen; weitere über Wareneingang oder Einkaufsrechnung.",
+        "oneUnitPerItem": "Eine Seriennummer kann nicht für mehrere Einheiten stehen — bei der Anlage höchstens 1 Einheit.",
+        "integerOnlyUnit": "Diese Einheit akzeptiert nur ganzzahlige Mengen (z. B. 2, nicht 2,03)."
+      },
+      "fields": {
+        "unitCount": "Anfangseinheit",
+        "lotNumber": "Chargennummer",
+        "manufactureDate": "Herstellungsdatum",
+        "expiryDate": "Verfallsdatum",
+        "serialNumber": "Seriennummer"
+      },
+      "placeholders": {
+        "lotNumber": "z. B. AXWW8",
+        "serialNumber": "z. B. SN-000001"
+      },
+      "errors": {
+        "quantityInvalid": "Der Anfangsbestand muss 0 oder eine positive Zahl sein",
+        "serializedQuantityMustBeOne": "Bei serialisierten Artikeln kann bei der Anlage höchstens 1 Einheit hinzugefügt werden",
+        "lotRequired": "Ein chargengeführter Artikel mit Anfangsmenge benötigt eine Chargennummer",
+        "expiryRequired": "Ein chargengeführter Artikel mit Anfangsmenge benötigt ein Verfallsdatum",
+        "serialRequired": "Für die Anfangseinheit ist eine Seriennummer erforderlich",
+        "dateFormat": "Datumsangaben müssen im Format JJJJ-MM-TT vorliegen",
+        "expiryBeforeManufacture": "Das Verfallsdatum darf nicht vor dem Herstellungsdatum liegen",
+        "openingBatchTrackingTypeInvalid": "Eine Anfangscharge ist nur für chargen- oder seriennummerngeführte Artikel zulässig",
+        "openingBatchTraceabilityInvalid": "Die Rückverfolgbarkeitsdaten der Anfangscharge sind ungültig — prüfen Sie Charge, Seriennummer und Datumsangaben",
+        "traceabilityWithoutQuantity": "Sie haben eine Chargen-/Seriennummer oder ein Datum eingegeben, aber die Anfangsmenge ist leer — ohne Menge kann dies nicht gespeichert werden. Wenn die physische Charge noch nicht vorliegt, leeren Sie die Chargen-/Seriennummernfelder und legen Sie den Artikel ohne Anfangsbestand an.",
+        "fractionalQuantityNotAllowed": "Diese Einheit akzeptiert nur ganzzahlige Mengen — die eingegebene Anfangsmenge darf keine Dezimalzahl sein."
+      }
+    },
+    "lotSummary": {
+      "title": "Chargen-/Losinformationen",
+      "count": "Erfasste Chargen/Seriennummern: {{count}}",
+      "empty": "Für diesen Artikel sind noch keine Chargen-/Seriennummern erfasst."
+    }
+  },
+  "list": {
+    "currentStock": "Gesamtbestand",
+    "minimumStock": "Mindestbestand",
+    "lowStockTitle": "Niedriger Bestand",
+    "warehouseAvailable": "Im Lager verfügbar: {{value}}"
+  },
+  "alerts": {
+    "emptyTitle": "Keine Warnung wegen niedrigem Bestand.",
+    "emptyDescription": "Alle Artikel liegen ueber dem Mindestbestand.",
+    "countMessage": "{{count}} Artikel liegt am oder unter dem Mindestbestand.",
+    "countMessage_plural": "{{count}} Artikel liegen am oder unter dem Mindestbestand."
+  },
+  "history": {
+    "empty": "Es wurde noch keine Bestandsbewegung erfasst.",
+    "performedBy": "Ausgefuehrt von",
+    "noResults": "Keine Buchungen entsprechen den aktuellen Filtern.",
+    "loadFailed": "Der Buchungsverlauf konnte nicht geladen werden.",
+    "filters": {
+      "allItems": "Alle Produkte",
+      "allTypes": "Alle Arten",
+      "allReasons": "Alle Gründe",
+      "searchPlaceholder": "Notiz oder Produkt suchen…",
+      "searchApply": "Suchen",
+      "filterByPerformer": "Nach diesem Benutzer filtern"
+    }
+  },
+  "transaction": {
+    "title": "Bestandsbewegung - {{item}}",
+    "quantityLabel": "Menge ({{unit}}) - Aktuell: {{current}}",
+    "normalizedPreview": "= {{amount}} {{unit}}",
+    "integerOnlyUnitHint": "Diese Einheit akzeptiert nur ganzzahlige Mengen (z. B. 2, nicht 2,03).",
+    "adjustment": {
+      "quantityLabel": "Neue Lagermenge ({{unit}})",
+      "helpText": "Geben Sie die tatsächliche Gesamtmenge aus der physischen Zählung ein.",
+      "currentLabel": "Aktueller Bestand",
+      "newLabel": "Neuer Bestand",
+      "deltaLabel": "Differenz",
+      "noChange": "Die Lagermenge ändert sich nicht."
+    },
+    "fields": {
+      "type": "Bewegungstyp",
+      "reason": "Grund",
+      "quantity": "Menge",
+      "unit": "Einheit"
+    },
+    "types": {
+      "in": "Eingang",
+      "out": "Ausgang",
+      "adjustment": "Korrektur"
+    },
+    "reasons": {
+      "purchase": "Einkauf",
+      "usage": "Verwendung",
+      "treatment_use": "Im Einsatz verwendet",
+      "adjustment": "Bestandskorrektur",
+      "wastage": "Verlust / Verderb",
+      "return": "Rueckgabe"
+    },
+    "errors": {
+      "quantityPositive": "Die Menge muss groesser als 0 sein.",
+      "quantityPrecisionInvalid": "Diese Einheit akzeptiert nur ganzzahlige Mengen — die eingegebene Menge darf keine Dezimalzahl sein.",
+      "insufficientStock": "Nicht genuegend Bestand. Aktuell: {{current}} {{unit}}",
+      "insufficientStockGeneric": "Nicht genuegend Bestand.",
+      "actionFailed": "Bei der Bewegung ist ein Fehler aufgetreten.",
+      "trackedItemRequiresBatchMovement": "Dieser Artikel wird per Charge/Seriennummer verfolgt; ordnen Sie die Bewegung einer bestimmten Charge/Seriennummer zu, damit Chargenmengen und Gesamtbestand konsistent bleiben.",
+      "trackedPositiveAdjustmentBlocked": "Diese Korrektur erhoeht den Bestand. Erfassen Sie die Erhoehung bei einem chargen-/seriengefuehrten Artikel ueber \"Eingang\", damit die zugehoerige Charge angegeben wird.",
+      "fieldsRequired": "Bewegungsart und Menge sind erforderlich.",
+      "typeInvalid": "Ungültige Lagerbewegungsart.",
+      "typePermissionDenied": "Ihre Rolle darf diese Art von Lagerbewegung nicht erfassen."
+    },
+    "receive": {
+      "hint": "Dieser Artikel wird per Chargen-/Seriennummer verfolgt. Der Eingang wird als neue Chargenannahme erfasst.",
+      "moduleRequired": "Fuer den Eingang einer neuen Charge ist das Lager-Pro-Modul erforderlich. Wenden Sie sich an Ihren Administrator, um es zu aktivieren.",
+      "baseUnitOnly": "Geben Sie die Menge in {{unit}} ein — ein neuer Chargeneingang rechnet nicht von der Einkaufseinheit um.",
+      "serialQueue": {
+        "add": "Hinzufuegen",
+        "remove": "Entfernen",
+        "empty": "Noch keine Seriennummern hinzugefuegt. Geben Sie pro physischer Einheit eine Seriennummer ein oder scannen Sie sie, dann Hinzufuegen.",
+        "duplicateInQueue": "\"{{serial}}\" ist bereits in der Liste.",
+        "count": "{{count}} Einheit(en) werden eingebucht"
+      },
+      "lotMode": {
+        "label": "Art des Chargeneingangs",
+        "new": "Neue Charge anlegen",
+        "existing": "Zu vorhandener Charge hinzufügen",
+        "loadError": "Fehler beim Laden vorhandener Chargen.",
+        "noExisting": "Für diesen Artikel ist keine aktive vorhandene Charge verfügbar. Legen Sie stattdessen eine neue Charge an.",
+        "selectPlaceholder": "Charge auswählen…"
+      }
+    },
+    "source": {
+      "title": "Physische Einheiten, die den Bestand verlassen",
+      "adjustmentTitle": "Fehlende / zu entfernende Einheiten",
+      "summary": "Aktuell: {{current}} · Neue Menge: {{target}} · Differenz: {{delta}}",
+      "selected": "Ausgewählt: {{selected}} / {{required}}",
+      "scan": "QR scannen",
+      "pick": "Aus Datensätzen wählen",
+      "camera": "Kamera",
+      "closeCamera": "Kamera schließen",
+      "loading": "Physische Datensätze werden geladen...",
+      "loadFailed": "Physische Datensätze konnten nicht geladen werden.",
+      "noLabeled": "Dieses Produkt hat keine etikettierten Einheiten; die gesamte Menge wird vom unetikettierten Bestand abgezogen.",
+      "labeledCount": "Etikettierte Einheiten: {{count}}",
+      "unlabeledAvailable": "Unetikettierter (nicht erfasster) Bestand: {{count}}",
+      "aggregateNotice": "{{count}} Einheiten liegen in Kartondatensätzen; zuerst etikettieren, um aus einem Karton zu entnehmen.",
+      "unlabeledLabel": "Vom unetikettierten Bestand abzuziehende Menge",
+      "batchLabel": "Charge / Seriennummer für den unetikettierten Abzug",
+      "batchPlaceholder": "Charge wählen",
+      "batchOption": "{{lot}} · verbleibend {{count}}",
+      "batchAutoSelected": "{{lot}} — automatisch ausgewählt",
+      "noEligibleBatch": "Für diesen Artikel wurde keine geeignete Charge (auf Lager, nicht unter Quarantäne oder zurückgerufen) gefunden. Ein Warenausgang ist nicht möglich.",
+      "serializedInsufficient": "Es gibt nicht genügend geeignete einzeln seriennummerierte Einheiten, um die erforderliche Menge von {{required}} für diesen Artikel zu erreichen.",
+      "unitLine": "{{code}}",
+      "unitBatch": "Charge: {{lot}}",
+      "remove": "Entfernen",
+      "listEmpty": "Keine auswählbaren etikettierten Einheiten mehr.",
+      "listCapped": "Die Liste zeigt höchstens {{limit}} Datensätze.",
+      "complete": "Auswahl vollständig.",
+      "incomplete": "Nicht abschließbar: ausgewählte Einheiten + unetikettierte Menge müssen genau {{required}} ergeben.",
+      "scanErrors": {
+        "notFound": "Dieser Code ist keine etikettierte Einheit dieser Filiale.",
+        "wrongItem": "Diese Einheit gehört zu einem anderen Produkt.",
+        "notEligible": "Diese Einheit ist nicht im Lager oder nicht zur Entnahme geeignet.",
+        "duplicate": "Diese Einheit ist bereits ausgewählt.",
+        "tooMany": "Die benötigte Menge ist bereits ausgewählt."
+      },
+      "errors": {
+        "selectionMismatch": "Ausgewählte Einheiten plus unetikettierte Menge müssen genau der entnommenen Menge entsprechen.",
+        "selectionDuplicate": "Dieselbe Einheit wurde mehrfach ausgewählt.",
+        "selectionInvalid": "Die Auswahl der Einheiten ist ungültig.",
+        "unlabeledInvalid": "Die unetikettierte Menge ist ungültig.",
+        "unlabeledInsufficient": "Nicht genug unetikettierter Bestand; scannen oder wählen Sie stattdessen die etikettierten Einheiten.",
+        "unitWrongItem": "Die ausgewählte Einheit gehört zu einem anderen Produkt.",
+        "unitNotActive": "Die ausgewählte Einheit hat den Bestand bereits verlassen.",
+        "unitNotInWarehouse": "Die ausgewählte Einheit ist nicht im Lager; sie ist zugewiesen oder unterwegs. Eine Lagerentnahme ist nicht möglich.",
+        "unitNotPhysicalIdentity": "Der ausgewählte Datensatz ist ein Karton, keine einzelne Einheit. Zuerst etikettieren.",
+        "reasonUnsupported": "Für die Entnahme etikettierter Einheiten ist ein Grund mit physischer Folge nötig (Verbrauch, Im Einsatz verwendet, Schwund).",
+        "permissionDenied": "Diese Rolle darf etikettierte Einheiten nicht über eine Bestandsbewegung entnehmen.",
+        "mixedBatches": "Eine Bestandsbewegung darf nur aus einer Charge stammen; pro Charge eine eigene Bewegung erfassen.",
+        "selectionNotApplicable": "Diese Bewegung reduziert keinen Bestand; keine Einheitenauswahl senden.",
+        "requestConflict": "Dieser Anfrageschlüssel wurde bereits für eine andere Bewegung verwendet. Aktualisieren und erneut versuchen.",
+        "unitNotFound": "Die ausgewählte Einheit wurde in dieser Filiale nicht gefunden.",
+        "batchRequired": "Für ein chargen-/serienverfolgtes Produkt muss bei unetikettierter Entnahme eine Charge gewählt werden.",
+        "serializedWhole": "Eine serialisierte Einheit kann nur als Ganzes, genau 1 Stück, entnommen werden.",
+        "batchExpired": "Diese Charge ist abgelaufen; die Verwendung erfordert eine autorisierte Freigabe."
+      }
+    }
+  },
+  "errors": {
+    "nameRequired": "Artikelname ist erforderlich.",
+    "saveFailed": "Beim Speichern ist ein Fehler aufgetreten.",
+    "unitInactive": "Diese Einheit ist inaktiv und kann nicht fuer neue Datensaetze verwendet werden.",
+    "unitNotAssigned": "Die ausgewaehlte Einheit entspricht weder der Einkaufs- noch der Verbrauchseinheit dieses Artikels.",
+    "unitCrossClinic": "Die ausgewaehlte Einheit gehoert nicht zu dieser Filiale.",
+    "conversionFactorMissing": "Fuer diesen Artikel ist kein gueltiger Umrechnungsfaktor konfiguriert.",
+    "conversionFactorInvalid": "Der Umrechnungsfaktor muss eine Zahl groesser als 0 sein.",
+    "conversionFactorLocked": "Der Umrechnungsfaktor kann nicht mehr geaendert werden, nachdem Transaktionen in der Einkaufseinheit fuer diesen Artikel erfasst wurden.",
+    "unitConfigIncomplete": "Einkaufseinheit, Verbrauchseinheit und Umrechnungsfaktor muessen zusammen angegeben werden.",
+    "adjustmentUnitUnsupported": "Korrekturbuchungen muessen die Verbrauchseinheit verwenden, nicht die Einkaufseinheit.",
+    "unitFieldsRequired": "Einheitsname und Abkuerzung sind erforderlich.",
+    "unitDuplicate": "Eine Einheit mit diesem Namen oder dieser Abkuerzung existiert bereits.",
+    "unitClinicMismatch": "Die Filialauswahl ist inkonsistent. Bitte laden Sie die Seite neu und versuchen Sie es erneut.",
+    "transactionUnitRequired": "Fuer die Bestandsbewegung dieses Artikels muss eine Einheit ausgewaehlt werden.",
+    "consumptionUnitLocked": "Die Verbrauchseinheit kann nicht geaendert oder entfernt werden, solange fuer diesen Artikel Bestand, Mindestbestand oder ein Bewegungsverlauf vorhanden ist.",
+    "moduleNotEntitled": "Das Lagermodul ist fuer diese Filiale nicht aktiviert. Wenden Sie sich an Ihren Administrator, um es zu aktivieren.",
+    "moduleNotEntitledTitle": "Lagermodul nicht aktiviert",
+    "permissionDenied": "Sie haben keine Berechtigung fuer diese Aktion.",
+    "trackingTypeInvalid": "Ungültige Nachverfolgungsmethode. Wählen Sie Menge, Charge oder Einzelstück.",
+    "trackingTypeTransitionBlocked": "Die Nachverfolgungsmethode dieses Artikels kann nicht geändert werden: Es bestehen bereits Bestand, Bewegungen, Chargen oder Übergaben. Vorhandene physische Datensätze werden nie neu interpretiert.",
+    "trackingTypeOpeningStockUnsupported": "Ein chargen- oder seriennummerngeführter Artikel kann nicht mit Anfangsbestand angelegt werden. Erfassen Sie den ersten Zugang über eine Einkaufsrechnung oder einen Chargenzugang.",
+    "itemInactive": "Dieses Produkt ist inaktiv; neuer Bestand kann nicht eingebucht werden. Aktivieren Sie das Produkt zuerst.",
+    "itemNotFound": "Lagerartikel nicht gefunden. Laden Sie die Seite neu und versuchen Sie es erneut.",
+    "unitNotFound": "Einheit nicht gefunden. Laden Sie die Seite neu und versuchen Sie es erneut.",
+    "itemFieldsRequired": "Artikelname, Kategorie und Einheit sind erforderlich."
+  },
+  "nav": {
+    "scan": "Scannen",
+    "myCustody": "Mein Zimmer",
+    "custodyBoard": "Zimmerpuebersicht",
+    "suppliers": "Lieferanten",
+    "purchaseInvoices": "Einkaufsrechnungen",
+    "serviceCosting": "Leistungskosten",
+    "pro": {
+      "overview": "Uebersicht",
+      "stock": "Bestandsverwaltung",
+      "lots": "Chargen / Seriennummern / Ablauf",
+      "scan": "QR / Barcode-Vorgaenge",
+      "custody": "Verwahrung & Lager",
+      "suppliers": "Lieferanten",
+      "purchaseInvoices": "Einkauf",
+      "purchaseSuggestions": "Einkaufsvorschlaege",
+      "serviceCosting": "Kosten & Rentabilitaet",
+      "consumptionReport": "Verbrauchsbericht",
+      "abcClassification": "ABC-Klassifizierung",
+      "riskAnalysis": "Risikoanalyse",
+      "upsell": "Lager & Beschaffung Pro"
+    }
+  },
+  "scan": {
+    "title": "Scannen",
+    "subtitle": "Barcode oder QR-Code scannen — jeder Scan wird einer laufenden Liste hinzugefuegt; eine Aktion gilt fuer alle.",
+    "inputLabel": "Scan-Feld",
+    "inputPlaceholder": "Barcode scannen oder Code eingeben und Enter druecken",
+    "lastScanned": "Zuletzt gescannt: {{code}}",
+    "sourceKeyboard": "Barcode-Scanner",
+    "sourceCamera": "Kamera",
+    "sessionCount": "{{count}} Artikel gescannt",
+    "sessionCount_plural": "{{count}} Artikel gescannt",
+    "clearAll": "Liste leeren",
+    "empty": "Noch keine Scans. Scanner oder Kamera verwenden.",
+    "resolving": "Wird gesucht...",
+    "duplicateWarning": "Dieser Artikel wurde in dieser Sitzung bereits gescannt.",
+    "transferred": "Uebertragen.",
+    "bulkActionPrompt": "Aktion fuer {{count}} gescannten Artikel waehlen",
+    "bulkActionPrompt_plural": "Aktion fuer {{count}} gescannte Artikel waehlen",
+    "actions": {
+      "assignToMe": "Mir zuweisen",
+      "initiateReturn": "Rueckgabe starten",
+      "receiveReturn": "Rueckgabe ins Lager annehmen",
+      "selectPractitioner": "Anwender auswaehlen",
+      "handoverToPractitioner": "An Anwender uebergeben",
+      "selectStaffTarget": "Mitarbeiter auswaehlen",
+      "transferToStaff": "An Mitarbeiter uebertragen",
+      "stockIn": "Wareneingang",
+      "stockOut": "Warenausgang",
+      "stockAdjust": "Bestand korrigieren",
+      "itemDetail": "Artikeldetail",
+      "assignToStaff": "Mitarbeiter zuweisen"
+    },
+    "errors": {
+      "codeNotFound": "Dieser Code wurde nicht erkannt. Barcode pruefen und erneut versuchen.",
+      "ambiguousSerial": "Diese Seriennummer ist bei mehr als einem Produkt erfasst. Bitte erneut versuchen und dabei auch das Produkt scannen oder manuell auswaehlen."
+    },
+    "camera": {
+      "starting": "Kamera wird gestartet...",
+      "scanning": "Wird gescannt...",
+      "fallbackActive": "Kompatibilitaetsmodus — nur QR- und Data-Matrix-Codes",
+      "unsupported": "Dieser Browser unterstuetzt keinen Kamerazugriff. Code unten manuell eingeben.",
+      "denied": "Die Kameraberechtigung wurde nicht erteilt. Kamerazugriff in den Browser-/Website-Einstellungen erlauben. Code kann unten auch manuell eingegeben werden.",
+      "error": "Kamera konnte nicht gestartet werden. Code unten manuell eingeben.",
+      "decoderUnavailable": "Die Kamera laesst sich oeffnen, aber dieser Browser kann keine Codes lesen. Code unten manuell eingeben.",
+      "manualPlaceholder": "Code manuell eingeben",
+      "manualSubmit": "Zum Scan hinzufuegen",
+      "locked": "Scan gesperrt"
+    },
+    "identifiedNoCustody": "Artikel identifiziert, aber nicht im Zimmer erfasst (mengenbasierter Bestand).",
+    "scanAgain": "Erneut scannen",
+    "mode": {
+      "groupLabel": "Scan-Modus",
+      "single": "Einzelartikel",
+      "batch": "Stapelscan"
+    },
+    "result": {
+      "itemOnlyDetail": "{{name}} · mengenbasierter Bestand (nicht im Zimmer erfasst).",
+      "notFoundTitle": "Dieser Barcode ist im System nicht registriert",
+      "createItem": "Neues Material anlegen",
+      "errorTitle": "Ein Fehler ist aufgetreten",
+      "ambiguousSerialTitle": "Diese Seriennummer ist bei mehr als einem Produkt erfasst",
+      "ambiguousSerialDescription": "Dieselbe Seriennummer wurde bei Chargen unterschiedlicher Produkte gefunden. Zu welchem Produkt sie gehoert, kann nicht sicher bestimmt werden — bitte erneut versuchen und dabei auch das Produkt scannen oder manuell auswaehlen."
+    },
+    "gs1": {
+      "sectionTitle": "Packungsdaten (GS1/UDI)",
+      "gtin": "GTIN",
+      "lot": "Charge / Los",
+      "manufactureDate": "Herstellungsdatum",
+      "expiryDate": "Verfallsdatum",
+      "serial": "Seriennummer",
+      "unsupportedAi": "Die Packung enthält ein Feld, das dieser Scanner nicht liest (AI {{ai}}). Die obigen Werte sind exakt.",
+      "unmappedTitle": "GTIN nicht zugeordnet",
+      "unmappedDescription": "Die Packung wurde gelesen, aber kein Produkt dieser Filiale beansprucht diese GTIN. Wählen Sie das Produkt selbst - es wird nichts erraten.",
+      "resolveAction": "Produkt zuordnen",
+      "mapToExisting": "Vorhandenem Produkt zuordnen",
+      "confirmMapping": "GTIN zuordnen",
+      "createProduct": "Neues Produkt anlegen",
+      "mappingNotPermitted": "Sie haben keine Berechtigung, Produkte zu definieren. Wenden Sie sich an die Lager- oder Filialleitung.",
+      "receiveAction": "Wareneingang buchen",
+      "receiveTitle": "Wareneingang bestätigen",
+      "receiveOperatorHint": "Charge, Herstellungs- und Verfallsdatum stammen aus der Packung und sind nicht änderbar. Sie geben nur Menge, Lieferant und Kosten an.",
+      "confirmReceive": "Eingang bestätigen",
+      "receiveSucceeded": "Wareneingang erfasst.",
+      "receiveReplayed": "Dieser Eingang wurde bereits erfasst; es wurde nichts erneut hinzugefügt.",
+      "labelCheck": {
+        "warning": "Das Verfallsdatum konnte nicht aus dem Barcode gelesen werden. Prüfen Sie Charge und Datum auf der Packung.",
+        "lotMatchQuestion": "Stimmt die gescannte Chargennummer genau mit der Packung überein?",
+        "hasExpiryQuestion": "Zeigt die Packung ein Verfallsdatum an?",
+        "blocked": "Dieser Scan kann nicht gebucht werden. Verwenden Sie die manuelle Erfassung und geben Sie Charge und Verfallsdatum von der Packung ein.",
+        "openManualEntry": "Manuelle Erfassung öffnen"
+      },
+      "fields": {
+        "quantity": "Menge",
+        "supplier": "Lieferant",
+        "unitCost": "Stückkosten",
+        "notes": "Notiz"
+      },
+      "errors": {
+        "invalidGtin": "Ungültige GTIN (Prüfziffer stimmt nicht). Packung erneut scannen.",
+        "gtinAlreadyMapped": "Ein anderes Produkt dieser Filiale ist dieser GTIN bereits zugeordnet.",
+        "itemGtinConflict": "Diesem Produkt ist bereits eine andere GTIN zugeordnet. Ändern Sie sie im Produktformular.",
+        "duplicateSerial": "Diese Seriennummer ist für dieses Produkt bereits erfasst.",
+        "requestIdConflict": "Dieser Bestätigungsschlüssel wurde für einen anderen Eingang verwendet.",
+        "quantityInvalid": "Die Menge muss größer als null sein.",
+        "lotDataRequired": "Dieses Produkt ist chargenpflichtig; Chargennummer und Verfallsdatum sind erforderlich.",
+        "serialDataRequired": "Dieses Produkt ist seriennummernpflichtig; eine Seriennummer ist erforderlich.",
+        "serializedQuantityInvalid": "Ein seriennummernpflichtiges Produkt wird einzeln eingebucht.",
+        "permissionDenied": "Sie haben für diese Aktion keine Berechtigung.",
+        "selectProduct": "Wählen Sie zuerst ein Produkt.",
+        "labelVerificationRequired": "Das Verfallsdatum konnte nicht aus dem Barcode gelesen werden; prüfen Sie zuerst Charge und Datum auf der Packung oder verwenden Sie die manuelle Erfassung.",
+        "generic": "Der Vorgang konnte nicht abgeschlossen werden. Bitte erneut versuchen."
+      }
+    },
+    "hibc": {
+      "sectionTitle": "Paketdaten (HIBC/HIBCC)",
+      "lic": "Kennzeichnungscode (LIC)",
+      "pcn": "Produkt-/Katalognr. (PCN)",
+      "unitOfMeasure": "Maßeinheitscode",
+      "lot": "Charge",
+      "serial": "Seriennummer",
+      "manufactureDate": "Herstellungsdatum",
+      "expiryDate": "Verfallsdatum",
+      "quantity": "Packungsmenge",
+      "unmappedTitle": "HIBC-Identität nicht zugeordnet",
+      "unmappedDescription": "Das Paket wurde gelesen, aber diese HIBC-Identität (LIC+PCN+Maßeinheit) ist keinem Produkt in dieser Filiale zugeordnet. Wählen Sie das Produkt selbst aus; es wird nie erraten.",
+      "resolveAction": "Produkt identifizieren",
+      "mapToExisting": "Vorhandenem Produkt zuordnen",
+      "confirmMapping": "HIBC-Identität zuordnen",
+      "createProduct": "Neues Produkt anlegen",
+      "mappingNotPermitted": "Sie haben keine Berechtigung, Produkte zu identifizieren. Wenden Sie sich an den Lagerverantwortlichen oder Filialadministrator.",
+      "errors": {
+        "invalidHibc": "Die HIBC-Nachricht konnte nicht dekodiert werden. Scannen Sie das Paket erneut.",
+        "hibcAlreadyMapped": "Diese HIBC-Identität ist bereits einem anderen Produkt in dieser Filiale zugeordnet.",
+        "itemProductIdConflict": "Dieses Produkt ist bereits einer anderen Identität zugeordnet. Aktualisieren Sie es über das Produktformular.",
+        "permissionDenied": "Sie haben keine Berechtigung für diese Aktion.",
+        "selectProduct": "Wählen Sie zuerst ein Produkt aus.",
+        "generic": "Die Aktion konnte nicht abgeschlossen werden. Bitte versuchen Sie es erneut."
+      }
+    }
+  },
+  "custody": {
+    "boardTitle": "Zimmerpuebersicht",
+    "boardSubtitle": "Sehen Sie, wo sich jeder Artikel befindet und wer ihn haelt.",
+    "mineTitle": "Mein Zimmer",
+    "mineSubtitle": "Artikel, die sich derzeit bei Ihnen befinden.",
+    "mineEmpty": "Ihnen sind derzeit keine Artikel zugewiesen.",
+    "empty": "Keine Eintraege gefunden.",
+    "assignedDetail": {
+      "title": "Zugewiesener Artikel",
+      "subtitle": "Dieser Artikel ist Ihnen derzeit zugewiesen."
+    },
+    "warehouseMine": {
+      "tabTitle": "Meine Bestände",
+      "title": "Meine Bestände",
+      "subtitle": "Artikel, die Sie derzeit in Verwahrung haben.",
+      "empty": "Ihnen sind derzeit keine Artikel zugewiesen.",
+      "actions": {
+        "transferToStaff": "An einen anderen Mitarbeiter übertragen",
+        "handoverToPractitioner": "An einen Anwender / Assistenten übergeben",
+        "confirm": "Bestätigen"
+      },
+      "fields": {
+        "quantity": "Menge (max. {{max}})"
+      }
+    },
+    "filters": {
+      "allLocations": "Alle Standorte",
+      "custodianSearch": "Nach Inhaber suchen...",
+      "itemSearch": "Nach Artikel filtern",
+      "status": "Zuordnungsstatus",
+      "allStatuses": "Alle Zuordnungsstatus",
+      "statuses": {
+        "open": "Derzeit im Besitz",
+        "closed": "Abgeschlossene Einträge"
+      }
+    },
+    "fields": {
+      "location": "Standort",
+      "holder": "Inhaber",
+      "units": "Einheiten"
+    },
+    "locations": {
+      "WAREHOUSE": "Lager",
+      "STAFF": "Beim Personal",
+      "PRACTITIONER": "Beim Anwender",
+      "IN_TRANSIT": "In Uebergabe",
+      "CONSUMED": "Verbraucht",
+      "RETURN_PENDING": "Rueckgabe ausstehend",
+      "LOST": "Verloren",
+      "DAMAGED": "Beschaedigt",
+      "EXPIRED": "Abgelaufen"
+    },
+    "holder": {
+      "person": "{{custodianName}}",
+      "location": {
+        "WAREHOUSE": "Im Lager",
+        "STAFF": "Bei einem Mitarbeiter",
+        "PRACTITIONER": "Bei einem Anwender",
+        "IN_TRANSIT": "In Uebergabe",
+        "CONSUMED": "Verbraucht (nicht mehr im Zimmer)",
+        "RETURN_PENDING": "Rueckgabe ausstehend",
+        "LOST": "Als verloren markiert",
+        "DAMAGED": "Als beschaedigt markiert",
+        "EXPIRED": "Abgelaufen"
+      }
+    },
+    "actions": {
+      "accept": "Annehmen",
+      "consume": "Verbrauchen",
+      "return": "Zurueckgeben",
+      "receiveReturn": "Ruecknahme annehmen",
+      "history": "Verlauf"
+    },
+    "consume": {
+      "title": "Verbrauchen - {{item}}",
+      "submit": "Verbrauch erfassen",
+      "showAdvanced": "Externe Referenz hinzufügen (optional)",
+      "hideAdvanced": "Zusatzfelder ausblenden",
+      "fields": {
+        "quantity": "Menge (max. {{max}})",
+        "externalRefType": "Referenztyp",
+        "externalRefId": "Referenz-ID",
+        "externalGroupRef": "Gruppenreferenz"
+      },
+      "errors": {
+        "externalRefTypeRequired": "Geben Sie einen Referenztyp an, wenn Sie eine Referenz-ID eintragen."
+      },
+      "externalRefTypePlaceholder": "z. B. Arbeitsauftrag, Ticket, Auftrag"
+    },
+    "fefo": {
+      "recommended": "Empfohlene Charge: {{lot}} · Ablauf: {{expiry}}",
+      "noExpiry": "Kein Ablaufdatum"
+    },
+    "transferModal": {
+      "title": "An Mitarbeiter zuweisen",
+      "targetKindLabel": "Zieltyp",
+      "empty": "Für diesen Artikel wurde weder zuweisbarer Lagerbestand noch ein übertragbarer Verwahrungsdatensatz gefunden.",
+      "selectAll": "Alle auswaehlen",
+      "deselectAll": "Auswahl aufheben",
+      "quantity": "{{count}} Einheit",
+      "quantity_plural": "{{count}} Einheiten",
+      "quantityInputLabel": "Zu übertragende Menge (max. {{max}})",
+      "quantityInvalid": "Geben Sie eine gültige Menge ein: eine Zahl zwischen 1 und {{max}}.",
+      "errors": {
+        "noClinic": "Waehlen Sie vor dem Transfer eine einzelne Filiale aus.",
+        "noClinicHint": "Waehlen Sie eine Filiale im Filiale-Auswahlmenue in der Kopfzeile aus und versuchen Sie es erneut.",
+        "loadFailed": "Transferfaehige Bestaende konnten nicht geladen werden.",
+        "transferFailed": "Beim Transfer ist ein Fehler aufgetreten."
+      },
+      "success": {
+        "title": "Zimmet-Uebertragung erfolgreich abgeschlossen.",
+        "summary": "{{count}} Teil an {{name}} uebertragen.",
+        "summary_plural": "{{count}} Teile an {{name}} uebertragen.",
+        "summaryNoRecipient": "{{count}} Teil uebertragen.",
+        "summaryNoRecipient_plural": "{{count}} Teile uebertragen.",
+        "goToBoard": "Zur Zimmet-Uebersicht"
+      },
+      "partialSuccessBanner": "Einige Eintraege wurden uebertragen, andere sind fehlgeschlagen. Siehe Details unten.",
+      "failedBanner": "Die Uebertragung ist fehlgeschlagen. Die Eintraege unten koennen erneut versucht werden.",
+      "stockSource": {
+        "available": "Zuweisbarer Lagerbestand: {{count}}",
+        "hint": "Für diese Menge existiert noch kein Verwahrungsdatensatz. Die zugewiesene Menge wird beim Übergang an die Mitarbeiterin oder den Mitarbeiter automatisch in einen Verwahrungsdatensatz umgewandelt; der Gesamtbestand ändert sich nicht.",
+        "title": "Aus Lagerbestand zuweisen"
+      },
+      "rawStockPractitionerGuidance": {
+        "title": "Für diesen Artikel gibt es noch keinen Verwahrungsdatensatz, nur Lagerbestand.",
+        "body": "Lagerbestand kann nicht direkt an eine Anwenderin oder einen Anwender übergeben werden. Weisen Sie ihn zuerst einer Mitarbeiterin oder einem Mitarbeiter zu (\"An Personal übertragen\") und übergeben Sie diesen Verwahrungsdatensatz dann über die Verwahrungsübersicht an die Anwenderin oder den Anwender.",
+        "switchToStaff": "Stattdessen an Personal zuweisen"
+      },
+      "lot": {
+        "label": "Charge / Seriennummer wählen",
+        "placeholder": "Charge wählen…",
+        "option": "{{identity}} · {{quantity}} verfügbar",
+        "noExpiry": "Ohne Verfall",
+        "expiry": "Verf. {{date}}",
+        "required": "Bei chargen- oder seriennummerngeführten Artikeln muss zuerst eine Charge gewählt werden.",
+        "empty": "Für diesen Artikel ist keine zuweisbare Charge verfügbar (alle können zugewiesen, abgelaufen oder in Quarantäne sein).",
+        "serializedNote": "Ein Einzelstück kann nicht geteilt werden; die gewählte Einheit wird als Ganzes zugewiesen."
+      }
+    },
+    "errors": {
+      "notHolder": "Dieser Artikel befindet sich nicht in Ihrem Zimmer.",
+      "terminalLocation": "Dieser Artikel hat einen Endzustand erreicht (verbraucht/verloren/beschaedigt); ein Verlassen dieses Zustands erfordert eine Managerkorrektur.",
+      "overrideReasonRequired": "Fuer eine Managerkorrektur ist ein Grund erforderlich.",
+      "consumeNotAllowed": "Diese Rolle darf keinen Verbrauch erfassen.",
+      "custodianRequired": "Fuer diesen Standort muss ein Inhaber angegeben werden.",
+      "custodianNotAllowed": "Fuer diesen Standort darf kein Inhaber angegeben werden.",
+      "parcelNotFound": "Artikel nicht gefunden.",
+      "generic": "Bei der Verarbeitung ist ein Fehler aufgetreten.",
+      "invalidTransferQuantity": "Ungültige Menge. Sie muss größer als null und höchstens so groß wie der verfügbare Bestand sein.",
+      "serializedNotSplittable": "Eine seriennummerierte Einheit kann nicht teilweise übertragen werden.",
+      "itemNotFound": "Artikel in dieser Filiale nicht gefunden.",
+      "insufficientWarehouseStock": "Nicht genügend zuweisbarer Lagerbestand. Aktualisieren Sie die Seite und versuchen Sie es mit der aktuellen Menge erneut.",
+      "assignmentRequestConflict": "Dieser Anfrageschlüssel wurde bereits für einen anderen Artikel verwendet. Bitte starten Sie die Zuweisung neu.",
+      "stockAssignmentRequiresBatch": "Bei chargen- oder seriennummerngeführten Artikeln muss zuerst die Charge gewählt werden — das System errät sie nie.",
+      "stockAssignmentBatchNotApplicable": "Dieser Artikel wird mengenbasiert geführt; es gibt keine Charge zur Auswahl.",
+      "batchNotFound": "Die gewählte Charge wurde in dieser Filiale oder für diesen Artikel nicht gefunden.",
+      "batchNotAssignable": "Diese Charge kann nicht zugewiesen werden (Quarantäne, Rückruf oder aufgebraucht).",
+      "serializedBatchNotSingleUnit": "Dieser Seriendatensatz ist keine einzelne physische Einheit; eine Zuweisung würde die Einzelstück-Regel brechen. Korrigieren Sie zuerst den Datensatz.",
+      "batchExpired": "Diese Charge ist abgelaufen und kann nicht zugewiesen werden.",
+      "locationTransferNotWarehouseCustody": "Dieser Artikel befindet sich derzeit bei einer Person, nicht im Lager; der Standort kann hier nicht geändert werden.",
+      "locationTransferSourceUnknown": "Der physische Standort dieses Pakets ist unbekannt, daher kann nicht ehrlich angegeben werden, woher es verschoben wird.",
+      "locationTransferSourceMismatch": "Dieses Paket wurde bereits verschoben. Aktualisieren und erneut versuchen.",
+      "locationTransferSameLocation": "Quelle und Ziel müssen unterschiedliche Standorte sein.",
+      "locationTransferDestinationNotFound": "Zielstandort nicht gefunden.",
+      "locationTransferDestinationInactive": "Der Zielstandort ist inaktiv und kann keinen Transfer empfangen.",
+      "locationTransferRequestConflict": "Diese Anfrage wurde bereits für einen anderen Transfer verwendet. Bitte erneut beginnen.",
+      "overrideNotAllowed": "Sie sind nicht berechtigt, eine Manager-Korrektur vorzunehmen.",
+      "consumedCannotReturn": "Ein verbrauchter Artikel kann nicht ins Lager zurückgegeben werden.",
+      "handoverRequiresCustodied": "Eine Übergabe ist nur für einen Artikel möglich, der von einer Person verwahrt wird.",
+      "insufficientCustodyQuantity": "Die verwahrte Menge reicht nicht aus. Laden Sie die Seite neu und versuchen Sie es mit der aktuellen Menge erneut.",
+      "notALossReport": "Dieser Eintrag ist keine ausstehende Verlust-/Schadensmeldung.",
+      "custodianNotInClinic": "Die ausgewählte Person kann in dieser Filiale keine Verwahrung übernehmen.",
+      "quantityPrecisionInvalid": "Die Menge hat mehr Dezimalstellen, als diese Einheit zulässt.",
+      "alreadyWrittenOff": "Dieser Artikel wurde bereits abgeschrieben und kann nicht erneut abgeschrieben werden.",
+      "cannotTransferToSelf": "Sie verwahren diesen Artikel bereits; eine Übertragung an sich selbst ist nicht möglich.",
+      "transferTargetNotEligible": "Die ausgewählte Person kann keine Verwahrungsübertragung erhalten.",
+      "handoverTargetNotEligible": "Die ausgewählte Person kann keine Übergabe erhalten; wählen Sie einen Anwender oder Assistenten.",
+      "recordIdsRequired": "Wählen Sie mindestens einen Artikel aus.",
+      "recipientRequired": "Wählen Sie einen Empfänger aus.",
+      "reasonRequired": "Geben Sie einen Grund an.",
+      "requestFieldRequired": "Erforderliche Angaben fehlen. Laden Sie die Seite neu und versuchen Sie es erneut.",
+      "invalidLocationFilter": "Ungültiger Standortfilter.",
+      "linkageInvalid": "Die externe Referenz ist ungültig oder gehört nicht zu dieser Filiale. Bitte prüfen und erneut versuchen.",
+      "treatmentCaseNotFound": "Der referenzierte Datensatz wurde in dieser Filiale nicht gefunden. Bitte Referenz prüfen und erneut versuchen."
+    },
+    "emptyFiltered": "Keine Zuordnungen entsprechen den gewählten Filtern.",
+    "views": {
+      "summary": "Übersicht",
+      "detail": "Einzelne Datensätze"
+    },
+    "summary": {
+      "total": "Gesamt: {{count}}",
+      "warehouse": "Im Lager: {{count}}",
+      "assigned": "Zugewiesen: {{count}}",
+      "inTransit": "Unterwegs: {{count}}",
+      "returnPending": "Rückgabe ausstehend: {{count}}",
+      "recordCount": "{{count}} physische Datensätze",
+      "drillDown": "Einzelne Datensätze",
+      "capped": "Es werden höchstens 200 Produkte angezeigt. Fehlt das gesuchte Produkt, filtern Sie nach Produkt — der Filter wird auf dem Server angewendet."
+    },
+    "analytics": {
+      "empty": "Keine Daten vorhanden.",
+      "composition": {
+        "title": "Lager / Zuweisung / Quarantäne — Anzahl der Datensätze",
+        "subtitle": "Dieses Diagramm zeigt NICHT die gesamte Lagermenge. Es zählt erfasste (etikettierte/zugewiesene) physische Datensätze — nicht die rohe Katalogmenge.",
+        "unit": "Datensätze",
+        "depoda": "Im Lager",
+        "zimmette": "Zugewiesen",
+        "karantinada": "In Quarantäne"
+      },
+      "custodians": {
+        "title": "Zuweisungsverteilung — Top-Personen",
+        "subtitle": "Die 5 Personen mit den meisten aktuell aktiven Zuweisungen.",
+        "count": "Anzahl der Datensätze",
+        "other": "Sonstige ({{count}})",
+        "unknown": "Unbekannter Benutzer"
+      }
+    }
+  },
+  "batches": {
+    "viewBatches": "Chargen-/Seriennummern anzeigen",
+    "modalTitle": "Chargen - {{item}}",
+    "empty": "Keine Chargen-/Seriennummern fuer diesen Artikel gefunden.",
+    "noLotOrSerial": "Keine Chargen-/Seriennummer",
+    "expiredBadge": "Abgelaufen",
+    "expiringSoonBadge": "Laeuft bald ab",
+    "reportEmptyTitle": "Nichts laeuft ab oder ist abgelaufen.",
+    "reportEmptyDescription": "Keine Chargen laufen in den naechsten {{days}} Tagen ab.",
+    "fields": {
+      "lotNo": "Chargennr.",
+      "serialNo": "Seriennr.",
+      "manufactureDate": "Herstellungsdatum",
+      "expiryDate": "Ablaufdatum",
+      "status": "Status"
+    },
+    "errors": {
+      "loadFailed": "Beim Laden der Chargendaten ist ein Fehler aufgetreten."
+    }
+  },
+  "suppliers": {
+    "title": "Lieferanten",
+    "subtitle": "Lieferantenverzeichnis und Kontaktdaten.",
+    "newSupplier": "Neuer Lieferant",
+    "createTitle": "Neuer Lieferant",
+    "editTitle": "Lieferant bearbeiten",
+    "empty": "Es wurden noch keine Lieferanten hinzugefuegt.",
+    "fields": {
+      "name": "Lieferantenname",
+      "contactName": "Ansprechpartner",
+      "phone": "Telefon",
+      "email": "E-Mail",
+      "taxNumber": "Steuernummer",
+      "taxOffice": "Finanzamt",
+      "paymentTermDays": "Zahlungsziel (Tage)",
+      "address": "Adresse",
+      "isActive": "Aktiver Lieferant"
+    },
+    "errors": {
+      "nameRequired": "Der Lieferantenname ist erforderlich."
+    },
+    "emptyFiltered": "Keine Lieferanten entsprechen den gewählten Filtern.",
+    "filters": {
+      "searchPlaceholder": "Lieferant, Ansprechpartner oder Steuernummer suchen...",
+      "status": "Status",
+      "defaultStatus": "Aktive Lieferanten",
+      "statuses": {
+        "active": "Aktiv",
+        "inactive": "Inaktiv"
+      }
+    }
+  },
+  "warehouseLocations": {
+    "title": "Lagerorte",
+    "subtitle": "Verwalten Sie die physischen Lager und Lagerorte Ihrer Filiale.",
+    "nameLabel": "Lagerortname",
+    "namePlaceholder": "z. B. Hauptlager",
+    "addButton": "Lagerort hinzufuegen",
+    "editButton": "Bearbeiten",
+    "saveButton": "Speichern",
+    "cancelButton": "Abbrechen",
+    "deactivate": "Deaktivieren",
+    "activate": "Aktivieren",
+    "setDefault": "Als Standard festlegen",
+    "defaultBadge": "Standard",
+    "inactiveBadge": "Inaktiv",
+    "empty": "Es wurden noch keine Lagerorte hinzugefuegt.",
+    "loadError": "Beim Laden der Lagerorte ist ein Fehler aufgetreten.",
+    "saveSuccess": "Gespeichert.",
+    "saveError": "Beim Speichern ist ein Fehler aufgetreten.",
+    "deactivateDefaultTooltip": "Der Standardlagerort kann nicht deaktiviert werden. Legen Sie zuerst einen anderen Lagerort als Standard fest.",
+    "setDefaultInactiveTooltip": "Ein inaktiver Lagerort kann nicht als Standard festgelegt werden.",
+    "errors": {
+      "nameRequired": "Der Lagerortname ist erforderlich.",
+      "nameDuplicate": "Ein Lagerort mit diesem Namen existiert bereits.",
+      "cannotDeactivateDefault": "Der Standardlagerort kann nicht deaktiviert werden. Legen Sie zuerst einen anderen Lagerort als Standard fest.",
+      "locationInactive": "Ein inaktiver Lagerort kann nicht als Standard festgelegt werden.",
+      "locationNotFound": "Standort nicht gefunden. Laden Sie die Seite neu und versuchen Sie es erneut.",
+      "defaultConflict": "Der Standardstandort wurde gleichzeitig von jemand anderem geändert. Laden Sie die Seite neu und versuchen Sie es erneut."
+    }
+  },
+  "physicalCount": {
+    "title": "Bestandszählung",
+    "subtitle": "Gleichen Sie den physischen Bestand mit einer kontrollierten Zählsitzung ab.",
+    "startButton": "Zählung starten",
+    "listTitle": "Zählsitzungen",
+    "empty": "Noch keine Zählsitzungen.",
+    "loadError": "Beim Laden der Zählsitzung ist ein Fehler aufgetreten.",
+    "openButton": "Öffnen",
+    "scopeClinic": "Filialweit",
+    "scopeLocation": "Lagerort",
+    "varianceSummary": "{{variant}} von {{total}} Position(en) weichen ab",
+    "status": {
+      "open": "Offen",
+      "submitted": "Eingereicht",
+      "approved": "Genehmigt",
+      "cancelled": "Storniert"
+    },
+    "columns": {
+      "status": "Status",
+      "scope": "Umfang",
+      "creator": "Gestartet von",
+      "startedAt": "Gestartet",
+      "variance": "Abweichung"
+    },
+    "startForm": {
+      "title": "Neue Zählung starten",
+      "notice": "Das Öffnen einer Zählsitzung ändert den Bestand nicht. Der Bestand wird erst nach Einreichung und Genehmigung der Zählung angepasst.",
+      "scopeLabel": "Zählumfang",
+      "scopeClinic": "Filialweit",
+      "scopeLocation": "Ein bestimmter Lagerort",
+      "locationLabel": "Lagerort",
+      "locationPlaceholder": "Lagerort auswählen...",
+      "locationScopeWarning": "Lagerort-Zählungen umfassen derzeit nur Los-/Serien-verfolgten Bestand, der diesem Lagerort zugeordnet ist. Einfache mengenverfolgte Artikel haben keine Lagerortzuordnung und können in diesem Umfang nicht gezählt werden.",
+      "categoryLabel": "Kategoriefilter (optional)",
+      "categoryPlaceholder": "z. B. Verbrauchsmaterial",
+      "notesLabel": "Notizen (optional)",
+      "submitButton": "Zählung starten",
+      "errors": {
+        "locationRequired": "Wählen Sie einen Lagerort für eine lagerortbezogene Zählung.",
+        "locationInactive": "Ein inaktiver Lagerort kann nicht gezählt werden.",
+        "startError": "Beim Starten der Zählung ist ein Fehler aufgetreten."
+      }
+    },
+    "workspace": {
+      "title": "Zählbereich",
+      "scanTitle": "Scannen",
+      "cameraButton": "Mit Kamera scannen",
+      "cameraCloseButton": "Kamera schließen",
+      "manualEntryTitle": "Manuelle Eingabe",
+      "itemLabel": "Artikel",
+      "itemPlaceholder": "Artikel suchen...",
+      "batchLabel": "Los/Serie (falls zutreffend)",
+      "batchPlaceholder": "Los/Serie wählen",
+      "batchLoadError": "Los-/Serienliste konnte nicht geladen werden.",
+      "batchNoEligible": "Kein passendes Los/Serie für diesen Artikel gefunden.",
+      "batchOptionQuantity": "{{count}} Einheiten",
+      "countedLabel": "Gezählte Menge",
+      "saveLine": "Speichern",
+      "lineSaved": "Zählung gespeichert.",
+      "scanSuccess": "Scan erfasst.",
+      "progressTitle": "Gezählte Positionen ({{count}}, {{variant}} mit Abweichung)",
+      "noLines": "Noch keine Artikel gezählt.",
+      "columns": {
+        "item": "Artikel",
+        "batch": "Los/Serie",
+        "expected": "Erwartet",
+        "counted": "Gezählt",
+        "difference": "Differenz"
+      },
+      "submitReasonLabel": "Abstimmungsgrund (bei Abweichung erforderlich)",
+      "submitNotice": "Das Einreichen sperrt die Zählung für Bearbeitungen. Der Bestand ändert sich erst, wenn ein berechtigter Genehmiger zustimmt.",
+      "submitButton": "Zählung einreichen",
+      "submitSuccess": "Zählung eingereicht.",
+      "cancelButton": "Zählung stornieren",
+      "cancelConfirm": "Diese Zählsitzung stornieren? Dies kann nicht rückgängig gemacht werden.",
+      "varianceSummary": "{{count}} Position(en) weichen von der erwarteten Menge ab.",
+      "approveNotice": "Die Genehmigung bucht für jede abweichende Position eine Bestandskorrektur. Dies kann nicht rückgängig gemacht werden.",
+      "approveConfirm": "Diese Zählung genehmigen und die resultierenden Bestandskorrekturen buchen?",
+      "approveButton": "Genehmigen",
+      "approveSuccess": "Zählung genehmigt.",
+      "approveRestricted": "Nur ein berechtigter Genehmiger kann diese Zählung genehmigen.",
+      "approvedNotice": "Diese Zählung wurde genehmigt. Sie ist schreibgeschützt.",
+      "errors": {
+        "itemNotFound": "Artikel in dieser Filiale nicht gefunden.",
+        "batchNotFound": "Los-/Seriencharge für diesen Artikel nicht gefunden.",
+        "batchRequired": "Für diesen Artikel muss eine Los-/Seriencharge angegeben werden.",
+        "batchNotApplicable": "Dieser Artikel ist nicht los-/serienverfolgt; geben Sie keine Charge ein.",
+        "categoryMismatch": "Dieser Artikel liegt außerhalb des Kategoriefilters dieser Zählung.",
+        "locationUnsupportedTracking": "Dieser Artikel hat keine Lagerortzuordnung und kann in einer lagerortbezogenen Sitzung nicht gezählt werden.",
+        "locationMismatch": "Dieses Los/diese Serie ist diesem Lagerort nicht zugeordnet.",
+        "quantityInvalid": "Geben Sie eine gültige, nicht negative gezählte Menge ein.",
+        "serializedQuantityInvalid": "Eine seriennummerierte Charge stellt genau eine physische Einheit dar; die gezählte Menge muss 0 (fehlend) oder 1 (vorhanden) sein.",
+        "scanUnresolved": "Dieser Code wurde nicht erkannt. Wählen Sie stattdessen den Artikel aus und dann das Los aus der Liste unten, statt die Losnummer direkt zu scannen/einzugeben.",
+        "invalidState": "Diese Zählsitzung kann nicht mehr bearbeitet werden.",
+        "reasonRequired": "Bei einer Abweichung ungleich null ist ein Abstimmungsgrund erforderlich.",
+        "stale": "Der Bestand hat sich seit Beginn dieser Zählung geändert. Zählen Sie die betroffenen Artikel neu und versuchen Sie es erneut.",
+        "custodyConflict": "Diese Verringerung würde Bestand entfernen, der bereits einem aktiven Verwahrungseintrag zugeordnet ist. Klären Sie zuerst die Verwahrung.",
+        "locationAdjustmentUnsupported": "Für eine lagerortbezogene Zählung mit Abweichung wird keine automatische Abstimmung unterstützt. Stimmen Sie über die Verwahrungswerkzeuge ab oder führen Sie eine filialweite Zählung durch.",
+        "generic": "Ein Fehler ist aufgetreten."
+      }
+    }
+  },
+  "purchaseInvoices": {
+    "loadFailed": "Die Einkaufsrechnungen konnten nicht geladen werden. Bitte versuchen Sie es erneut.",
+    "title": "Einkaufsrechnungen",
+    "subtitle": "Rechnungsentwuerfe, Freigabe und Stornierung.",
+    "newDraft": "Neuer Entwurf",
+    "createDraft": "Entwurf erstellen",
+    "selectSupplier": "Lieferant auswaehlen",
+    "noLines": "Noch keine Positionen hinzugefuegt.",
+    "addLine": "+ Position hinzufügen",
+    "saveDraft": "Entwurf speichern",
+    "approve": "Freigeben",
+    "cancel": "Stornieren",
+    "confirmCancel": "Stornierung bestaetigen",
+    "cancelReasonLabel": "Stornierungsgrund",
+    "approvedNotice": "Diese Rechnung wurde freigegeben und im Bestand verbucht; sie kann nicht mehr bearbeitet werden.",
+    "cancelledNotice": "Diese Rechnung wurde storniert.",
+    "empty": "Es wurden noch keine Rechnungen erstellt.",
+    "fields": {
+      "supplier": "Lieferant",
+      "invoiceNo": "Rechnungsnr.",
+      "invoiceDate": "Rechnungsdatum",
+      "total": "Gesamt",
+      "status": "Status",
+      "lineTotal": "Positionssumme",
+      "unitPrice": "Einzelpreis",
+      "item": "Artikel",
+      "lineSubtotal": "Positionssumme",
+      "vatRate": "MwSt-Satz",
+      "vatAmount": "MwSt-Betrag",
+      "subtotal": "Zwischensumme",
+      "vatTotal": "MwSt gesamt",
+      "grandTotal": "Gesamtsumme",
+      "items": "Artikel"
+    },
+    "moreItems": "+{{count}} weitere Artikel",
+    "status": {
+      "draft": "Entwurf",
+      "approved": "Freigegeben",
+      "cancelled": "Storniert"
+    },
+    "errors": {
+      "supplierRequired": "Sie muessen einen Lieferanten auswaehlen.",
+      "approveFailed": "Bei der Freigabe ist ein Fehler aufgetreten.",
+      "cancelFailed": "Bei der Stornierung ist ein Fehler aufgetreten.",
+      "invoiceNoRequired": "Die Rechnungsnummer ist erforderlich.",
+      "lineRequired": "Sie muessen mindestens einen Artikel auswaehlen.",
+      "lotNoRequired": "Ein chargengeführter Artikel benötigt eine Chargennummer.",
+      "serializedWholeUnits": "Die Seriennummernverfolgung erfordert eine ganze Anzahl Einheiten; eine halbe Einheit kann nicht erfasst werden.",
+      "serialDuplicate": "Dieselbe Seriennummer kann nicht zwei Einheiten zugewiesen werden: {{serial}}",
+      "incompleteLine": "Eine Position hat keinen Artikel. Wählen Sie einen Artikel oder entfernen Sie die Position.",
+      "lineQuantity": "Die Menge für „{{item}}“ muss größer als 0 sein.",
+      "linePrice": "Geben Sie für „{{item}}“ einen Einkaufspreis pro Einheit an (0 ist erlaubt, leer nicht).",
+      "duplicateItem": "„{{item}}“ steht auf mehreren Positionen. Fassen Sie die Positionen für einen mengengeführten Artikel zusammen.",
+      "duplicateLot": "Charge „{{lot}}“ von „{{item}}“ steht auf mehreren Positionen.",
+      "notFound": "Rechnung nicht gefunden.",
+      "notDraft": "Diese Rechnung ist kein Entwurf mehr und kann nicht geändert werden.",
+      "alreadyCancelled": "Diese Rechnung wurde bereits storniert.",
+      "lotNumberRequiredApproval": "{{item}} wird chargengeführt. Geben Sie vor der Freigabe eine Chargennummer für diese Position ein.",
+      "serialNumberRequiredApproval": "{{item}} wird mit Seriennummer geführt. Geben Sie vor der Freigabe eine Seriennummer für diese Position ein.",
+      "cancellationStockShortfall": "Stornierung nicht möglich: Ein Teil des mit dieser Rechnung erhaltenen Bestands wurde bereits verbraucht.",
+      "cancelReasonRequired": "Sie müssen einen Grund für die Stornierung angeben.",
+      "manufactureAfterExpiry": "Das Herstellungsdatum für „{{item}}“ darf nicht nach dem Verfallsdatum liegen.",
+      "traceabilityInvalid": "Die Chargennummer, Seriennummer oder die Daten dieser Zeile sind ungültig — bitte Werte prüfen und erneut versuchen.",
+      "generic": "Bei der Verarbeitung ist ein Fehler aufgetreten.",
+      "itemInactive": "Dieses Produkt ist inaktiv und kann in einem neuen Einkauf nicht verwendet werden. Aktivieren Sie es oder wählen Sie ein anderes Produkt.",
+      "fieldsRequired": "Lieferant, Rechnungsnummer und Rechnungsdatum sind Pflichtfelder.",
+      "numberDuplicate": "Für diesen Lieferanten existiert bereits eine Rechnung mit dieser Nummer.",
+      "referenceInvalid": "Der Lieferant oder ein Produkt dieser Rechnung wurde in dieser Filiale nicht gefunden. Laden Sie die Seite neu und versuchen Sie es erneut.",
+      "documentInvalid": "Das angehängte Rechnungsdokument ist ungültig. Laden Sie es erneut hoch und versuchen Sie es noch einmal.",
+      "locationInactive": "Der gewählte Empfangsort ist inaktiv. Wählen Sie einen aktiven Standort.",
+      "serialCountMismatch": "Bei Seriennummernverfolgung ist ein Eintrag pro Einheit nötig: {{expected}} erwartet, {{received}} angegeben.",
+      "lineInvalid": "Eine Zeile dieser Rechnung ist ungültig – prüfen Sie die Werte und versuchen Sie es erneut."
+    },
+    "lotSourcing": {
+      "existingLotLabel": "Aus vorhandener Charge übernehmen",
+      "existingLotPlaceholder": "Chargennummer suchen...",
+      "existingLotEmpty": "Keine erfassten Chargen für diesen Artikel.",
+      "existingLotSublabel": "verfällt {{expiry}}",
+      "existingLotSublabelFull": "verfällt {{expiry}} · hergestellt {{manufacture}}",
+      "existingLotSublabelManufactureOnly": "hergestellt {{manufacture}}",
+      "scanButton": "Code scannen",
+      "applied": "Gescannte Paketdaten wurden auf diese Position angewendet.",
+      "errors": {
+        "itemMismatch": "Der gescannte Code gehört zu einem anderen Produkt als dieser Position; Chargendaten wurden nicht übernommen.",
+        "decodeFailed": "Der Code konnte nicht gelesen werden. Sie können die Chargendaten manuell eingeben oder erneut scannen.",
+        "noLotData": "Der gescannte Code enthielt keine Chargen-, Herstellungs- oder Verfallsdaten."
+      }
+    },
+    "starterLineHint": "Ein Entwurf muss mit mindestens einer Position erstellt werden; weitere koennen Sie spaeter hinzufuegen.",
+    "serials": {
+      "title": "Seriennummern ({{count}})",
+      "hint": "Eine Zeile je physischer Einheit. Lassen Sie eine Zeile leer, wenn keine Hersteller-Seriennummer vorliegt — NoraStock vergibt dieser Einheit dann eine eigene stabile Identität, statt eine Herstellernummer zu erfinden.",
+      "slotLabel": "Seriennummer für Einheit {{index}}",
+      "slotPlaceholder": "Einheit {{index}} — Hersteller-Seriennummer (optional)"
+    },
+    "newInvoice": "Neue Eingangsrechnung",
+    "noSuppliers": "Es wurde noch kein Lieferant angelegt",
+    "selectItem": "Artikel auswählen",
+    "removeLine": "Position {{index}} entfernen",
+    "lineItemLabel": "Artikel der Position {{index}}",
+    "lineQuantityLabel": "Menge der Position {{index}}",
+    "lineUnitPriceLabel": "Einkaufspreis pro Einheit der Position {{index}}",
+    "lineVatRateLabel": "MwSt-Satz der Position {{index}}",
+    "priceSuggestedFrom": "Letzter freigegebener Einkaufspreis (aus Rechnung {{invoiceNo}}). Änderbar.",
+    "emptyFiltered": "Keine Rechnungen entsprechen den gewählten Filtern.",
+    "sections": {
+      "header": "Rechnungsdaten",
+      "lines": "Rechnungspositionen"
+    },
+    "filters": {
+      "searchPlaceholder": "Rechnungsnr. oder Lieferant suchen...",
+      "allSuppliers": "Alle Lieferanten",
+      "allStatuses": "Alle Status",
+      "amountMin": "Min. Betrag",
+      "amountMax": "Max. Betrag"
+    },
+    "editLine": "Position {{index}} bearbeiten",
+    "editLineButton": "Bearbeiten",
+    "lineDialog": {
+      "addTitle": "Position hinzufügen",
+      "editTitle": "Position bearbeiten",
+      "save": "Position speichern",
+      "lastLineHint": "Eine Rechnung muss mindestens eine Position behalten."
+    },
+    "deleteLineConfirm": {
+      "title": "Position löschen?",
+      "body": "„{{item}}“ wird aus diesem Rechnungsentwurf entfernt. Der Bestand ist bis zur Freigabe der Rechnung nicht betroffen.",
+      "confirm": "Löschen"
+    },
+    "inactiveLineHint": "Dieses Produkt ist inaktiv. Aktivieren Sie es oder löschen Sie die Position, bevor Sie die Rechnung freigeben."
+  },
+  "serviceCosting": {
+    "title": "Kosten & Rentabilitaet",
+    "subtitle": "Material-, Arbeits- und Gemeinkosten je Leistung, mit Rentabilitaet.",
+    "empty": "Keine Kostendaten gefunden.",
+    "lossMakingCount": "{{count}} Leistung ist defizitaer.",
+    "lossMakingCount_plural": "{{count}} Leistungen sind defizitaer.",
+    "fields": {
+      "service": "Leistung",
+      "materialCost": "Material",
+      "laborCost": "Arbeit",
+      "overheadCost": "Gemeinkosten",
+      "totalCost": "Gesamtkosten",
+      "price": "Preis",
+      "margin": "Marge"
+    },
+    "errors": {
+      "loadFailed": "Beim Laden der Kostendaten ist ein Fehler aufgetreten."
+    },
+    "periodScopeHint": "Der Zeitraum wirkt nur auf die Kennzahlen und Diagramme oben; die Stückkostentabelle darunter ist zeitraumunabhängig.",
+    "currentTariffNotice": "Die Zeitraum-Rentabilität multipliziert die Anzahl abgeschlossener Leistungen mit dem HEUTIGEN Tarifpreis und -kosten. Der Preisstand wird zwar je Leistung gespeichert, dieser Bericht verwendet jedoch bewusst den AKTUELLEN Tarif statt des beim Abschluss erfassten Preises, daher erscheint eine später neu bepreiste Leistung mit dem neuen Preis über ihre gesamte Historie. Es werden nur Leistungen berücksichtigt, die in der Filialwährung bepreist sind.",
+    "nonComparableNotice": "{{count}} Leistung(en) haben keinen aktuellen Preis in der Filialwährung (fehlender Preis oder andere Währung) und sind in diesen Summen nicht enthalten — sie zählen nicht als Umsatz null. Es erfolgt keine Währungsumrechnung.",
+    "unitTableTitle": "Stückkosten und Rentabilität",
+    "unitTableHint": "Stückkostenrechnung je Leistung zum aktuellen Tarif — unabhängig vom gewählten Zeitraum.",
+    "kpis": {
+      "revenue": "Gesamtumsatz",
+      "cost": "Gesamtkosten",
+      "grossProfit": "Rohertrag",
+      "marginRate": "Rohertragsmarge",
+      "procedureCount": "{{count}} abgeschlossene Leistungen",
+      "marginUndefined": "Ohne Umsatz ist die Marge undefiniert"
+    },
+    "charts": {
+      "tooltipProfit": "Rohertrag ({{count}} Leistungen)",
+      "tooltipCost": "Gesamtkosten ({{count}} Leistungen)",
+      "trend": {
+        "title": "Umsatz / Kosten / Rohertrag im Verlauf"
+      },
+      "marginTrend": {
+        "title": "Rohertragsmarge im Verlauf"
+      },
+      "mostProfitable": {
+        "title": "Profitabelste Leistungen"
+      },
+      "highestCost": {
+        "title": "Leistungen mit den höchsten Kosten"
+      }
+    }
+  },
+  "proDashboard": {
+    "title": "Lager & Beschaffung Pro",
+    "subtitle": "Operatives und finanzielles Kontrollzentrum fuer Lager und Beschaffung.",
+    "generatedAt": "Aktualisiert {{date}}",
+    "errors": {
+      "generic": "Beim Laden des Dashboards ist ein Fehler aufgetreten."
+    },
+    "quickActions": {
+      "newItem": "Neuer Bestandsartikel",
+      "importExcel": "Aus Excel importieren",
+      "scan": "Scannen",
+      "custodyTransfer": "An Mitarbeiter zuweisen",
+      "custodyOverview": "Verwahrungsverlauf",
+      "newPurchaseInvoice": "Neue Einkaufsrechnung",
+      "newSupplier": "Neuer Lieferant",
+      "reviewCriticalStock": "Kritischen Bestand pruefen",
+      "printLabels": "Etiketten drucken",
+      "manageLocations": "Lagerorte verwalten",
+      "physicalCount": "Bestandszählung",
+      "locationTransfer": "Zwischen Regalen verschieben",
+      "riskAnalysis": "Risikoanalyse"
+    },
+    "kpis": {
+      "totalInventoryValue": "Gesamter Lagerwert",
+      "criticalStockItemCount": "Artikel mit kritischem Bestand",
+      "expiringLotsWithin60Days": "Chargen mit Ablauf in 60 Tagen",
+      "openSupplierPayable": "Offene Lieferantenverbindlichkeiten",
+      "consumptionCostThisMonth": "Verbrauchskosten diesen Monat",
+      "activeCustodyCount": "Aktive Verwahrungseintraege"
+    },
+    "charts": {
+      "empty": "Keine Bewegung in diesem Zeitraum.",
+      "locked": "Fuer Ihre Rolle nicht sichtbar.",
+      "consumptionTrend": {
+        "title": "Monatlicher Verbrauchstrend",
+        "treatmentUse": "Serviceverbrauch",
+        "other": "Sonstiges",
+        "cost": "Kosten",
+        "viewReport": "Verbrauchsbericht oeffnen"
+      },
+      "topConsumedItems": {
+        "title": "Meistverbrauchte Artikel",
+        "quantity": "Menge",
+        "viewAbcClassification": "ABC-Klassifizierung öffnen"
+      },
+      "profitability": {
+        "title": "Servicerentabilität (Top 5)",
+        "empty": "Keine abgeschlossenen Services mit Kostendaten in diesem Zeitraum."
+      },
+      "supplierPurchasing": {
+        "title": "Lieferanteneinkaeufe",
+        "total": "Gesamt"
+      }
+    },
+    "actionCenter": {
+      "title": "Aktionszentrale",
+      "criticalStock": "Kritischer Bestand",
+      "expiringLots": "Bald ablaufende Chargen",
+      "recalledOrQuarantined": "Zurueckgerufen / Unter Quarantaene",
+      "pendingPurchaseInvoices": "Ausstehende Einkaufsrechnungen",
+      "activeCustody": "Aktive Verwahrung"
+    },
+    "created": {
+      "item": "Lagerartikel angelegt.",
+      "supplier": "Lieferant angelegt.",
+      "purchaseInvoice": "Rechnungsentwurf angelegt. Zum Wareneingang im Einkaufsbereich freigeben.",
+      "import": "Excel-Import abgeschlossen."
+    }
+  },
+  "lotAlerts": {
+    "title": "Chargenwarnungen",
+    "subtitle": "Bald ablaufende, zurueckgerufene oder unter Quarantaene stehende Chargen.",
+    "lotOrSerial": "Chargen-/Seriennr.",
+    "empty": "Keine Eintraege in dieser Kategorie.",
+    "truncated": "Die ersten 100 Eintraege werden angezeigt — filtern Sie nach Artikel, um mehr zu sehen.",
+    "tabs": {
+      "expiringSoon": "Bald ablaufend",
+      "recalled": "Zurueckgerufen",
+      "quarantined": "Unter Quarantaene"
+    },
+    "emptyFiltered": "Keine Chargen-/Seriennummern entsprechen den gewählten Filtern.",
+    "presets": {
+      "30": "Innerhalb 30 Tagen",
+      "60": "Innerhalb 60 Tagen",
+      "90": "Innerhalb 90 Tagen",
+      "expired": "Abgelaufen"
+    },
+    "statuses": {
+      "active": "Aktiv",
+      "quarantined": "In Quarantäne",
+      "recalled": "Zurückgerufen",
+      "depleted": "Aufgebraucht",
+      "expired": "Abgelaufen"
+    },
+    "filters": {
+      "searchPlaceholder": "Artikel, Chargen- oder Seriennummer suchen...",
+      "status": "Chargenstatus",
+      "allStatuses": "Alle Chargenstatus"
+    },
+    "actions": {
+      "reasonLabel": "Grund",
+      "reasonLabelOptional": "Grund (optional)",
+      "errors": {
+        "generic": "Bei der Verarbeitung ist ein Fehler aufgetreten."
+      },
+      "quarantine": {
+        "button": "Unter Quarantäne stellen",
+        "title": "Charge unter Quarantäne stellen",
+        "confirm": "Diese Charge wird unter Quarantäne gestellt; eine Charge unter Quarantäne kann weder zugewiesen noch verbraucht werden. Geben Sie einen Grund an.",
+        "confirmButton": "Unter Quarantäne stellen"
+      },
+      "release": {
+        "button": "Aus Quarantäne entlassen",
+        "title": "Aus Quarantäne entlassen",
+        "confirm": "Diese Charge wird wieder aktiv gesetzt; Menge und Zuweisungen bleiben unverändert, nur der Chargenstatus wird aktualisiert. Geben Sie einen Grund an.",
+        "confirmButton": "Freigeben"
+      },
+      "recall": {
+        "button": "Zurückrufen",
+        "title": "Charge zurückrufen",
+        "confirm": "Diese Charge wird zurückgerufen; für jedes aktuell zugewiesene Teil wird ein Rückruf-Eintrag erstellt. Dies kann nicht rückgängig gemacht werden.",
+        "referenceLabel": "Rückrufreferenz",
+        "confirmButton": "Zurückrufen"
+      }
+    }
+  },
+  "proUpsell": {
+    "title": "Lager & Beschaffung Pro",
+    "description": "Ein Kontrollzentrum-Dashboard, Chargen-/Ablaufverfolgung, Verwahrungs- und Lagerverwaltung sowie Lieferanten-/Einkaufswerkzeuge fuer den Lagerbestand dieser Filiale.",
+    "features": {
+      "dashboard": "Ein Live-Kontrollzentrum-Dashboard mit Warnungen zu kritischem Bestand und Ablauf",
+      "lots": "Chargen-, Seriennummern- und Ablaufdatumsverfolgung",
+      "custody": "Verwahrungskettenverfolgung — wer hat gerade was",
+      "procurement": "Lieferantenverwaltung, Einkaufsrechnungen sowie Servicekosten und -rentabilität"
+    },
+    "activationNote": "Wenden Sie sich an Ihren Plattform-Administrator, um dieses Modul fuer Ihre Filiale zu aktivieren."
+  },
+  "purchaseSuggestions": {
+    "title": "Einkaufsvorschläge",
+    "subtitle": "Artikel auf oder unter dem Mindestbestand, mit vorgeschlagener Bestellmenge",
+    "noAutoOrderNotice": "Dieser Bildschirm löst niemals eine Bestellung aus. Das Annehmen eines Vorschlags öffnet lediglich das Entwurfsformular für die Eingangsrechnung mit vorausgefüllter Position; das Speichern übernehmen Sie.",
+    "empty": "Keine Artikel auf kritischem Bestandsniveau.",
+    "loadFailed": "Einkaufsvorschläge konnten nicht geladen werden.",
+    "forbiddenTitle": "Nicht berechtigt",
+    "forbidden": "Für Einkaufsvorschläge ist die Berechtigung zur Einkaufsverwaltung erforderlich.",
+    "createDraft": "Entwurf erstellen",
+    "manualQuantity": "Manuelle Menge",
+    "requiresLot": "Chargennr. erforderlich",
+    "requiresSerial": "Seriennr. erforderlich",
+    "perUnit": "/ {{unit}}",
+    "inPurchaseUnits": "≈ {{qty}} {{unit}} (Einkaufseinheit)",
+    "basisExplained": "Ziel {{target}} − aktuell {{current}}",
+    "truncated": "Es werden die ersten {{shown}} von {{total}} kritischen Artikeln angezeigt.",
+    "generatedAt": "Erstellt: {{date}}",
+    "columns": {
+      "item": "Artikel",
+      "currentStock": "Aktuell",
+      "minimumStock": "Minimum",
+      "suggestedQty": "Vorgeschlagene Menge",
+      "lastSupplier": "Letzter Lieferant",
+      "lastPrice": "Letzter Einkaufspreis",
+      "action": "Aktion"
+    },
+    "severity": {
+      "OUT_OF_STOCK": "Nicht auf Lager",
+      "BELOW_MINIMUM": "Unter Minimum",
+      "AT_MINIMUM": "Auf Minimum"
+    },
+    "manualReason": {
+      "NO_TARGET_STOCK": "Kein Zielbestand definiert",
+      "TARGET_ALREADY_MET": "Aktueller Bestand entspricht bereits dem Ziel"
+    },
+    "emptyFiltered": "Keine Empfehlungen entsprechen den gewählten Filtern.",
+    "filters": {
+      "searchPlaceholder": "Artikel suchen...",
+      "severity": "Dringlichkeit",
+      "allSeverities": "Alle Dringlichkeitsstufen"
+    }
+  },
+  "consumptionReport": {
+    "title": "Verbrauchs- und Kostennachverfolgung",
+    "subtitle": "Welches Material ging an welche externe Referenz und welchen Anwender — mit Zeitraum, Menge und den zum Bewegungszeitpunkt erfassten Kosten.",
+    "axes": {
+      "practitioner": "Nach Anwender",
+      "patient": "Nach Referenz",
+      "procedure": "Nach Gruppenreferenz"
+    },
+    "from": "Von",
+    "to": "Bis",
+    "filteredBy": "Gefiltert nach:",
+    "empty": "Im gewählten Zeitraum wurde kein Verbrauch erfasst.",
+    "loadFailed": "Bericht konnte nicht geladen werden.",
+    "unlabelled": "(ohne Bezeichnung)",
+    "noCostPermission": "Kostenangaben sind für Ihre Rolle gesperrt, daher bleibt die Betragsspalte leer.",
+    "partialCostNotice": "Mit Sternchen (*) markierte Zeilen enthalten Bewegungen ohne erfassten Stückkostenwert. Der Betrag wird nie mit dem heutigen Preis geschätzt; diese Menge ist im Gesamtbetrag nicht enthalten.",
+    "weakAttributionNotice": "Mit „nur erfassend“ markierte Zeilen wurden dem erfassenden Benutzer zugeordnet, der nicht der ausführende Anwender sein muss.",
+    "truncatedNotice": "Das Zeilenlimit wurde erreicht. Grenzen Sie den Zeitraum ein oder setzen Sie einen Filter.",
+    "patientDeniedTitle": "Die Referenzansicht ist für Ihre Rolle gesperrt",
+    "patientDeniedBody": "Lager- und Kurierrollen dürfen referenzbezogene Verbräuche nicht lesen. Die Anwender-Ansicht steht Ihnen offen.",
+    "actorOnly": "{{count}} Zeile(n): nur erfassend",
+    "unpricedTooltip": "{{lines}} Bewegung(en) ({{quantity}} Einheiten) ohne erfasste Kosten — nicht im Gesamtbetrag.",
+    "columns": {
+      "practitioner": "Anwender",
+      "patient": "Referenz",
+      "procedure": "Gruppenreferenz",
+      "quantity": "Menge",
+      "items": "Produkte",
+      "lines": "Bewegungen",
+      "totalCost": "Gesamtkosten"
+    },
+    "partialCostNoticeDetailed": "{{lines}} Bewegungen (insgesamt {{quantity}} Einheiten) wurden von der Kostenrechnung ausgenommen, weil zum Bewegungszeitpunkt kein Stückkostenwert erfasst war. Sie werden nie mit dem heutigen Preis bewertet: sie zählen bei den Mengen, nicht bei den Beträgen.",
+    "measures": {
+      "cost": "Kosten",
+      "quantity": "Menge"
+    },
+    "kpis": {
+      "totalCost": "Gesamte Materialverbrauchskosten",
+      "totalQuantity": "Insgesamt verbrauchte Menge",
+      "itemCount": "Verschiedene verbrauchte Artikel",
+      "lineCount": "Verbrauchsbuchungen",
+      "partialCostHint": "{{lines}} Bewegungen ohne Kosten — Betrag ist unvollständig",
+      "marginUndefined": "Ohne Umsatz ist die Marge undefiniert"
+    },
+    "charts": {
+      "partialTooltip": "Teilkosten (enthält Bewegungen ohne erfasste Kosten)",
+      "trend": {
+        "title": "{{measure}}-Verlauf",
+        "granularity": {
+          "day": "Tagesraster",
+          "week": "Wochenraster (Wochenbeginn)",
+          "month": "Monatsraster"
+        }
+      },
+      "topItems": {
+        "title": "Meistverbrauchte Artikel ({{measure}})"
+      },
+      "axis": {
+        "practitioner": "{{measure}} nach Anwender",
+        "patient": "{{measure}} nach Referenz",
+        "procedure": "{{measure}} nach Gruppenreferenz"
+      }
+    },
+    "filters": {
+      "search": {
+        "practitioner": "Anwender suchen…",
+        "patient": "Referenz suchen…",
+        "procedure": "Gruppenreferenz suchen…"
+      },
+      "costMin": "Min. Kosten",
+      "costMax": "Max. Kosten",
+      "partialOnly": "Nur Teilkosten",
+      "weakOnly": "Nur dem Erfasser zugeordnet",
+      "scopeHint": "Filter schränken die Tabelle und das Ranking-Diagramm ein. Summen, Verlauf und meistverbrauchte Produkte oben umfassen den gesamten Bericht.",
+      "noMatches": "Keine Zeilen entsprechen den aktuellen Filtern.",
+      "showing": "{{shown}} von {{total}} angezeigt"
+    }
+  },
+  "abcClassification": {
+    "title": "ABC-Klassifizierung",
+    "subtitle": "Welche Artikel den Großteil des tatsächlichen Verbrauchswerts ausmachen, eingestuft A bis C — analytisch, kein Lagerbestand.",
+    "explainerNotice": "ABC stuft Artikel nach dem Verbrauchswert (Menge × erfasste Stückkosten) im gewählten Zeitraum ein. Klasse A ist die kleine Gruppe von Artikeln, die etwa 80 % dieses Werts ausmacht; B die nächsten 15 %; C der lange Rest. Artikel ohne Verbrauch oder ohne erfasste Kosten werden nicht geschätzt, sondern als Nicht klassifiziert angezeigt.",
+    "empty": "Keine Artikel im gewählten Zeitraum zu klassifizieren.",
+    "emptyFiltered": "Keine Artikel entsprechen den gewählten Filtern.",
+    "loadFailed": "ABC-Klassifizierung konnte nicht geladen werden.",
+    "forbiddenTitle": "Nicht berechtigt",
+    "forbidden": "Die ABC-Klassifizierung erfordert die Berechtigungen für Inventarberichte und Kosten.",
+    "activeOnly": "Nur aktive Artikel",
+    "searchPlaceholder": "Artikel suchen...",
+    "inactiveTag": "Inaktiv",
+    "classLabel": {
+      "UNCLASSIFIED": "Nicht klassifiziert"
+    },
+    "classExplain": {
+      "A": "Hoher Beitrag — betrieblich kritisch",
+      "B": "Mittlerer Beitrag",
+      "C": "Geringer Beitrag",
+      "UNCLASSIFIED": "Kein Verbrauch oder keine erfassten Kosten"
+    },
+    "contributionValue": "{{value}} in diesem Zeitraum",
+    "unclassifiedReason": {
+      "noUsage": "Kein Verbrauch in diesem Zeitraum",
+      "fullyUnpriced": "Verbraucht, aber nie Kosten erfasst",
+      "partiallyPriced": "Mischung aus bepreistem und unbepreistem Verbrauch — von der Rangfolge ausgeschlossen, damit der wahre Wert nicht unterschätzt wird"
+    },
+    "usageEvents": "{{count}} Bewegung",
+    "usageEvents_plural": "{{count}} Bewegungen",
+    "windowSummary": "Analysezeitraum: {{days}} Tage",
+    "columns": {
+      "item": "Artikel",
+      "class": "Klasse",
+      "contribution": "Beitrag",
+      "cumulative": "Kumuliert %",
+      "usage": "Verbrauchsmenge",
+      "currentStock": "Aktueller Bestand",
+      "category": "Kategorie"
+    }
+  },
+  "riskAnalysis": {
+    "title": "Bestandsrisikoanalyse",
+    "subtitle": "Abgelaufen, bald ablaufend, Ladenhüter und unbekanntes Verfallsdatum zusammen in einer schreibgeschützten Übersicht.",
+    "explainerNotice": "ABGELAUFEN und BALD ABLAUFEND stammen aus echten Los-Verfallsdaten. LADENHÜTER kennzeichnet Artikel mit positivem Bestand ohne echten Verbrauch im gewählten Zeitraum. UNBEKANNTES VERFALLSDATUM kennzeichnet eine loscodierte Charge ohne Verfallsdatum. Dieser Bildschirm ändert niemals den Bestand — für Details und Aktionen auf Losebene nutzen Sie Lose / Seriennummern / Verfall.",
+    "empty": "Mit den aktuellen Filtern wurden keine Bestandsrisiken gefunden.",
+    "emptyFiltered": "Keine Risiken entsprechen den gewählten Filtern.",
+    "loadFailed": "Bestandsrisikoanalyse konnte nicht geladen werden.",
+    "forbiddenTitle": "Nicht berechtigt",
+    "forbidden": "Für die Bestandsrisikoanalyse ist die Berechtigung zur Bestandsberichterstattung erforderlich.",
+    "filters": {
+      "riskType": "Risikotyp",
+      "allRiskTypes": "Alle Risikotypen",
+      "activeOnly": "Nur aktive Artikel"
+    },
+    "searchPlaceholder": "Artikel suchen...",
+    "inactiveTag": "Inaktiv",
+    "lotLabel": "Los {{lotNo}}",
+    "riskTypeLabel": {
+      "EXPIRED": "Abgelaufen",
+      "EXPIRING_SOON": "Bald ablaufend",
+      "DEAD_STOCK": "Ladenhüter",
+      "UNKNOWN_EXPIRY": "Unbekanntes Verfallsdatum"
+    },
+    "cardExplain": {
+      "EXPIRED": "Verfallsdatum bereits überschritten",
+      "EXPIRING_SOON": "Läuft innerhalb des Warnzeitraums ab",
+      "DEAD_STOCK": "Auf Lager, aber ohne kürzlichen Verbrauch",
+      "UNKNOWN_EXPIRY": "Loscodierte Charge ohne erfasstes Verfallsdatum"
+    },
+    "reasons": {
+      "expired": "Vor {{days}} Tag(en) abgelaufen",
+      "expiredNoDetail": "Bereits abgelaufen",
+      "expiringSoon": "Läuft in {{days}} Tag(en) ab",
+      "expiringSoonNoDetail": "Läuft bald ab",
+      "unknownExpiry": "Diese loscodierte Charge hat kein erfasstes Verfallsdatum",
+      "deadStockConsumed": "Seit {{days}} Tag(en) kein Verbrauch — zuletzt verwendet am {{date}}",
+      "deadStockNeverConsumed": "Es wurde nie ein Verbrauch erfasst — seit {{days}} Tag(en) auf Lager"
+    },
+    "exposureValueLabel": "Gesamtwert im Risiko",
+    "exposureValuePartialNote": "Teilweise — für einen Teil der gefährdeten Bestände sind keine Kosten erfasst und sie sind in dieser Summe nicht enthalten.",
+    "columns": {
+      "item": "Artikel",
+      "riskType": "Risiko",
+      "reason": "Grund der Kennzeichnung",
+      "stock": "Bestand",
+      "exposure": "Wert im Risiko",
+      "category": "Kategorie",
+      "detail": "Detail"
+    },
+    "viewLots": "Lose anzeigen",
+    "thresholdSummary": "Verfallsfenster: {{expiryDays}} Tage · Ladenhüter-Fenster: {{deadStockDays}} Tage"
+  },
+  "importModal": {
+    "title": "Bestand mit Excel importieren",
+    "downloadTemplate": "Vorlage herunterladen (.xlsx)",
+    "selectFile": "Excel-Datei auswählen",
+    "dropzonePlaceholder": "Klicken Sie, um eine Datei auszuwählen, oder ziehen Sie sie hierher",
+    "fileRules": "Nur .xlsx, max. 5 MB, max. 500 Zeilen",
+    "previewButton": "Vorschau",
+    "importButton": "{{count}} Artikel importieren",
+    "rowLabel": "Zeile {{row}}",
+    "howItWorks": {
+      "title": "Wie funktioniert es?",
+      "downloadTemplate": "Laden Sie die Vorlage unten herunter.",
+      "fillData": "Füllen Sie die Bestandsdaten aus (Pflicht: Name, Kategorie, Einheit).",
+      "previewFile": "Laden Sie die Datei hoch und prüfen Sie die Vorschau.",
+      "importValidRows": "Importieren Sie gültige Zeilen."
+    },
+    "preview": {
+      "totalRows": "Zeilen gesamt",
+      "validRows": "Gültig",
+      "invalidRows": "Fehlerhaft",
+      "invalidRowsTitle": "Fehlerhafte Zeilen:",
+      "noValidRows": "Es gibt keine gültigen Zeilen zum Importieren.",
+      "resolutionTitle": "Zeilenauflösung — vor dem Import prüfen",
+      "columns": {
+        "row": "Zeile",
+        "name": "Produkt",
+        "trackingType": "Verfolgung",
+        "identity": "Produktidentität",
+        "parcel": "Charge / Einheit",
+        "quantity": "Menge",
+        "action": "Geplante Aktion",
+        "gtin": "GTIN",
+        "barcode": "Barcode",
+        "lot": "Charge",
+        "serial": "Serie",
+        "manufactureDate": "Herst.",
+        "expiryDate": "Verf."
+      },
+      "actions": {
+        "CREATE_PRODUCT": "Ein neues Produkt wird angelegt",
+        "CREATE_PRODUCT_AND_BATCH": "Ein neues Produkt + seine erste Charge werden angelegt",
+        "CREATE_PRODUCT_AND_SERIALIZED_UNIT": "Ein neues Produkt + seine erste physische Einheit werden angelegt",
+        "ADD_BATCH_TO_EXISTING_PRODUCT": "Dem vorhandenen Produkt wird eine neue Charge hinzugefügt",
+        "ADD_SERIALIZED_UNIT_TO_EXISTING_PRODUCT": "Dem vorhandenen Produkt wird eine neue physische Einheit hinzugefügt",
+        "SKIP_DUPLICATE": "Bereits erfasst — wird übersprungen"
+      },
+      "matchedBy": {
+        "gtin": "über GTIN zugeordnet",
+        "barcode": "über Barcode zugeordnet",
+        "name": "über Namen zugeordnet"
+      },
+      "matchedFromRow": "(das in Zeile {{row}} angelegte Produkt)"
+    },
+    "result": {
+      "success": "{{count}} Lagerartikel erfolgreich importiert.",
+      "skipped": "{{count}} Zeilen übersprungen.",
+      "skippedRowsTitle": "Übersprungene Zeilen:"
+    },
+    "targetClinicLabel": "Zielstandort",
+    "selectTargetClinic": "Zielstandort auswählen...",
+    "allClinicsHint": "Sie befinden sich in der Gesamtansicht. Wählen Sie den Zielstandort für den Import:",
+    "clinicContext": "Lagerartikel werden in den ausgewählten Standort importiert.",
+    "errors": {
+      "fileType": "Nur .xlsx-Dateien werden akzeptiert.",
+      "fileSize": "Die Datei überschreitet die Grenze von 5 MB.",
+      "templateDownload": "Vorlage konnte nicht heruntergeladen werden.",
+      "previewFailed": "Vorschau fehlgeschlagen.",
+      "importFailed": "Import fehlgeschlagen."
+    }
+  },
+  "custodyHistory": {
+    "title": "Verwahrungsverlauf",
+    "lot": "Charge: {{value}}",
+    "serial": "Serie: {{value}}",
+    "qrCode": "QR: {{value}}",
+    "movement": "{{from}} → {{to}}",
+    "actor": "Durchgefuehrt von: {{name}}",
+    "quantity": "Menge: {{value}}",
+    "reason": "Hinweis: {{value}}",
+    "override": "Ausnahme",
+    "overrideReason": "Ausnahmegrund: {{value}}",
+    "emptyScoped": "Fuer dieses Packstueck sind keine fuer Sie sichtbaren Bewegungen vorhanden. Der Verwahrungsverlauf zeigt nur Bewegungen, an denen Sie beteiligt waren.",
+    "eventTypes": {
+      "RECEIVE": "Eingegangen",
+      "TRANSFER": "Uebertragen",
+      "HANDOVER": "Uebergeben",
+      "RETURN": "Zurueckgegeben",
+      "CONSUME": "Verbraucht",
+      "ADJUSTMENT": "Korrigiert",
+      "EXPIRED": "Abgelaufen",
+      "DAMAGED": "Beschaedigt",
+      "LOST": "Verloren",
+      "RECALL": "Rueckruf",
+      "COUNT": "Gezaehlt",
+      "LOCATION_TRANSFER": "Standort gewechselt",
+      "UNKNOWN": "Unbekannte Bewegung"
+    },
+    "errors": {
+      "notFound": "Datensatz nicht gefunden.",
+      "generic": "Der Verwahrungsverlauf konnte nicht geladen werden."
+    },
+    "externalRef": "Referenz: {{name}}"
+  },
+  "trackingTypes": {
+    "QUANTITY": {
+      "label": "Mengenbasiert",
+      "help": "Es wird nur der Gesamtbestand verfolgt. Für Verbrauchsmaterial wie Handschuhe, Masken oder Komposit ohne Einzelnachverfolgung."
+    },
+    "LOT": {
+      "label": "Charge / Los",
+      "help": "Jeder Zugang trägt eine Chargennummer und ein Verfallsdatum. Für Produkte, deren Charge und Verfall nachverfolgt werden müssen: Anästhetika, Abformmaterial, Nähte."
+    },
+    "SERIALIZED": {
+      "label": "Einzelstück / Seriennummer",
+      "help": "Jede physische Einheit wird einzeln verfolgt; 10 Stück Zugang erzeugen 10 getrennte Datensätze. Für Implantate, Abutments und andere Artikel mit Stück-Nachverfolgung."
+    }
+  },
+  "labels": {
+    "print": "Etiketten drucken",
+    "printOne": "Etikett drucken",
+    "printing": "Etiketten werden vorbereitet…",
+    "selectedCount": "{{count}} ausgewählt",
+    "selectedLabelCount": "insgesamt {{count}} Etiketten",
+    "selectAll": "Alle auswählen",
+    "clearSelection": "Auswahl aufheben",
+    "reprintHint": "Für jeden physischen Artikel wird ein Etikett gedruckt. Der erste Druck erzeugt und speichert für jeden Artikel eine dauerhafte NoraStock-QR-Identität; spätere Drucke verwenden dieselben Codes. Der Lagerbestand ändert sich nie.",
+    "errors": {
+      "generic": "Etiketten konnten nicht erzeugt werden.",
+      "notFound": "Mindestens ein ausgewählter Datensatz wurde in dieser Filiale nicht gefunden. Aus Sicherheitsgründen wurden gar keine Etiketten erzeugt.",
+      "selectionInvalid": "Wählen Sie gültige Datensätze zum Etikettieren (höchstens 240 Etiketten pro Anfrage).",
+      "receiptNotFound": "Rechnung nicht gefunden.",
+      "selectionOverCap": "Es können höchstens {{max}} Etiketten auf einmal gedruckt werden. Wählen Sie weniger Datensätze.",
+      "materializeForbidden": "Für diese Auswahl müssen zuerst physische Artikelidentitäten erzeugt werden, wozu Ihre Rolle nicht berechtigt ist. Bitten Sie eine Lagerrolle, den ersten Druck auszuführen.",
+      "notMaterializable": "Einer der ausgewählten Datensätze kann derzeit keine einzelnen Artikelidentitäten erhalten (unterwegs, Rücknahme offen oder abgeschlossen). Es wurden keine Etiketten erzeugt.",
+      "trackingTypeNotMaterializable": "Die Nachverfolgungsart dieses Produkts unterstützt keine einzelnen Artikelidentitäten. Es wurden keine Etiketten erzeugt.",
+      "requestConflict": "Diese Druckanfrage wurde bereits für eine andere Auswahl verwendet. Aktualisieren Sie die Liste und versuchen Sie den Druck erneut."
+    },
+    "receipt": {
+      "title": "Etiketten dieser Lieferung",
+      "count": "Diese Lieferung umfasst {{count}} physische Datensätze.",
+      "empty": "Diese Lieferung hat keine etikettierbaren physischen Datensätze erzeugt.",
+      "print": "Etiketten dieser Lieferung drucken",
+      "selection": {
+        "title": "Lieferetiketten",
+        "selectAll": "Alle auswählen",
+        "recordCount": "erzeugt {{count}} Etikett(en)",
+        "selectedCount": "Ausgewählt: {{selected}} / {{total}}",
+        "maxPerOperation": "Maximal pro Vorgang: {{max}}",
+        "printSelected": "{{count}} Etikett(en) drucken"
+      }
+    },
+    "modal": {
+      "title": "Etiketten drucken",
+      "allProducts": "Alle Produkte",
+      "empty": "Kein zu etikettierender Lagerbestand vorhanden.",
+      "serializedUnit": "Einzelne physische Einheit",
+      "parcelQuantity": "Charge/Paket: {{quantity}} {{unit}}",
+      "capped": "Es werden höchstens {{count}} Produkte angezeigt. Fehlt das gesuchte Produkt, filtern Sie nach Produkt — der Filter wird auf dem Server angewendet.",
+      "labelCount": "Dieser Datensatz druckt {{count}} Etiketten."
+    },
+    "materialize": {
+      "aggregateNotice": "Dieser Datensatz enthält {{quantity}} Artikel. Der erste Druck erzeugt und speichert für jeden davon eine eigene NoraStock-QR-Identität. Der Gesamtbestand ändert sich nicht.",
+      "done": "{{count}} physische Artikelidentitäten wurden erzeugt und gespeichert. Der Gesamtbestand hat sich nicht geändert.",
+      "aggregateNoticeNoPermission": "Dieser Datensatz enthält {{quantity}} Artikel. Sie dürfen die einzelnen NoraStock-QR-Identitäten nicht erzeugen; eine Lagerrolle muss den ersten Druck ausführen."
+    },
+    "group": {
+      "inWarehouse": "Im Lager: {{count}}",
+      "labeled": "Etikettiert: {{count}}",
+      "unlabeled": "Neu / ohne Etikett: {{count}}",
+      "printNew": "{{count}} neue Etiketten erstellen und drucken",
+      "reprintExisting": "{{count}} vorhandene Etiketten erneut drucken",
+      "printAll": "Alle {{count}} Etiketten drucken",
+      "driftNotice": "Bestandsmenge und Verwahrungsdatensätze dieses Produkts stimmen nicht überein. Vorhandene Etiketten können weiterhin neu gedruckt werden, es wird jedoch keine neue unetikettierte Menge angeboten. Prüfen Sie die Menge in der Bestandsverwaltung.",
+      "expiredLot": "Diese Charge ist abgelaufen."
+    },
+    "groupHint": "Für jedes Produkt werden die Menge im Lager, die Anzahl bereits vorhandener Etiketten und die noch unetikettierte Menge angezeigt. Beim Druck neuer Etiketten wird für jeden physischen Artikel eine dauerhafte NoraStock-QR-Identität erzeugt und gespeichert; Nachdrucke verwenden dieselben Codes. Der Lagerbestand ändert sich nie.",
+    "rowAggregateHint": "Ihre Auswahl enthält ein Sammelpaket: Der erste Druck erzeugt und speichert für jeden darin enthaltenen Artikel eine eigene NoraStock-QR-Identität. Der Lagerbestand ändert sich nicht."
+  },
+  "shared": {
+    "select": {
+      "placeholder": "Auswählen",
+      "clear": "Auswahl löschen",
+      "searchLabel": "In der Liste suchen",
+      "noMatches": "Keine Treffer für „{{query}}“",
+      "empty": "Nichts anzuzeigen"
+    },
+    "dateRange": {
+      "label": "Zeitraum",
+      "from": "Von",
+      "to": "Bis",
+      "apply": "Anwenden",
+      "presets": {
+        "thisMonth": "Dieser Monat",
+        "previousMonth": "Vormonat",
+        "last30Days": "Letzte 30 Tage",
+        "last90Days": "Letzte 90 Tage",
+        "thisYear": "Dieses Jahr"
+      }
+    },
+    "filters": {
+      "title": "Filter",
+      "active": "Aktive Filter:",
+      "clearAll": "Filter zurücksetzen"
+    },
+    "pagination": {
+      "summary": "{{first}}-{{last}} von {{total}}",
+      "page": "Seite {{page}} von {{pages}}",
+      "previous": "Vorherige Seite",
+      "next": "Nächste Seite",
+      "empty": "Keine Einträge"
+    },
+    "charts": {
+      "empty": "Für diesen Zeitraum liegen keine Daten vor."
+    }
+  },
+  "locationTransfer": {
+    "title": "Interner Standortwechsel",
+    "subtitle": "Bestand zwischen den Lagerregalen Ihrer Filiale verschieben. Ihre Buchhaltungssummen ändern sich dadurch nie.",
+    "inactiveSuffix": "(inaktiv)",
+    "sourceLabel": "Quellstandort",
+    "sourcePlaceholder": "Regal auswählen, von dem verschoben wird",
+    "parcelsLabel": "Pakete an diesem Standort",
+    "emptyParcels": "Keine standortbezogenen Pakete hier",
+    "emptyParcelsHint": "Bestand, der ohne ausgewähltes Regal empfangen wurde oder bereits einer Person zugewiesen ist, erscheint hier nicht.",
+    "destinationLabel": "Zielstandort",
+    "destinationPlaceholder": "Regal auswählen, zu dem verschoben wird",
+    "reasonLabel": "Grund / Referenz (optional)",
+    "reasonPlaceholder": "z. B. Regalneuordnung",
+    "confirm": "Bestand verschieben",
+    "success": {
+      "summary": "{{quantity}} Einheit(en) von {{item}} von {{from}} nach {{to}} verschoben.",
+      "another": "Weiteres Paket transferieren"
+    },
+    "errors": {
+      "loadFailed": "Standorte konnten nicht geladen werden. Bitte erneut versuchen.",
+      "noClinic": "Wählen Sie eine Filiale aus, um Bestand zu transferieren."
+    }
+  },
+  "productStatus": {
+    "label": "Produktstatus",
+    "active": "Aktiv",
+    "inactive": "Inaktiv",
+    "inactiveHint": "Inaktive Produkte können in neuen Vorgängen (Einkaufsrechnungen, Wareneingänge usw.) nicht ausgewählt werden. Bestand, Chargen, Seriennummern, Verwahrung und Verlauf bleiben erhalten.",
+    "deactivate": "Deaktivieren",
+    "activate": "Aktivieren",
+    "changeFailed": "Der Produktstatus konnte nicht geändert werden.",
+    "filter": {
+      "active": "Aktiv",
+      "inactive": "Inaktiv",
+      "all": "Alle"
+    },
+    "confirmDeactivate": {
+      "title": "Produkt deaktivieren?",
+      "body": "„{{item}}“ kann in neuen Vorgängen (Einkaufsrechnungen, Wareneingänge usw.) nicht mehr ausgewählt werden. Produkt, Bestand, Chargen, Seriennummern, Verwahrung und Verlauf werden weder gelöscht noch geändert.",
+      "stockWarning": "Dieses Produkt hat noch {{stock}} {{unit}} Bestand. Die Deaktivierung löscht weder Bestand noch Verlauf; sie verhindert nur, dass das Produkt in neuen Vorgängen ausgewählt wird."
+    },
+    "confirmActivate": {
+      "title": "Produkt aktivieren?",
+      "body": "„{{item}}“ kann in neuen Vorgängen wieder ausgewählt werden."
+    }
+  }
+}

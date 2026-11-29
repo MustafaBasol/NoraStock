@@ -1,0 +1,1677 @@
+{
+  "title": "Suivi du stock",
+  "subtitle": "Gérez les implants, prothèses et consommables",
+  "optional": "Facultatif",
+  "tabs": {
+    "list": "Liste du stock",
+    "alerts": "Stock faible",
+    "history": "Historique des mouvements",
+    "units": "Unités",
+    "batches": "Expiration / Lots"
+  },
+  "unitManagement": {
+    "newUnit": "Nouvelle unité",
+    "createTitle": "Nouvelle unité",
+    "editTitle": "Modifier l'unité",
+    "empty": "Aucune unité définie pour le moment.",
+    "forbidden": "Vous n'avez pas l'autorisation de voir les unités.",
+    "fields": {
+      "name": "Nom de l'unité",
+      "abbreviation": "Abréviation",
+      "status": "Statut"
+    },
+    "placeholders": {
+      "name": "ex. Boîte",
+      "abbreviation": "ex. Boîte"
+    },
+    "status": {
+      "active": "Active",
+      "inactive": "Inactive"
+    }
+  },
+  "unitConversion": {
+    "sectionTitle": "Conversion d'unité (facultatif)",
+    "sectionHint": "À définir si l'unité d'achat et l'unité de consommation diffèrent (ex. Boîte / Pièce).",
+    "purchaseUnit": "Unité d'achat",
+    "consumptionUnit": "Unité de consommation",
+    "conversionFactor": "Facteur de conversion",
+    "none": "Non utilisé (champ d'unité existant)",
+    "inactiveSuffix": " (inactive)"
+  },
+  "actions": {
+    "newItem": "Nouvel article",
+    "addTransaction": "Ajouter un mouvement de stock",
+    "addStockIn": "Ajouter une entrée de stock",
+    "importExcel": "Importer depuis Excel",
+    "transferCustody": "Affecter / Transférer"
+  },
+  "filters": {
+    "searchPlaceholder": "Rechercher un article ou un fournisseur...",
+    "allCategories": "Toutes les catégories",
+    "stockStatus": "État du stock",
+    "allStockStatuses": "Tous les états de stock",
+    "stockStatuses": {
+      "critical": "Critique",
+      "normal": "Normal",
+      "out": "Rupture de stock"
+    },
+    "allSuppliers": "Tous les fournisseurs",
+    "noSupplierValues": "Aucun fournisseur n'est renseigné sur les articles de ce site",
+    "productStatus": "Statut du produit"
+  },
+  "empty": {
+    "noItems": "Aucun enregistrement de stock trouvé.",
+    "addItemHint": "Vous pouvez en ajouter un avec le bouton \"Nouvel article\".",
+    "noFilterMatches": "Aucun article ne correspond aux filtres sélectionnés."
+  },
+  "categories": {
+    "implant": "Implant",
+    "prosthetic": "Prothèse",
+    "consumable": "Consommable",
+    "medication": "Médicament",
+    "equipment": "Équipement",
+    "other": "Autre"
+  },
+  "units": {
+    "piece": "Pièce",
+    "box": "Boîte",
+    "ml": "ml",
+    "gram": "g",
+    "vial": "Flacon",
+    "set": "Set"
+  },
+  "itemForm": {
+    "createTitle": "Nouvel article",
+    "editTitle": "Modifier l'article",
+    "addNewSupplier": "+ Ajouter un nouveau fournisseur",
+    "fields": {
+      "name": "Nom de l'article",
+      "category": "Catégorie",
+      "unit": "Unité",
+      "openingStock": "Stock initial",
+      "minimumStock": "Stock minimum (alerte)",
+      "unitCost": "Coût unitaire",
+      "supplier": "Fournisseur",
+      "barcode": "Code-barres",
+      "notes": "Notes",
+      "trackingType": "Méthode de suivi",
+      "gtin": "GTIN (GS1/UDI)"
+    },
+    "placeholders": {
+      "name": "ex. Bio-Oss 0.25g"
+    },
+    "hints": {
+      "trackingTypeChangeLimited": "La méthode de suivi ne peut être modifiée que tant que l’article n’a jamais été utilisé — elle est refusée dès qu’un stock, un mouvement, un lot ou une prise en charge existe."
+    },
+    "gtinPlaceholder": "ex. 04012345678901",
+    "gtinHint": "Le numéro produit GS1 imprimé sur le colis. Facultatif ; s’il est saisi, son chiffre de contrôle est vérifié.",
+    "openingStock": {
+      "sectionTitle": "Stock initial et traçabilité",
+      "hints": {
+        "QUANTITY": "Seule la quantité totale est suivie pour cet article. Saisissez une quantité initiale si vous le souhaitez.",
+        "LOT": "Si vous saisissez une quantité initiale, le numéro de lot et la date de péremption auxquels elle appartient sont obligatoires.",
+        "SERIALIZED": "Chaque unité physique est suivie par son propre numéro de série. Vous ne pouvez ajouter ici que la première unité ; ajoutez les autres via une entrée de stock ou une facture d’achat.",
+        "oneUnitPerItem": "Un numéro de série ne peut pas représenter plusieurs unités — 1 unité au maximum à la création.",
+        "integerOnlyUnit": "Cette unité n’accepte que des quantités entières (ex. 2, pas 2,03)."
+      },
+      "fields": {
+        "unitCount": "Unité initiale",
+        "lotNumber": "N° de lot",
+        "manufactureDate": "Date de fabrication",
+        "expiryDate": "Date de péremption",
+        "serialNumber": "Numéro de série"
+      },
+      "placeholders": {
+        "lotNumber": "ex. AXWW8",
+        "serialNumber": "ex. SN-000001"
+      },
+      "errors": {
+        "quantityInvalid": "La quantité initiale doit être 0 ou un nombre positif",
+        "serializedQuantityMustBeOne": "Pour un article sérialisé, 1 unité au maximum peut être ajoutée à la création",
+        "lotRequired": "Un article suivi par lot avec une quantité initiale exige un numéro de lot",
+        "expiryRequired": "Un article suivi par lot avec une quantité initiale exige une date de péremption",
+        "serialRequired": "Un numéro de série est obligatoire pour ajouter l’unité initiale",
+        "dateFormat": "Les dates doivent être au format AAAA-MM-JJ",
+        "expiryBeforeManufacture": "La date de péremption ne peut pas précéder la date de fabrication",
+        "openingBatchTrackingTypeInvalid": "Un lot initial n’est valide que pour un article suivi par lot ou par numéro de série",
+        "openingBatchTraceabilityInvalid": "Les données de traçabilité du lot initial sont invalides — vérifiez le lot, le numéro de série et les dates",
+        "traceabilityWithoutQuantity": "Vous avez saisi un numéro de lot/série ou une date, mais la quantité initiale est vide — ces informations ne peuvent pas être enregistrées sans quantité. Si vous ne détenez pas encore le lot physique, effacez les champs lot/série et créez l’article sans stock initial.",
+        "fractionalQuantityNotAllowed": "Cette unité n’accepte que des quantités entières — la quantité initiale saisie ne peut pas être décimale."
+      }
+    },
+    "lotSummary": {
+      "title": "Informations de lot",
+      "count": "Lots/séries enregistrés : {{count}}",
+      "empty": "Aucun lot/série n'est encore enregistré pour cet article."
+    }
+  },
+  "list": {
+    "currentStock": "Stock total",
+    "minimumStock": "Stock min.",
+    "lowStockTitle": "Stock faible",
+    "warehouseAvailable": "Disponible en entrepôt : {{value}}"
+  },
+  "alerts": {
+    "emptyTitle": "Aucune alerte de stock faible.",
+    "emptyDescription": "Tous les articles sont au-dessus du niveau minimum.",
+    "countMessage": "{{count}} article(s) sont au niveau minimum ou en dessous.",
+    "countMessage_plural": "{{count}} article(s) sont au niveau minimum ou en dessous."
+  },
+  "history": {
+    "empty": "Aucun mouvement de stock n'a encore été enregistré.",
+    "performedBy": "Effectué par",
+    "noResults": "Aucune transaction ne correspond aux filtres actuels.",
+    "loadFailed": "L'historique des transactions n'a pas pu être chargé.",
+    "filters": {
+      "allItems": "Tous les produits",
+      "allTypes": "Tous les types",
+      "allReasons": "Tous les motifs",
+      "searchPlaceholder": "Rechercher une note ou un produit…",
+      "searchApply": "Rechercher",
+      "filterByPerformer": "Filtrer par cet utilisateur"
+    }
+  },
+  "transaction": {
+    "title": "Mouvement de stock - {{item}}",
+    "quantityLabel": "Quantité ({{unit}}) - Actuel : {{current}}",
+    "normalizedPreview": "= {{amount}} {{unit}}",
+    "integerOnlyUnitHint": "Cette unité n’accepte que des quantités entières (ex. 2, pas 2,03).",
+    "adjustment": {
+      "quantityLabel": "Nouvelle quantité en stock ({{unit}})",
+      "helpText": "Saisissez la quantité totale réelle en stock issue du comptage physique.",
+      "currentLabel": "Stock actuel",
+      "newLabel": "Nouveau stock",
+      "deltaLabel": "Écart",
+      "noChange": "La quantité en stock ne change pas."
+    },
+    "fields": {
+      "type": "Type de mouvement",
+      "reason": "Raison",
+      "quantity": "Quantité",
+      "unit": "Unité"
+    },
+    "types": {
+      "in": "Entrée",
+      "out": "Sortie",
+      "adjustment": "Ajustement"
+    },
+    "reasons": {
+      "purchase": "Achat",
+      "usage": "Utilisation",
+      "treatment_use": "Utilisé en prestation",
+      "adjustment": "Ajustement du stock",
+      "wastage": "Perte / détérioration",
+      "return": "Retour"
+    },
+    "errors": {
+      "quantityPositive": "La quantité doit être supérieure à 0.",
+      "quantityPrecisionInvalid": "Cette unité n’accepte que des quantités entières — la quantité saisie ne peut pas être décimale.",
+      "insufficientStock": "Stock insuffisant. Actuel : {{current}} {{unit}}",
+      "insufficientStockGeneric": "Stock insuffisant.",
+      "actionFailed": "Une erreur est survenue pendant le mouvement.",
+      "trackedItemRequiresBatchMovement": "Cet article est suivi par lot/série ; associez le mouvement à un lot/série précis afin que les quantités de lot et le stock total restent cohérents.",
+      "trackedPositiveAdjustmentBlocked": "Cette correction augmente le stock. Pour un article suivi par lot/série, enregistrez l'augmentation via « Entrée » afin d'indiquer à quel lot elle appartient.",
+      "fieldsRequired": "Le type de mouvement et la quantité sont obligatoires.",
+      "typeInvalid": "Type de mouvement de stock non valide.",
+      "typePermissionDenied": "Votre rôle ne peut pas enregistrer ce type de mouvement de stock."
+    },
+    "receive": {
+      "hint": "Cet article est suivi par numéro de lot/série. L'entrée sera enregistrée comme la réception d'un nouveau lot.",
+      "moduleRequired": "La réception d'un nouveau lot nécessite le module Stock Pro. Contactez votre administrateur pour l'activer.",
+      "baseUnitOnly": "Saisissez la quantité en {{unit}} — la réception d'un nouveau lot ne convertit pas depuis l'unité d'achat.",
+      "serialQueue": {
+        "add": "Ajouter",
+        "remove": "Retirer",
+        "empty": "Aucun numéro de série ajouté. Saisissez ou scannez un numéro de série par unité physique, puis Ajouter.",
+        "duplicateInQueue": "« {{serial}} » est déjà dans la liste.",
+        "count": "{{count}} unité(s) à recevoir"
+      },
+      "lotMode": {
+        "label": "Type de réception de lot",
+        "new": "Créer un nouveau lot",
+        "existing": "Ajouter à un lot existant",
+        "loadError": "Erreur lors du chargement des lots existants.",
+        "noExisting": "Aucun lot existant actif n’est disponible pour cet article. Créez un nouveau lot.",
+        "selectPlaceholder": "Sélectionnez un lot…"
+      }
+    },
+    "source": {
+      "title": "Unités physiques sortant du stock",
+      "adjustmentTitle": "Unités manquantes / à retirer",
+      "summary": "Actuel : {{current}} · Nouvelle quantité : {{target}} · Écart : {{delta}}",
+      "selected": "Sélectionné : {{selected}} / {{required}}",
+      "scan": "Scanner le QR",
+      "pick": "Choisir dans les enregistrements",
+      "camera": "Caméra",
+      "closeCamera": "Fermer la caméra",
+      "loading": "Chargement des enregistrements physiques...",
+      "loadFailed": "Impossible de charger les enregistrements physiques.",
+      "noLabeled": "Ce produit n'a aucune unité étiquetée ; toute la quantité est déduite du stock non étiqueté.",
+      "labeledCount": "Unités étiquetées : {{count}}",
+      "unlabeledAvailable": "Stock non étiqueté (non enregistré) : {{count}}",
+      "aggregateNotice": "{{count}} unités sont dans des enregistrements de carton ; étiquetez-les d'abord pour sortir d'un carton.",
+      "unlabeledLabel": "Quantité à déduire du stock non étiqueté",
+      "batchLabel": "Lot / série pour la déduction non étiquetée",
+      "batchPlaceholder": "Choisir un lot",
+      "batchOption": "{{lot}} · restant {{count}}",
+      "batchAutoSelected": "{{lot}} — sélectionné automatiquement",
+      "noEligibleBatch": "Aucun lot éligible (en stock, non mis en quarantaine ni rappelé) n’a été trouvé pour cet article. La sortie de stock est impossible.",
+      "serializedInsufficient": "Il n’y a pas assez d’unités éligibles à numéro de série individuel pour atteindre la quantité requise de {{required}} pour cet article.",
+      "unitLine": "{{code}}",
+      "unitBatch": "Lot : {{lot}}",
+      "remove": "Retirer",
+      "listEmpty": "Plus aucune unité étiquetée sélectionnable.",
+      "listCapped": "La liste affiche au plus {{limit}} enregistrements.",
+      "complete": "Sélection complète.",
+      "incomplete": "Impossible de terminer : unités sélectionnées + quantité non étiquetée doivent égaler exactement {{required}}.",
+      "scanErrors": {
+        "notFound": "Ce code n'est pas une unité étiquetée de ce site.",
+        "wrongItem": "Cette unité appartient à un autre produit.",
+        "notEligible": "Cette unité n'est pas en entrepôt ou n'est pas éligible au retrait.",
+        "duplicate": "Cette unité est déjà sélectionnée.",
+        "tooMany": "La quantité requise est déjà sélectionnée."
+      },
+      "errors": {
+        "selectionMismatch": "Les unités sélectionnées plus la quantité non étiquetée doivent égaler exactement la quantité retirée.",
+        "selectionDuplicate": "La même unité a été sélectionnée plusieurs fois.",
+        "selectionInvalid": "La sélection d'unités est invalide.",
+        "unlabeledInvalid": "La quantité non étiquetée est invalide.",
+        "unlabeledInsufficient": "Stock non étiqueté insuffisant ; scannez ou choisissez plutôt les unités étiquetées.",
+        "unitWrongItem": "L'unité sélectionnée appartient à un autre produit.",
+        "unitNotActive": "L'unité sélectionnée a déjà quitté le stock.",
+        "unitNotInWarehouse": "L'unité sélectionnée n'est pas en entrepôt ; elle est attribuée ou en transit. Un retrait d'entrepôt est impossible.",
+        "unitNotPhysicalIdentity": "L'enregistrement sélectionné est un carton, pas une unité unique. Étiquetez-le d'abord.",
+        "reasonUnsupported": "Retirer des unités étiquetées exige un motif à conséquence physique (Utilisation, Utilisé en prestation, Perte).",
+        "permissionDenied": "Ce rôle ne peut pas retirer des unités étiquetées via un mouvement de stock.",
+        "mixedBatches": "Un mouvement de stock doit provenir d'un seul lot ; enregistrez un mouvement par lot.",
+        "selectionNotApplicable": "Ce mouvement ne réduit aucun stock ; n'envoyez pas de sélection d'unités.",
+        "requestConflict": "Cette clé de requête a déjà servi pour un autre mouvement. Actualisez et réessayez.",
+        "unitNotFound": "L'unité sélectionnée est introuvable dans ce site.",
+        "batchRequired": "Un produit suivi par lot/série exige un lot pour un retrait non étiqueté.",
+        "serializedWhole": "Une unité sérialisée ne peut être retirée qu'entière, exactement 1 unité.",
+        "batchExpired": "Ce lot est périmé ; son utilisation exige une dérogation autorisée."
+      }
+    }
+  },
+  "errors": {
+    "nameRequired": "Le nom de l'article est obligatoire.",
+    "saveFailed": "Une erreur est survenue lors de l'enregistrement.",
+    "unitInactive": "Cette unité est inactive et ne peut pas être utilisée pour de nouveaux enregistrements.",
+    "unitNotAssigned": "L'unité sélectionnée ne correspond pas à l'unité d'achat ou de consommation de cet article.",
+    "unitCrossClinic": "L'unité sélectionnée n'appartient pas à ce site.",
+    "conversionFactorMissing": "Aucun facteur de conversion valide n'est configuré pour cet article.",
+    "conversionFactorInvalid": "Le facteur de conversion doit être un nombre supérieur à 0.",
+    "conversionFactorLocked": "Le facteur de conversion ne peut plus être modifié une fois que des transactions en unité d'achat ont été enregistrées pour cet article.",
+    "unitConfigIncomplete": "L'unité d'achat, l'unité de consommation et le facteur de conversion doivent être définis ensemble.",
+    "adjustmentUnitUnsupported": "Les transactions d'ajustement doivent utiliser l'unité de consommation, pas l'unité d'achat.",
+    "unitFieldsRequired": "Le nom et l'abréviation de l'unité sont obligatoires.",
+    "unitDuplicate": "Une unité portant ce nom ou cette abréviation existe déjà.",
+    "unitClinicMismatch": "La sélection de site est incohérente. Veuillez actualiser la page et réessayer.",
+    "transactionUnitRequired": "Une unité doit être sélectionnée pour le mouvement de stock de cet article.",
+    "consumptionUnitLocked": "L'unité de consommation ne peut pas être modifiée ou supprimée tant qu'il existe un stock, un stock minimum ou un historique de mouvements pour cet article.",
+    "moduleNotEntitled": "Le module Stock n'est pas activé pour ce site. Contactez votre administrateur pour l'activer.",
+    "moduleNotEntitledTitle": "Module Stock non activé",
+    "permissionDenied": "Vous n'avez pas la permission d'effectuer cette action.",
+    "trackingTypeInvalid": "Méthode de suivi invalide. Choisissez Quantité, Lot ou Unité individuelle.",
+    "trackingTypeTransitionBlocked": "La méthode de suivi de cet article ne peut pas être modifiée : il possède déjà du stock, des mouvements, des lots ou des prises en charge. Les enregistrements physiques existants ne sont jamais réinterprétés.",
+    "trackingTypeOpeningStockUnsupported": "Un article suivi par lot ou par numéro de série ne peut pas être créé avec un stock initial. Enregistrez la première réception via une facture d’achat ou une réception de lot.",
+    "itemInactive": "Ce produit est inactif ; aucun nouveau stock ne peut être reçu. Réactivez d’abord le produit.",
+    "itemNotFound": "Article de stock introuvable. Actualisez la page et réessayez.",
+    "unitNotFound": "Unité introuvable. Actualisez la page et réessayez.",
+    "itemFieldsRequired": "Le nom, la catégorie et l'unité de l'article sont obligatoires."
+  },
+  "nav": {
+    "scan": "Scanner",
+    "myCustody": "Mes dépôts",
+    "custodyBoard": "Tableau des dépôts",
+    "suppliers": "Fournisseurs",
+    "purchaseInvoices": "Factures d'achat",
+    "serviceCosting": "Coût des prestations",
+    "pro": {
+      "overview": "Aperçu",
+      "stock": "Gestion des stocks",
+      "lots": "Lots / Séries / Péremption",
+      "scan": "Opérations QR / code-barres",
+      "custody": "Garde et entrepôt",
+      "suppliers": "Fournisseurs",
+      "purchaseInvoices": "Achats",
+      "purchaseSuggestions": "Suggestions d'achat",
+      "serviceCosting": "Coût et rentabilité",
+      "consumptionReport": "Rapport de consommation",
+      "abcClassification": "Classification ABC",
+      "riskAnalysis": "Analyse des risques",
+      "upsell": "Stock et Approvisionnement Pro"
+    }
+  },
+  "scan": {
+    "title": "Scanner",
+    "subtitle": "Scannez un code-barres ou un QR code — chaque scan s'ajoute à une liste ; une seule action s'applique à tous.",
+    "inputLabel": "Champ de scan",
+    "inputPlaceholder": "Scannez un code-barres ou saisissez le code puis appuyez sur Entrée",
+    "lastScanned": "Dernier scan : {{code}}",
+    "sourceKeyboard": "Scanner de codes-barres",
+    "sourceCamera": "Caméra",
+    "sessionCount": "{{count}} article scanné",
+    "sessionCount_plural": "{{count}} articles scannés",
+    "clearAll": "Vider la liste",
+    "empty": "Aucun scan pour le moment. Utilisez le scanner ou la caméra.",
+    "resolving": "Recherche en cours...",
+    "duplicateWarning": "Cet article a déjà été scanné dans cette session.",
+    "transferred": "Transféré.",
+    "bulkActionPrompt": "Choisissez une action pour {{count}} article scanné",
+    "bulkActionPrompt_plural": "Choisissez une action pour {{count}} articles scannés",
+    "actions": {
+      "assignToMe": "Me l'attribuer",
+      "initiateReturn": "Lancer le retour",
+      "receiveReturn": "Réceptionner le retour à l'entrepôt",
+      "selectPractitioner": "Sélectionner un praticien",
+      "handoverToPractitioner": "Remettre au praticien",
+      "selectStaffTarget": "Sélectionner un membre du personnel",
+      "transferToStaff": "Transférer à un membre du personnel",
+      "stockIn": "Entrée de stock",
+      "stockOut": "Sortie de stock",
+      "stockAdjust": "Ajuster le stock",
+      "itemDetail": "Détail de l'article",
+      "assignToStaff": "Affecter au personnel"
+    },
+    "errors": {
+      "codeNotFound": "Ce code n'a pas été reconnu. Vérifiez le code-barres et réessayez.",
+      "ambiguousSerial": "Ce numéro de série est enregistré sur plusieurs produits. Veuillez réessayer en scannant ou en sélectionnant aussi le produit."
+    },
+    "camera": {
+      "starting": "Démarrage de la caméra...",
+      "scanning": "Scan en cours...",
+      "fallbackActive": "Mode de compatibilité — codes QR et Data Matrix uniquement",
+      "unsupported": "Ce navigateur ne prend pas en charge l'accès à la caméra. Saisissez le code manuellement ci-dessous.",
+      "denied": "L'autorisation d'accès à la caméra n'a pas été accordée. Autorisez la caméra dans les paramètres de votre navigateur/du site. Vous pouvez aussi saisir le code manuellement ci-dessous.",
+      "error": "Impossible de démarrer la caméra. Saisissez le code manuellement ci-dessous.",
+      "decoderUnavailable": "La caméra peut être ouverte, mais ce navigateur ne peut pas lire les codes. Saisissez le code manuellement ci-dessous.",
+      "manualPlaceholder": "Saisissez le code manuellement",
+      "manualSubmit": "Ajouter au scan",
+      "locked": "Scan verrouillé"
+    },
+    "identifiedNoCustody": "Article identifié, mais non suivi en dépôt (stock par quantité).",
+    "scanAgain": "Scanner à nouveau",
+    "mode": {
+      "groupLabel": "Mode de scan",
+      "single": "Article unique",
+      "batch": "Scan par lot"
+    },
+    "result": {
+      "itemOnlyDetail": "{{name}} · stock par quantité (non suivi en dépôt).",
+      "notFoundTitle": "Ce code-barres n'est pas enregistré dans le système",
+      "createItem": "Créer un nouveau matériel",
+      "errorTitle": "Une erreur s'est produite",
+      "ambiguousSerialTitle": "Ce numéro de série est enregistré sur plusieurs produits",
+      "ambiguousSerialDescription": "Le même numéro de série a été trouvé sur des lots appartenant à des produits différents. Impossible de déterminer avec certitude à quel produit il appartient — veuillez réessayer en scannant ou en sélectionnant aussi le produit."
+    },
+    "gs1": {
+      "sectionTitle": "Données du colis (GS1/UDI)",
+      "gtin": "GTIN",
+      "lot": "Lot",
+      "manufactureDate": "Date de fabrication",
+      "expiryDate": "Date de péremption",
+      "serial": "N° de série",
+      "unsupportedAi": "Le colis contient un champ que ce scanner ne lit pas (AI {{ai}}). Les valeurs ci-dessus sont exactes.",
+      "unmappedTitle": "GTIN non associé",
+      "unmappedDescription": "Le colis a été décodé, mais aucun produit de ce site ne revendique ce GTIN. Choisissez le produit vous-même - rien n’est deviné.",
+      "resolveAction": "Identifier le produit",
+      "mapToExisting": "Associer à un produit existant",
+      "confirmMapping": "Associer le GTIN",
+      "createProduct": "Créer un nouveau produit",
+      "mappingNotPermitted": "Vous n’avez pas l’autorisation de définir des produits. Contactez un responsable de stock ou de site.",
+      "receiveAction": "Réceptionner le stock",
+      "receiveTitle": "Confirmer la réception",
+      "receiveOperatorHint": "Le lot, la fabrication et la péremption proviennent du colis et ne sont pas modifiables. Vous saisissez seulement la quantité, le fournisseur et le coût.",
+      "confirmReceive": "Confirmer la réception",
+      "receiveSucceeded": "Réception de stock enregistrée.",
+      "receiveReplayed": "Cette réception avait déjà été enregistrée ; rien n’a été ajouté à nouveau.",
+      "labelCheck": {
+        "warning": "La date de péremption n'a pas pu être lue depuis le code-barres. Vérifiez le LOT et la date imprimés sur la boîte.",
+        "lotMatchQuestion": "Le numéro de LOT scanné correspond-il exactement à celui de la boîte ?",
+        "hasExpiryQuestion": "La boîte indique-t-elle une date de péremption ?",
+        "blocked": "Cette lecture ne peut pas être réceptionnée. Utilisez la saisie manuelle et indiquez le LOT et la date de péremption inscrits sur la boîte.",
+        "openManualEntry": "Ouvrir la saisie manuelle"
+      },
+      "fields": {
+        "quantity": "Quantité",
+        "supplier": "Fournisseur",
+        "unitCost": "Coût unitaire",
+        "notes": "Note"
+      },
+      "errors": {
+        "invalidGtin": "GTIN invalide (chiffre de contrôle incorrect). Rescannez le colis.",
+        "gtinAlreadyMapped": "Un autre produit de ce site est déjà associé à ce GTIN.",
+        "itemGtinConflict": "Ce produit est déjà associé à un autre GTIN. Modifiez-le depuis la fiche produit.",
+        "duplicateSerial": "Ce numéro de série est déjà enregistré pour ce produit.",
+        "requestIdConflict": "Cette clé de confirmation a servi pour une autre réception.",
+        "quantityInvalid": "La quantité doit être supérieure à zéro.",
+        "lotDataRequired": "Ce produit est suivi par lot ; le numéro de lot et la date de péremption sont obligatoires.",
+        "serialDataRequired": "Ce produit est suivi par numéro de série ; un numéro de série est obligatoire.",
+        "serializedQuantityInvalid": "Un produit à numéro de série se réceptionne une unité à la fois.",
+        "permissionDenied": "Vous n’avez pas l’autorisation d’effectuer cette action.",
+        "selectProduct": "Sélectionnez d’abord un produit.",
+        "labelVerificationRequired": "La date de péremption n'a pas pu être lue depuis le code-barres ; vérifiez d'abord le LOT et la date sur la boîte, ou utilisez la saisie manuelle.",
+        "generic": "L’opération n’a pas pu aboutir. Veuillez réessayer."
+      }
+    },
+    "hibc": {
+      "sectionTitle": "Données du colis (HIBC/HIBCC)",
+      "lic": "Code étiqueteur (LIC)",
+      "pcn": "N° produit/catalogue (PCN)",
+      "unitOfMeasure": "Code d’unité de mesure",
+      "lot": "Lot",
+      "serial": "N° de série",
+      "manufactureDate": "Date de fabrication",
+      "expiryDate": "Date de péremption",
+      "quantity": "Quantité du colis",
+      "unmappedTitle": "Identité HIBC non associée",
+      "unmappedDescription": "Le colis a été lu, mais cette identité HIBC (LIC+PCN+unité de mesure) n’est liée à aucun produit dans ce site. Choisissez vous-même le produit ; il n’est jamais deviné.",
+      "resolveAction": "Identifier le produit",
+      "mapToExisting": "Associer à un produit existant",
+      "confirmMapping": "Associer l’identité HIBC",
+      "createProduct": "Créer un nouveau produit",
+      "mappingNotPermitted": "Vous n’avez pas l’autorisation d’identifier des produits. Contactez le responsable de l’entrepôt ou l’administrateur du site.",
+      "errors": {
+        "invalidHibc": "Le message HIBC n’a pas pu être décodé. Rescannez le colis.",
+        "hibcAlreadyMapped": "Cette identité HIBC est déjà associée à un autre produit dans ce site.",
+        "itemProductIdConflict": "Ce produit est déjà associé à une identité différente. Mettez-le à jour depuis le formulaire produit.",
+        "permissionDenied": "Vous n’avez pas l’autorisation pour cette action.",
+        "selectProduct": "Sélectionnez d’abord un produit.",
+        "generic": "L’action n’a pas pu être terminée. Veuillez réessayer."
+      }
+    }
+  },
+  "custody": {
+    "boardTitle": "Tableau des dépôts",
+    "boardSubtitle": "Voyez où se trouve chaque article et qui le détient.",
+    "mineTitle": "Mes dépôts",
+    "mineSubtitle": "Articles actuellement en votre possession.",
+    "mineEmpty": "Aucun article ne vous est actuellement attribué.",
+    "empty": "Aucun enregistrement trouvé.",
+    "assignedDetail": {
+      "title": "Article attribué",
+      "subtitle": "Cet article vous est actuellement attribué."
+    },
+    "warehouseMine": {
+      "tabTitle": "Ce que je détiens",
+      "title": "Ce que je détiens",
+      "subtitle": "Articles actuellement en votre possession.",
+      "empty": "Aucun article ne vous est actuellement assigné.",
+      "actions": {
+        "transferToStaff": "Transférer à un autre membre du personnel",
+        "handoverToPractitioner": "Remettre à un praticien / assistant",
+        "confirm": "Confirmer"
+      },
+      "fields": {
+        "quantity": "Quantité (max {{max}})"
+      }
+    },
+    "filters": {
+      "allLocations": "Tous les emplacements",
+      "custodianSearch": "Rechercher par détenteur...",
+      "itemSearch": "Filtrer par article",
+      "status": "Statut d'affectation",
+      "allStatuses": "Tous les statuts d'affectation",
+      "statuses": {
+        "open": "Actuellement détenu",
+        "closed": "Enregistrements clos"
+      }
+    },
+    "fields": {
+      "location": "Emplacement",
+      "holder": "Détenteur",
+      "units": "unités"
+    },
+    "locations": {
+      "WAREHOUSE": "Entrepôt",
+      "STAFF": "Chez le personnel",
+      "PRACTITIONER": "Chez le praticien",
+      "IN_TRANSIT": "En transfert",
+      "CONSUMED": "Utilisé",
+      "RETURN_PENDING": "Retour en attente",
+      "LOST": "Perdu",
+      "DAMAGED": "Endommagé",
+      "EXPIRED": "Expiré"
+    },
+    "holder": {
+      "person": "{{custodianName}}",
+      "location": {
+        "WAREHOUSE": "Dans l'entrepôt",
+        "STAFF": "Chez un membre du personnel",
+        "PRACTITIONER": "Chez un praticien",
+        "IN_TRANSIT": "En transfert",
+        "CONSUMED": "Utilisé (plus en dépôt)",
+        "RETURN_PENDING": "Retour en attente",
+        "LOST": "Marqué perdu",
+        "DAMAGED": "Marqué endommagé",
+        "EXPIRED": "Expiré"
+      }
+    },
+    "actions": {
+      "accept": "Accepter",
+      "consume": "Utiliser",
+      "return": "Retourner",
+      "receiveReturn": "Réceptionner le retour",
+      "history": "Historique"
+    },
+    "consume": {
+      "title": "Utiliser - {{item}}",
+      "submit": "Enregistrer l'utilisation",
+      "showAdvanced": "Ajouter une référence externe (facultatif)",
+      "hideAdvanced": "Masquer les champs supplémentaires",
+      "fields": {
+        "quantity": "Quantité (max {{max}})",
+        "externalRefType": "Type de référence",
+        "externalRefId": "ID de référence",
+        "externalGroupRef": "Référence de groupe"
+      },
+      "errors": {
+        "externalRefTypeRequired": "Indiquez un type de référence lorsque vous saisissez un ID de référence."
+      },
+      "externalRefTypePlaceholder": "p. ex. ordre de travail, ticket, chantier"
+    },
+    "fefo": {
+      "recommended": "Lot recommandé : {{lot}} · Exp : {{expiry}}",
+      "noExpiry": "Sans expiration"
+    },
+    "transferModal": {
+      "title": "Affecter à un membre du personnel",
+      "targetKindLabel": "Type de cible",
+      "empty": "Aucun stock d’entrepôt affectable ni enregistrement de garde transférable pour cet article.",
+      "selectAll": "Tout sélectionner",
+      "deselectAll": "Tout désélectionner",
+      "quantity": "{{count}} unité",
+      "quantity_plural": "{{count}} unités",
+      "quantityInputLabel": "Quantité à transférer (max {{max}})",
+      "quantityInvalid": "Saisissez une quantité valide : un nombre entre 1 et {{max}}.",
+      "errors": {
+        "noClinic": "Sélectionnez une seule site avant de transférer.",
+        "noClinicHint": "Choisissez un site dans le sélecteur situé dans l'en-tête, puis réessayez.",
+        "loadFailed": "Échec du chargement des enregistrements éligibles au transfert.",
+        "transferFailed": "Une erreur est survenue lors du transfert."
+      },
+      "success": {
+        "title": "Transfert de garde effectué avec succès.",
+        "summary": "{{count}} colis transféré à {{name}}.",
+        "summary_plural": "{{count}} colis transférés à {{name}}.",
+        "summaryNoRecipient": "{{count}} colis transféré.",
+        "summaryNoRecipient_plural": "{{count}} colis transférés.",
+        "goToBoard": "Aller au tableau de garde"
+      },
+      "partialSuccessBanner": "Certains enregistrements ont été transférés, d'autres ont échoué. Voir les détails ci-dessous.",
+      "failedBanner": "Le transfert a échoué. Vous pouvez réessayer avec les enregistrements ci-dessous.",
+      "stockSource": {
+        "available": "Stock d’entrepôt affectable : {{count}}",
+        "hint": "Cette quantité n’a pas encore d’enregistrement de garde. La quantité affectée est automatiquement convertie en enregistrement de garde lors du transfert au membre du personnel ; le stock total ne change pas.",
+        "title": "Affecter depuis le stock de l’entrepôt"
+      },
+      "rawStockPractitionerGuidance": {
+        "title": "Cet article n’a pas encore d’enregistrement de garde, seulement du stock d’entrepôt.",
+        "body": "Le stock d’entrepôt ne peut pas être remis directement à un praticien. Affectez-le d’abord à un membre du personnel (« Transférer au personnel »), puis transmettez cet enregistrement de garde au praticien depuis le tableau de garde.",
+        "switchToStaff": "Cliquez pour affecter au personnel à la place"
+      },
+      "lot": {
+        "label": "Choisir un lot / numéro de série",
+        "placeholder": "Sélectionner un lot…",
+        "option": "{{identity}} · {{quantity}} disponible(s)",
+        "noExpiry": "Sans péremption",
+        "expiry": "Pér. {{date}}",
+        "required": "Un article suivi par lot ou par numéro de série exige d’abord la sélection d’un lot.",
+        "empty": "Aucun lot attribuable n’est disponible pour cet article (tous peuvent être attribués, périmés ou en quarantaine).",
+        "serializedNote": "Une unité individuelle ne peut pas être divisée ; l’unité sélectionnée est attribuée en entier."
+      }
+    },
+    "errors": {
+      "notHolder": "Vous ne détenez pas cet article.",
+      "terminalLocation": "Cet article a atteint un état final (utilisé/perdu/endommagé) ; en sortir nécessite une dérogation du responsable.",
+      "overrideReasonRequired": "Un motif est requis pour une dérogation du responsable.",
+      "consumeNotAllowed": "Ce rôle ne peut pas enregistrer d'utilisation.",
+      "custodianRequired": "Un détenteur doit être spécifié pour cet emplacement.",
+      "custodianNotAllowed": "Aucun détenteur ne peut être spécifié pour cet emplacement.",
+      "parcelNotFound": "Article introuvable.",
+      "generic": "Une erreur s'est produite lors du traitement de cette action.",
+      "invalidTransferQuantity": "Quantité invalide. Elle doit être supérieure à zéro et ne pas dépasser la quantité disponible.",
+      "serializedNotSplittable": "Une unité sérialisée ne peut pas être transférée partiellement.",
+      "itemNotFound": "Article introuvable dans ce site.",
+      "insufficientWarehouseStock": "Stock d’entrepôt affectable insuffisant. Actualisez la page et réessayez avec la quantité actuelle.",
+      "assignmentRequestConflict": "Cette clé de requête a déjà été utilisée pour un autre article. Veuillez recommencer l’affectation.",
+      "stockAssignmentRequiresBatch": "Un article suivi par lot ou par numéro de série exige d’abord le choix du lot — le système ne le devine jamais.",
+      "stockAssignmentBatchNotApplicable": "Cet article est suivi par quantité ; il n’a aucun lot à choisir.",
+      "batchNotFound": "Le lot sélectionné est introuvable dans ce site ou pour cet article.",
+      "batchNotAssignable": "Ce lot ne peut pas être attribué (en quarantaine, rappelé ou épuisé).",
+      "serializedBatchNotSingleUnit": "Cet enregistrement de série ne correspond pas à une unité physique unique ; l’attribuer romprait la règle d’unité individuelle. Corrigez d’abord l’enregistrement.",
+      "batchExpired": "Ce lot est périmé et ne peut pas être attribué.",
+      "locationTransferNotWarehouseCustody": "Cet article est actuellement détenu par une personne, pas par l'entrepôt ; son emplacement ne peut pas être modifié ici.",
+      "locationTransferSourceUnknown": "L'emplacement physique de ce colis est inconnu, il est donc impossible d'indiquer d'où il provient.",
+      "locationTransferSourceMismatch": "Ce colis a déjà été déplacé. Actualisez et réessayez.",
+      "locationTransferSameLocation": "La source et la destination doivent être des emplacements différents.",
+      "locationTransferDestinationNotFound": "Emplacement de destination introuvable.",
+      "locationTransferDestinationInactive": "L'emplacement de destination est inactif et ne peut pas recevoir de transfert.",
+      "locationTransferRequestConflict": "Cette requête a déjà été utilisée pour un transfert différent. Veuillez recommencer.",
+      "overrideNotAllowed": "Vous n'êtes pas autorisé à effectuer une correction de gestionnaire.",
+      "consumedCannotReturn": "Un article consommé ne peut pas être retourné à l'entrepôt.",
+      "handoverRequiresCustodied": "Une remise ne peut partir que d'un article détenu par une personne.",
+      "insufficientCustodyQuantity": "La quantité détenue est insuffisante. Actualisez la page et réessayez avec la quantité actuelle.",
+      "notALossReport": "Cet enregistrement n'est pas un signalement de perte/dommage en attente.",
+      "custodianNotInClinic": "La personne sélectionnée ne peut pas détenir d'articles dans ce site.",
+      "quantityPrecisionInvalid": "La quantité comporte plus de décimales que l'unité ne le permet.",
+      "alreadyWrittenOff": "Cet article a déjà été passé en perte et ne peut pas l'être à nouveau.",
+      "cannotTransferToSelf": "Vous détenez déjà cet article ; il ne peut pas vous être transféré.",
+      "transferTargetNotEligible": "La personne sélectionnée ne peut pas recevoir un transfert de garde.",
+      "handoverTargetNotEligible": "La personne sélectionnée ne peut pas recevoir une remise ; choisissez un praticien ou un assistant.",
+      "recordIdsRequired": "Sélectionnez au moins un article.",
+      "recipientRequired": "Sélectionnez un destinataire.",
+      "reasonRequired": "Saisissez un motif.",
+      "requestFieldRequired": "Des informations requises sont manquantes. Actualisez la page et réessayez.",
+      "invalidLocationFilter": "Filtre d'emplacement non valide.",
+      "linkageInvalid": "La référence externe est invalide ou n’appartient pas à ce site. Vérifiez-la et réessayez.",
+      "treatmentCaseNotFound": "L’enregistrement référencé est introuvable dans ce site. Vérifiez la référence et réessayez."
+    },
+    "emptyFiltered": "Aucune affectation ne correspond aux filtres sélectionnés.",
+    "views": {
+      "summary": "Synthèse",
+      "detail": "Enregistrements individuels"
+    },
+    "summary": {
+      "total": "Total : {{count}}",
+      "warehouse": "En entrepôt : {{count}}",
+      "assigned": "Attribués : {{count}}",
+      "inTransit": "En transit : {{count}}",
+      "returnPending": "Retour en attente : {{count}}",
+      "recordCount": "{{count}} enregistrements physiques",
+      "drillDown": "Enregistrements individuels",
+      "capped": "Au plus 200 produits sont affichés. Si celui que vous cherchez n’apparaît pas, filtrez par produit — le filtre est appliqué sur le serveur."
+    },
+    "analytics": {
+      "empty": "Aucune donnée à afficher.",
+      "composition": {
+        "title": "Répartition Entrepôt / Attribution / Quarantaine — Nombre d'enregistrements",
+        "subtitle": "Ce graphique n'affiche PAS la quantité totale de stock. Il compte les enregistrements physiques suivis (étiquetés/attribués) — pas la quantité brute du catalogue.",
+        "unit": "enregistrements",
+        "depoda": "En entrepôt",
+        "zimmette": "En attribution",
+        "karantinada": "En quarantaine"
+      },
+      "custodians": {
+        "title": "Répartition des attributions — Principaux détenteurs",
+        "subtitle": "Les 5 personnes ayant le plus d'attributions actives actuellement.",
+        "count": "Nombre d'enregistrements",
+        "other": "Autres ({{count}})",
+        "unknown": "Utilisateur inconnu"
+      }
+    }
+  },
+  "batches": {
+    "viewBatches": "Voir les numéros de lot / série",
+    "modalTitle": "Lots - {{item}}",
+    "empty": "Aucun lot/numéro de série trouvé pour cet article.",
+    "noLotOrSerial": "Pas de numéro de lot/série",
+    "expiredBadge": "Expiré",
+    "expiringSoonBadge": "Expire bientôt",
+    "reportEmptyTitle": "Rien n'expire ni n'a expiré.",
+    "reportEmptyDescription": "Aucun lot n'expire dans les {{days}} prochains jours.",
+    "fields": {
+      "lotNo": "N° de lot",
+      "serialNo": "N° de série",
+      "manufactureDate": "Date de fabrication",
+      "expiryDate": "Date d'expiration",
+      "status": "Statut"
+    },
+    "errors": {
+      "loadFailed": "Une erreur est survenue lors du chargement des lots."
+    }
+  },
+  "suppliers": {
+    "title": "Fournisseurs",
+    "subtitle": "Répertoire des fournisseurs et coordonnées.",
+    "newSupplier": "Nouveau fournisseur",
+    "createTitle": "Nouveau fournisseur",
+    "editTitle": "Modifier le fournisseur",
+    "empty": "Aucun fournisseur ajouté pour le moment.",
+    "fields": {
+      "name": "Nom du fournisseur",
+      "contactName": "Nom du contact",
+      "phone": "Téléphone",
+      "email": "E-mail",
+      "taxNumber": "N° fiscal",
+      "taxOffice": "Centre des impôts",
+      "paymentTermDays": "Délai de paiement (jours)",
+      "address": "Adresse",
+      "isActive": "Fournisseur actif"
+    },
+    "errors": {
+      "nameRequired": "Le nom du fournisseur est obligatoire."
+    },
+    "emptyFiltered": "Aucun fournisseur ne correspond aux filtres sélectionnés.",
+    "filters": {
+      "searchPlaceholder": "Rechercher un fournisseur, un contact ou un n° fiscal...",
+      "status": "Statut",
+      "defaultStatus": "Fournisseurs actifs",
+      "statuses": {
+        "active": "Actif",
+        "inactive": "Inactif"
+      }
+    }
+  },
+  "warehouseLocations": {
+    "title": "Entrepôts et emplacements",
+    "subtitle": "Gérez les entrepôts et emplacements physiques de votre site.",
+    "nameLabel": "Nom de l'emplacement",
+    "namePlaceholder": "ex. Entrepôt principal",
+    "addButton": "Ajouter un emplacement",
+    "editButton": "Modifier",
+    "saveButton": "Enregistrer",
+    "cancelButton": "Annuler",
+    "deactivate": "Désactiver",
+    "activate": "Activer",
+    "setDefault": "Définir par défaut",
+    "defaultBadge": "Par défaut",
+    "inactiveBadge": "Inactif",
+    "empty": "Aucun emplacement ajouté pour le moment.",
+    "loadError": "Une erreur est survenue lors du chargement des emplacements.",
+    "saveSuccess": "Enregistré.",
+    "saveError": "Une erreur est survenue lors de l'enregistrement.",
+    "deactivateDefaultTooltip": "L'emplacement par défaut ne peut pas être désactivé. Définissez d'abord un autre emplacement par défaut.",
+    "setDefaultInactiveTooltip": "Un emplacement inactif ne peut pas être défini par défaut.",
+    "errors": {
+      "nameRequired": "Le nom de l'emplacement est obligatoire.",
+      "nameDuplicate": "Un emplacement portant ce nom existe déjà.",
+      "cannotDeactivateDefault": "L'emplacement par défaut ne peut pas être désactivé. Définissez d'abord un autre emplacement par défaut.",
+      "locationInactive": "Un emplacement inactif ne peut pas être défini par défaut.",
+      "locationNotFound": "Emplacement introuvable. Actualisez la page et réessayez.",
+      "defaultConflict": "L'emplacement par défaut a été modifié simultanément par une autre personne. Actualisez la page et réessayez."
+    }
+  },
+  "physicalCount": {
+    "title": "Inventaire physique",
+    "subtitle": "Rapprochez le stock physique du système grâce à une session de comptage contrôlée.",
+    "startButton": "Démarrer un comptage",
+    "listTitle": "Sessions de comptage",
+    "empty": "Aucune session de comptage pour le moment.",
+    "loadError": "Une erreur s'est produite lors du chargement de la session de comptage.",
+    "openButton": "Ouvrir",
+    "scopeClinic": "Toute le site",
+    "scopeLocation": "Emplacement",
+    "varianceSummary": "{{variant}} ligne(s) sur {{total}} présentent un écart",
+    "status": {
+      "open": "Ouverte",
+      "submitted": "Soumise",
+      "approved": "Approuvée",
+      "cancelled": "Annulée"
+    },
+    "columns": {
+      "status": "Statut",
+      "scope": "Périmètre",
+      "creator": "Démarrée par",
+      "startedAt": "Démarrée le",
+      "variance": "Écart"
+    },
+    "startForm": {
+      "title": "Démarrer un nouveau comptage",
+      "notice": "L'ouverture d'une session de comptage ne modifie pas le stock. Le stock n'est ajusté qu'après soumission et approbation du comptage.",
+      "scopeLabel": "Périmètre du comptage",
+      "scopeClinic": "Toute le site",
+      "scopeLocation": "Un emplacement spécifique",
+      "locationLabel": "Emplacement",
+      "locationPlaceholder": "Sélectionner un emplacement...",
+      "locationScopeWarning": "Les comptages par emplacement ne couvrent actuellement que le stock suivi par lot/série attribué à cet emplacement. Les articles simplement suivis en quantité n'ont pas d'attribution d'emplacement et ne peuvent pas être comptés dans ce périmètre.",
+      "categoryLabel": "Filtre de catégorie (optionnel)",
+      "categoryPlaceholder": "ex. consommable",
+      "notesLabel": "Notes (optionnel)",
+      "submitButton": "Démarrer le comptage",
+      "errors": {
+        "locationRequired": "Sélectionnez un emplacement pour un comptage par emplacement.",
+        "locationInactive": "Un emplacement inactif ne peut pas être compté.",
+        "startError": "Une erreur s'est produite lors du démarrage du comptage."
+      }
+    },
+    "workspace": {
+      "title": "Espace de comptage",
+      "scanTitle": "Scanner",
+      "cameraButton": "Scanner avec la caméra",
+      "cameraCloseButton": "Fermer la caméra",
+      "manualEntryTitle": "Saisie manuelle",
+      "itemLabel": "Article",
+      "itemPlaceholder": "Rechercher un article...",
+      "batchLabel": "Lot/Série (le cas échéant)",
+      "batchPlaceholder": "Choisir un lot/série",
+      "batchLoadError": "Échec du chargement de la liste des lots/séries.",
+      "batchNoEligible": "Aucun lot/série éligible trouvé pour cet article.",
+      "batchOptionQuantity": "{{count}} unités",
+      "countedLabel": "Quantité comptée",
+      "saveLine": "Enregistrer",
+      "lineSaved": "Comptage enregistré.",
+      "scanSuccess": "Scan enregistré.",
+      "progressTitle": "Lignes comptées ({{count}}, {{variant}} avec écart)",
+      "noLines": "Aucun article compté pour le moment.",
+      "columns": {
+        "item": "Article",
+        "batch": "Lot/Série",
+        "expected": "Attendu",
+        "counted": "Compté",
+        "difference": "Différence"
+      },
+      "submitReasonLabel": "Motif de rapprochement (obligatoire en cas d'écart)",
+      "submitNotice": "La soumission verrouille le comptage. Le stock ne change pas tant qu'un approbateur autorisé n'a pas approuvé.",
+      "submitButton": "Soumettre le comptage",
+      "submitSuccess": "Comptage soumis.",
+      "cancelButton": "Annuler le comptage",
+      "cancelConfirm": "Annuler cette session de comptage ? Cette action est irréversible.",
+      "varianceSummary": "{{count}} ligne(s) présentent un écart par rapport à la quantité attendue.",
+      "approveNotice": "L'approbation enregistre un ajustement de stock pour chaque ligne présentant un écart. Cette action est irréversible.",
+      "approveConfirm": "Approuver ce comptage et enregistrer les ajustements de stock résultants ?",
+      "approveButton": "Approuver",
+      "approveSuccess": "Comptage approuvé.",
+      "approveRestricted": "Seul un approbateur autorisé peut approuver ce comptage.",
+      "approvedNotice": "Ce comptage a été approuvé. Il est en lecture seule.",
+      "errors": {
+        "itemNotFound": "Article introuvable dans ce site.",
+        "batchNotFound": "Lot/série introuvable pour cet article.",
+        "batchRequired": "Cet article nécessite l'identification d'un lot/série.",
+        "batchNotApplicable": "Cet article n'est pas suivi par lot/série ; ne saisissez pas de lot.",
+        "categoryMismatch": "Cet article est en dehors du filtre de catégorie de ce comptage.",
+        "locationUnsupportedTracking": "Cet article n'a pas d'attribution d'emplacement et ne peut pas être compté dans une session par emplacement.",
+        "locationMismatch": "Ce lot/série n'est pas attribué à cet emplacement.",
+        "quantityInvalid": "Saisissez une quantité comptée valide et non négative.",
+        "serializedQuantityInvalid": "Un lot sérialisé représente exactement une unité physique ; la quantité comptée doit être 0 (manquante) ou 1 (présente).",
+        "scanUnresolved": "Ce code n'a pas été reconnu. Au lieu de scanner/saisir le numéro de lot directement, sélectionnez l'article puis choisissez son lot dans la liste ci-dessous.",
+        "invalidState": "Cette session de comptage ne peut plus être modifiée.",
+        "reasonRequired": "Un motif de rapprochement est requis en cas d'écart non nul.",
+        "stale": "Le stock a changé depuis le début de ce comptage. Recomptez le(s) article(s) concerné(s) et réessayez.",
+        "custodyConflict": "Cette diminution retirerait un stock déjà détenu par un enregistrement de garde actif. Résolvez d'abord la garde.",
+        "locationAdjustmentUnsupported": "Le rapprochement automatique n'est pas pris en charge pour un comptage par emplacement présentant un écart. Effectuez le rapprochement via les outils de garde ou lancez un comptage pour toute le site.",
+        "generic": "Une erreur s'est produite."
+      }
+    }
+  },
+  "purchaseInvoices": {
+    "loadFailed": "Impossible de charger les factures d’achat. Veuillez réessayer.",
+    "title": "Factures d'achat",
+    "subtitle": "Brouillons de factures, approbation et annulation.",
+    "newDraft": "Nouveau brouillon",
+    "createDraft": "Créer le brouillon",
+    "selectSupplier": "Sélectionner un fournisseur",
+    "noLines": "Aucune ligne ajoutée pour le moment.",
+    "addLine": "+ Ajouter une ligne",
+    "saveDraft": "Enregistrer le brouillon",
+    "approve": "Approuver",
+    "cancel": "Annuler",
+    "confirmCancel": "Confirmer l'annulation",
+    "cancelReasonLabel": "Motif d'annulation",
+    "approvedNotice": "Cette facture a été approuvée et enregistrée en stock ; elle ne peut plus être modifiée.",
+    "cancelledNotice": "Cette facture a été annulée.",
+    "empty": "Aucune facture créée pour le moment.",
+    "fields": {
+      "supplier": "Fournisseur",
+      "invoiceNo": "N° de facture",
+      "invoiceDate": "Date de facture",
+      "total": "Total",
+      "status": "Statut",
+      "lineTotal": "Total ligne",
+      "unitPrice": "Prix unitaire",
+      "item": "Article",
+      "lineSubtotal": "Sous-total de la ligne",
+      "vatRate": "Taux de TVA",
+      "vatAmount": "Montant de TVA",
+      "subtotal": "Sous-total",
+      "vatTotal": "Total TVA",
+      "grandTotal": "Total général",
+      "items": "Articles"
+    },
+    "moreItems": "+{{count}} articles",
+    "status": {
+      "draft": "Brouillon",
+      "approved": "Approuvée",
+      "cancelled": "Annulée"
+    },
+    "errors": {
+      "supplierRequired": "Vous devez sélectionner un fournisseur.",
+      "approveFailed": "Une erreur s'est produite lors de l'approbation.",
+      "cancelFailed": "Une erreur s'est produite lors de l'annulation.",
+      "invoiceNoRequired": "Le numéro de facture est obligatoire.",
+      "lineRequired": "Vous devez sélectionner au moins un article.",
+      "lotNoRequired": "Un article suivi par lot exige un numéro de lot.",
+      "serializedWholeUnits": "Le suivi par numéro de série exige un nombre entier d’unités ; une demi-unité ne peut pas être reçue.",
+      "serialDuplicate": "Le même numéro de série ne peut pas être attribué à deux unités : {{serial}}",
+      "incompleteLine": "Une ligne n'a aucun article sélectionné. Choisissez un article ou supprimez la ligne.",
+      "lineQuantity": "La quantité pour « {{item}} » doit être supérieure à 0.",
+      "linePrice": "Saisissez un prix d'achat unitaire pour « {{item}} » (il peut être 0, mais pas vide).",
+      "duplicateItem": "« {{item}} » figure sur plusieurs lignes. Fusionnez les lignes pour un article suivi en quantité.",
+      "duplicateLot": "Le lot « {{lot}} » de « {{item}} » figure sur plusieurs lignes.",
+      "notFound": "Facture introuvable.",
+      "notDraft": "Cette facture n'est plus un brouillon ; elle ne peut plus être modifiée.",
+      "alreadyCancelled": "Cette facture a déjà été annulée.",
+      "lotNumberRequiredApproval": "{{item}} est suivi par lot. Saisissez un numéro de lot pour cette ligne avant d'approuver.",
+      "serialNumberRequiredApproval": "{{item}} est suivi par numéro de série. Saisissez un numéro de série pour cette ligne avant d'approuver.",
+      "cancellationStockShortfall": "Annulation impossible : une partie du stock reçu par cette facture a déjà été utilisée.",
+      "cancelReasonRequired": "Vous devez saisir un motif d'annulation.",
+      "manufactureAfterExpiry": "La date de fabrication de « {{item}} » ne peut pas être postérieure à sa date de péremption.",
+      "traceabilityInvalid": "Le numéro de lot, le numéro de série ou les dates de cette ligne sont invalides — vérifiez les valeurs et réessayez.",
+      "generic": "Une erreur s'est produite lors du traitement.",
+      "itemInactive": "Ce produit est inactif et ne peut pas être utilisé dans un nouvel achat. Réactivez-le ou choisissez un autre produit.",
+      "fieldsRequired": "Le fournisseur, le numéro de facture et la date de facture sont obligatoires.",
+      "numberDuplicate": "Une facture portant ce numéro existe déjà pour ce fournisseur.",
+      "referenceInvalid": "Le fournisseur ou un produit de cette facture est introuvable dans ce site. Actualisez la page et réessayez.",
+      "documentInvalid": "Le document de facture joint n'est pas valide. Téléversez-le à nouveau et réessayez.",
+      "locationInactive": "L'emplacement de réception sélectionné est inactif. Choisissez un emplacement actif.",
+      "serialCountMismatch": "Le suivi par numéro de série exige une entrée par unité : {{expected}} attendues, {{received}} fournies.",
+      "lineInvalid": "Une ligne de cette facture n'est pas valide — vérifiez les valeurs et réessayez."
+    },
+    "lotSourcing": {
+      "existingLotLabel": "Remplir depuis un lot existant",
+      "existingLotPlaceholder": "Rechercher un numéro de lot...",
+      "existingLotEmpty": "Aucun lot enregistré pour cet article.",
+      "existingLotSublabel": "expire le {{expiry}}",
+      "existingLotSublabelFull": "expire le {{expiry}} · fab. {{manufacture}}",
+      "existingLotSublabelManufactureOnly": "fab. {{manufacture}}",
+      "scanButton": "Scanner le code",
+      "applied": "Les données du paquet scanné ont été appliquées à cette ligne.",
+      "errors": {
+        "itemMismatch": "Le code scanné appartient à un produit différent de celui de cette ligne ; les données de lot n'ont pas été appliquées.",
+        "decodeFailed": "Le code n'a pas pu être lu. Vous pouvez saisir les informations de lot manuellement ou scanner à nouveau.",
+        "noLotData": "Le code scanné ne contenait aucune donnée de lot, de fabrication ou de péremption."
+      }
+    },
+    "starterLineHint": "Un brouillon doit être créé avec au moins une ligne ; vous pourrez en ajouter d'autres ensuite.",
+    "serials": {
+      "title": "Numéros de série ({{count}})",
+      "hint": "Une ligne par unité physique. Laissez une ligne vide s’il n’y a pas de numéro de série fabricant — NoraStock attribue alors à cette unité sa propre identité stable plutôt que d’inventer un numéro.",
+      "slotLabel": "Numéro de série de l’unité {{index}}",
+      "slotPlaceholder": "Unité {{index}} — n° de série fabricant (facultatif)"
+    },
+    "newInvoice": "Nouvelle facture d'achat",
+    "noSuppliers": "Aucun fournisseur n'a encore été ajouté",
+    "selectItem": "Sélectionner un article",
+    "removeLine": "Supprimer la ligne {{index}}",
+    "lineItemLabel": "Article de la ligne {{index}}",
+    "lineQuantityLabel": "Quantité de la ligne {{index}}",
+    "lineUnitPriceLabel": "Prix d'achat unitaire de la ligne {{index}}",
+    "lineVatRateLabel": "Taux de TVA de la ligne {{index}}",
+    "priceSuggestedFrom": "Dernier prix d'achat approuvé (facture {{invoiceNo}}). Modifiable.",
+    "emptyFiltered": "Aucune facture ne correspond aux filtres sélectionnés.",
+    "sections": {
+      "header": "Informations de la facture",
+      "lines": "Lignes de la facture"
+    },
+    "filters": {
+      "searchPlaceholder": "Rechercher un n° de facture ou un fournisseur...",
+      "allSuppliers": "Tous les fournisseurs",
+      "allStatuses": "Tous les statuts",
+      "amountMin": "Montant min.",
+      "amountMax": "Montant max."
+    },
+    "editLine": "Modifier la ligne {{index}}",
+    "editLineButton": "Modifier",
+    "lineDialog": {
+      "addTitle": "Ajouter une ligne",
+      "editTitle": "Modifier la ligne",
+      "save": "Enregistrer la ligne",
+      "lastLineHint": "Une facture doit conserver au moins une ligne."
+    },
+    "deleteLineConfirm": {
+      "title": "Supprimer cette ligne ?",
+      "body": "« {{item}} » sera retirée de ce brouillon de facture. Le stock n’est pas affecté avant l’approbation de la facture.",
+      "confirm": "Supprimer"
+    },
+    "inactiveLineHint": "Ce produit est inactif. Réactivez-le ou supprimez la ligne avant d’approuver la facture."
+  },
+  "serviceCosting": {
+    "title": "Coût et rentabilité",
+    "subtitle": "Coût matériel, main-d'œuvre et frais généraux par prestation, avec rentabilité.",
+    "empty": "Aucune donnée de coût trouvée.",
+    "lossMakingCount": "{{count}} prestation est déficitaire.",
+    "lossMakingCount_plural": "{{count}} prestations sont déficitaires.",
+    "fields": {
+      "service": "Prestation",
+      "materialCost": "Matériel",
+      "laborCost": "Main-d'œuvre",
+      "overheadCost": "Frais généraux",
+      "totalCost": "Coût total",
+      "price": "Prix",
+      "margin": "Marge"
+    },
+    "errors": {
+      "loadFailed": "Une erreur est survenue lors du chargement des données de coût."
+    },
+    "periodScopeHint": "La période n'affecte que le résumé et les graphiques ci-dessus ; le tableau des coûts unitaires ci-dessous en est indépendant.",
+    "currentTariffNotice": "La rentabilité de la période multiplie le nombre d'prestations terminées par le prix et le coût du tarif ACTUEL. Le prix est enregistré sur chaque acte, mais ce rapport utilise volontairement le tarif ACTUEL plutôt que le prix enregistré à la réalisation ; un service dont le tarif a changé apparaît donc avec le nouveau prix sur tout son historique. Seuls les services tarifés dans la devise du site sont inclus.",
+    "nonComparableNotice": "{{count}} service(s) n'ont pas de prix actuel dans la devise du site (prix manquant ou autre devise) et sont exclus de ces totaux — ils ne sont pas comptés comme un revenu nul. Aucune conversion de devise n'est appliquée.",
+    "unitTableTitle": "Coût unitaire et rentabilité",
+    "unitTableHint": "Économie unitaire par service, au tarif actuel — indépendante de la période sélectionnée.",
+    "kpis": {
+      "revenue": "Chiffre d'affaires total",
+      "cost": "Coût total",
+      "grossProfit": "Marge brute",
+      "marginRate": "Taux de marge brute",
+      "procedureCount": "{{count}} prestations terminées",
+      "marginUndefined": "La marge est indéfinie sans chiffre d'affaires"
+    },
+    "charts": {
+      "tooltipProfit": "Marge brute ({{count}} prestations)",
+      "tooltipCost": "Coût total ({{count}} prestations)",
+      "trend": {
+        "title": "Tendance CA / Coût / Marge brute"
+      },
+      "marginTrend": {
+        "title": "Tendance du taux de marge brute"
+      },
+      "mostProfitable": {
+        "title": "Prestations les plus rentables"
+      },
+      "highestCost": {
+        "title": "Prestations les plus coûteux"
+      }
+    }
+  },
+  "proDashboard": {
+    "title": "Stock et Approvisionnement Pro",
+    "subtitle": "Centre de contrôle opérationnel et financier pour le stock et les achats.",
+    "generatedAt": "Mis à jour {{date}}",
+    "errors": {
+      "generic": "Une erreur est survenue lors du chargement du tableau de bord."
+    },
+    "quickActions": {
+      "newItem": "Nouvel article de stock",
+      "importExcel": "Importer depuis Excel",
+      "scan": "Scanner",
+      "custodyTransfer": "Affecter à un membre du personnel",
+      "custodyOverview": "Historique de garde",
+      "newPurchaseInvoice": "Nouvelle facture d'achat",
+      "newSupplier": "Nouveau fournisseur",
+      "reviewCriticalStock": "Examiner le stock critique",
+      "printLabels": "Imprimer les étiquettes",
+      "manageLocations": "Gérer les entrepôts et emplacements",
+      "physicalCount": "Inventaire physique",
+      "locationTransfer": "Déplacer entre étagères",
+      "riskAnalysis": "Analyse des risques"
+    },
+    "kpis": {
+      "totalInventoryValue": "Valeur totale du stock",
+      "criticalStockItemCount": "Articles en stock critique",
+      "expiringLotsWithin60Days": "Lots expirant sous 60 jours",
+      "openSupplierPayable": "Dette fournisseur ouverte",
+      "consumptionCostThisMonth": "Coût de consommation ce mois-ci",
+      "activeCustodyCount": "Enregistrements de garde actifs"
+    },
+    "charts": {
+      "empty": "Aucun mouvement sur cette période.",
+      "locked": "Non visible pour votre rôle.",
+      "consumptionTrend": {
+        "title": "Tendance de consommation mensuelle",
+        "treatmentUse": "Usage en prestation",
+        "other": "Autre",
+        "cost": "Coût",
+        "viewReport": "Ouvrir le rapport de consommation"
+      },
+      "topConsumedItems": {
+        "title": "Articles les plus consommés",
+        "quantity": "Quantité",
+        "viewAbcClassification": "Ouvrir la classification ABC"
+      },
+      "profitability": {
+        "title": "Rentabilité des prestations (Top 5)",
+        "empty": "Aucune prestation terminée avec des données de coût sur cette période."
+      },
+      "supplierPurchasing": {
+        "title": "Achats fournisseurs",
+        "total": "Total"
+      }
+    },
+    "actionCenter": {
+      "title": "Centre d'actions",
+      "criticalStock": "Stock critique",
+      "expiringLots": "Lots expirant bientôt",
+      "recalledOrQuarantined": "Rappelé / En quarantaine",
+      "pendingPurchaseInvoices": "Factures d'achat en attente",
+      "activeCustody": "Garde active"
+    },
+    "created": {
+      "item": "Article de stock créé.",
+      "supplier": "Fournisseur créé.",
+      "purchaseInvoice": "Brouillon de facture d'achat créé. Approuvez-le depuis l'écran Achats pour réceptionner le stock.",
+      "import": "Import Excel terminé."
+    }
+  },
+  "lotAlerts": {
+    "title": "Alertes de lot",
+    "subtitle": "Lots expirant bientôt, rappelés ou en quarantaine.",
+    "lotOrSerial": "N° de lot / série",
+    "empty": "Aucun enregistrement dans cette catégorie.",
+    "truncated": "Affichage des 100 premiers enregistrements — filtrez par article pour en voir plus.",
+    "tabs": {
+      "expiringSoon": "Expire bientôt",
+      "recalled": "Rappelé",
+      "quarantined": "En quarantaine"
+    },
+    "emptyFiltered": "Aucun lot/numéro de série ne correspond aux filtres sélectionnés.",
+    "presets": {
+      "30": "Sous 30 jours",
+      "60": "Sous 60 jours",
+      "90": "Sous 90 jours",
+      "expired": "Périmés"
+    },
+    "statuses": {
+      "active": "Actif",
+      "quarantined": "En quarantaine",
+      "recalled": "Rappelé",
+      "depleted": "Épuisé",
+      "expired": "Périmé"
+    },
+    "filters": {
+      "searchPlaceholder": "Rechercher un article, un n° de lot ou de série...",
+      "status": "Statut du lot",
+      "allStatuses": "Tous les statuts de lot"
+    },
+    "actions": {
+      "reasonLabel": "Motif",
+      "reasonLabelOptional": "Motif (optionnel)",
+      "errors": {
+        "generic": "Une erreur s'est produite lors du traitement."
+      },
+      "quarantine": {
+        "button": "Mettre en quarantaine",
+        "title": "Mettre le lot en quarantaine",
+        "confirm": "Ce lot sera mis en quarantaine ; un lot en quarantaine ne peut être ni attribué ni consommé. Saisissez un motif.",
+        "confirmButton": "Mettre en quarantaine"
+      },
+      "release": {
+        "button": "Sortir de quarantaine",
+        "title": "Sortir de quarantaine",
+        "confirm": "Ce lot repassera au statut actif ; la quantité et les attributions restent inchangées, seul le statut du lot est mis à jour. Saisissez un motif.",
+        "confirmButton": "Libérer"
+      },
+      "recall": {
+        "button": "Rappeler",
+        "title": "Rappeler le lot",
+        "confirm": "Ce lot sera rappelé ; un enregistrement de rappel est créé pour chaque unité actuellement attribuée. Cette action est irréversible.",
+        "referenceLabel": "Référence de rappel",
+        "confirmButton": "Rappeler"
+      }
+    }
+  },
+  "proUpsell": {
+    "title": "Stock et Approvisionnement Pro",
+    "description": "Un tableau de bord de contrôle, le suivi des lots/péremption, la gestion de la garde et de l'entrepôt, et des outils fournisseurs/achats pour le stock de ce site.",
+    "features": {
+      "dashboard": "Un tableau de bord en temps réel avec alertes de stock critique et de péremption",
+      "lots": "Suivi des lots, numéros de série et dates de péremption",
+      "custody": "Suivi de la chaîne de garde — qui détient quoi, en ce moment",
+      "procurement": "Gestion des fournisseurs, factures d’achat, et coût et rentabilité des prestations"
+    },
+    "activationNote": "Contactez votre administrateur de plateforme pour activer ce module pour votre site."
+  },
+  "purchaseSuggestions": {
+    "title": "Suggestions d'achat",
+    "subtitle": "Articles au niveau minimum ou en dessous, avec une quantité de commande suggérée",
+    "noAutoOrderNotice": "Cet écran ne passe jamais de commande. Accepter une suggestion ouvre uniquement le formulaire de facture d'achat brouillon avec la ligne pré-remplie ; c'est vous qui l'enregistrez.",
+    "empty": "Aucun article à un niveau de stock critique.",
+    "loadFailed": "Impossible de charger les suggestions d'achat.",
+    "forbiddenTitle": "Non autorisé",
+    "forbidden": "Consulter les suggestions d'achat nécessite l'autorisation de gestion des achats.",
+    "createDraft": "Créer un brouillon",
+    "manualQuantity": "Quantité manuelle",
+    "requiresLot": "N° de lot requis",
+    "requiresSerial": "N° de série requis",
+    "perUnit": "/ {{unit}}",
+    "inPurchaseUnits": "≈ {{qty}} {{unit}} (unité d'achat)",
+    "basisExplained": "Cible {{target}} − actuel {{current}}",
+    "truncated": "Affichage des {{shown}} premiers sur {{total}} articles critiques.",
+    "generatedAt": "Généré : {{date}}",
+    "columns": {
+      "item": "Article",
+      "currentStock": "Actuel",
+      "minimumStock": "Minimum",
+      "suggestedQty": "Quantité suggérée",
+      "lastSupplier": "Dernier fournisseur",
+      "lastPrice": "Dernier prix d'achat",
+      "action": "Action"
+    },
+    "severity": {
+      "OUT_OF_STOCK": "Rupture de stock",
+      "BELOW_MINIMUM": "Sous le minimum",
+      "AT_MINIMUM": "Au minimum"
+    },
+    "manualReason": {
+      "NO_TARGET_STOCK": "Aucun stock cible défini",
+      "TARGET_ALREADY_MET": "Le stock actuel est déjà égal à la cible"
+    },
+    "emptyFiltered": "Aucune recommandation ne correspond aux filtres sélectionnés.",
+    "filters": {
+      "searchPlaceholder": "Rechercher un article...",
+      "severity": "Urgence",
+      "allSeverities": "Tous les niveaux d'urgence"
+    }
+  },
+  "consumptionReport": {
+    "title": "Traçabilité des consommations et des coûts",
+    "subtitle": "Quel matériel pour quelle référence externe et quel praticien — avec la période, la quantité et le coût enregistré au moment du mouvement.",
+    "axes": {
+      "practitioner": "Par praticien",
+      "patient": "Par référence",
+      "procedure": "Par référence de groupe"
+    },
+    "from": "Du",
+    "to": "Au",
+    "filteredBy": "Filtré par :",
+    "empty": "Aucune consommation enregistrée sur la période sélectionnée.",
+    "loadFailed": "Impossible de charger le rapport.",
+    "unlabelled": "(non renseigné)",
+    "noCostPermission": "Les montants sont fermés à votre rôle ; la colonne coût reste vide.",
+    "partialCostNotice": "Les lignes marquées d'un astérisque (*) contiennent des mouvements sans coût unitaire enregistré. Le montant n'est jamais estimé au prix du jour : cette quantité est exclue du total.",
+    "weakAttributionNotice": "Les lignes marquées « saisie seule » sont attribuées à l'utilisateur ayant enregistré le mouvement, qui peut ne pas être le praticien exécutant.",
+    "truncatedNotice": "La limite de lignes est atteinte. Réduisez la période ou ajoutez un filtre.",
+    "patientDeniedTitle": "L’axe référence est fermé à votre rôle",
+    "patientDeniedBody": "Les rôles entrepôt et coursier ne peuvent pas lire les consommations liées à une référence. L’onglet praticien reste disponible.",
+    "actorOnly": "{{count}} ligne(s) : saisie seule",
+    "unpricedTooltip": "{{lines}} mouvement(s) ({{quantity}} unités) sans coût enregistré — exclus du total.",
+    "columns": {
+      "practitioner": "Praticien",
+      "patient": "Référence",
+      "procedure": "Référence de groupe",
+      "quantity": "Quantité",
+      "items": "Produits",
+      "lines": "Mouvements",
+      "totalCost": "Coût total"
+    },
+    "partialCostNoticeDetailed": "{{lines}} mouvements ({{quantity}} unités au total) ont été exclus des calculs de coût car aucun coût unitaire n'était enregistré au moment du mouvement. Ils ne sont jamais valorisés au prix du jour : ils comptent dans les quantités, pas dans les montants.",
+    "measures": {
+      "cost": "Coût",
+      "quantity": "Quantité"
+    },
+    "kpis": {
+      "totalCost": "Coût total des consommables",
+      "totalQuantity": "Quantité totale utilisée",
+      "itemCount": "Articles distincts utilisés",
+      "lineCount": "Mouvements de consommation",
+      "partialCostHint": "{{lines}} mouvements sans coût — montant partiel",
+      "marginUndefined": "La marge est indéfinie sans chiffre d'affaires"
+    },
+    "charts": {
+      "partialTooltip": "Coût partiel (inclut des mouvements sans coût enregistré)",
+      "trend": {
+        "title": "Tendance : {{measure}}",
+        "granularity": {
+          "day": "Regroupement journalier",
+          "week": "Regroupement hebdomadaire (début de semaine)",
+          "month": "Regroupement mensuel"
+        }
+      },
+      "topItems": {
+        "title": "Articles les plus consommés ({{measure}})"
+      },
+      "axis": {
+        "practitioner": "{{measure}} par praticien",
+        "patient": "{{measure}} par référence",
+        "procedure": "{{measure}} par référence de groupe"
+      }
+    },
+    "filters": {
+      "search": {
+        "practitioner": "Rechercher un praticien…",
+        "patient": "Rechercher une référence…",
+        "procedure": "Rechercher une référence de groupe…"
+      },
+      "costMin": "Coût min",
+      "costMax": "Coût max",
+      "partialOnly": "Coût partiel uniquement",
+      "weakOnly": "Attribué à l'opérateur uniquement",
+      "scopeHint": "Les filtres réduisent le tableau et le graphique de classement. Les totaux, la tendance et les produits les plus consommés ci-dessus couvrent tout le rapport.",
+      "noMatches": "Aucune ligne ne correspond aux filtres actuels.",
+      "showing": "{{shown}} sur {{total}} affichées"
+    }
+  },
+  "abcClassification": {
+    "title": "Classification ABC",
+    "subtitle": "Quels articles représentent l'essentiel de la valeur de consommation réelle, classés de A à C — analytique, pas un état de stock.",
+    "explainerNotice": "ABC classe les articles selon la VALEUR de consommation (quantité × coût unitaire enregistré) sur la période choisie. La classe A regroupe le petit nombre d'articles couvrant environ 80 % de cette valeur ; B les 15 % suivants ; C la longue traîne. Les articles sans consommation, ou sans coût enregistré, sont Non classés plutôt qu'estimés.",
+    "empty": "Aucun article à classer sur la période sélectionnée.",
+    "emptyFiltered": "Aucun article ne correspond aux filtres sélectionnés.",
+    "loadFailed": "Impossible de charger la classification ABC.",
+    "forbiddenTitle": "Non autorisé",
+    "forbidden": "L'affichage de la classification ABC nécessite les permissions de rapport et de coût d'inventaire.",
+    "activeOnly": "Articles actifs uniquement",
+    "searchPlaceholder": "Rechercher un article...",
+    "inactiveTag": "Inactif",
+    "classLabel": {
+      "UNCLASSIFIED": "Non classé"
+    },
+    "classExplain": {
+      "A": "Contribution élevée — opérationnellement critique",
+      "B": "Contribution moyenne",
+      "C": "Contribution faible",
+      "UNCLASSIFIED": "Aucune consommation, ou aucun coût enregistré"
+    },
+    "contributionValue": "{{value}} sur cette période",
+    "unclassifiedReason": {
+      "noUsage": "Aucune consommation sur cette période",
+      "fullyUnpriced": "Consommé, mais aucun coût n'a jamais été enregistré",
+      "partiallyPriced": "Consommation en partie chiffrée, en partie non chiffrée — exclue du classement pour ne jamais sous-estimer sa valeur réelle"
+    },
+    "usageEvents": "{{count}} mouvement",
+    "usageEvents_plural": "{{count}} mouvements",
+    "windowSummary": "Période d'analyse : {{days}} jours",
+    "columns": {
+      "item": "Article",
+      "class": "Classe",
+      "contribution": "Contribution",
+      "cumulative": "% cumulé",
+      "usage": "Qté utilisée",
+      "currentStock": "Stock actuel",
+      "category": "Catégorie"
+    }
+  },
+  "riskAnalysis": {
+    "title": "Analyse des risques d'inventaire",
+    "subtitle": "Périmé, bientôt périmé, stock dormant et péremption inconnue réunis dans un résumé en lecture seule.",
+    "explainerNotice": "PÉRIMÉ et BIENTÔT PÉRIMÉ proviennent des dates de péremption réelles des lots. STOCK DORMANT signale les articles à stock positif sans usage réel sur la période choisie. PÉREMPTION INCONNUE signale un lot suivi sans date de péremption enregistrée. Cet écran ne modifie jamais le stock — pour le détail et les actions au niveau du lot, utilisez Lots / Numéros de série / Péremption.",
+    "empty": "Aucun risque d'inventaire trouvé avec les filtres actuels.",
+    "emptyFiltered": "Aucun risque ne correspond aux filtres sélectionnés.",
+    "loadFailed": "Impossible de charger l'analyse des risques d'inventaire.",
+    "forbiddenTitle": "Non autorisé",
+    "forbidden": "La consultation de l'analyse des risques d'inventaire nécessite la permission de reporting d'inventaire.",
+    "filters": {
+      "riskType": "Type de risque",
+      "allRiskTypes": "Tous les types de risque",
+      "activeOnly": "Articles actifs uniquement"
+    },
+    "searchPlaceholder": "Rechercher un article...",
+    "inactiveTag": "Inactif",
+    "lotLabel": "Lot {{lotNo}}",
+    "riskTypeLabel": {
+      "EXPIRED": "Périmé",
+      "EXPIRING_SOON": "Bientôt périmé",
+      "DEAD_STOCK": "Stock dormant",
+      "UNKNOWN_EXPIRY": "Péremption inconnue"
+    },
+    "cardExplain": {
+      "EXPIRED": "Date de péremption déjà dépassée",
+      "EXPIRING_SOON": "Périme dans la fenêtre d'alerte",
+      "DEAD_STOCK": "En stock sans usage récent",
+      "UNKNOWN_EXPIRY": "Lot suivi sans date de péremption enregistrée"
+    },
+    "reasons": {
+      "expired": "Périmé depuis {{days}} jour(s)",
+      "expiredNoDetail": "Déjà périmé",
+      "expiringSoon": "Périme dans {{days}} jour(s)",
+      "expiringSoonNoDetail": "Bientôt périmé",
+      "unknownExpiry": "Ce lot suivi n'a pas de date de péremption enregistrée",
+      "deadStockConsumed": "Aucun usage depuis {{days}} jour(s) — dernier usage le {{date}}",
+      "deadStockNeverConsumed": "Aucun usage n'a jamais été enregistré — en stock depuis {{days}} jour(s)"
+    },
+    "exposureValueLabel": "Valeur totale à risque",
+    "exposureValuePartialNote": "Partiel — une partie du stock à risque n'a pas de coût enregistré et n'est pas incluse dans ce total.",
+    "columns": {
+      "item": "Article",
+      "riskType": "Risque",
+      "reason": "Motif du signalement",
+      "stock": "Stock",
+      "exposure": "Valeur à risque",
+      "category": "Catégorie",
+      "detail": "Détail"
+    },
+    "viewLots": "Voir les lots",
+    "thresholdSummary": "Fenêtre de péremption : {{expiryDays}} jours · Fenêtre de stock dormant : {{deadStockDays}} jours"
+  },
+  "importModal": {
+    "title": "Importer le stock avec Excel",
+    "downloadTemplate": "Télécharger le modèle (.xlsx)",
+    "selectFile": "Sélectionner un fichier Excel",
+    "dropzonePlaceholder": "Cliquez pour choisir un fichier ou glissez-le ici",
+    "fileRules": "Uniquement .xlsx, max. 5 Mo, max. 500 lignes",
+    "previewButton": "Aperçu",
+    "importButton": "Importer {{count}} articles",
+    "rowLabel": "Ligne {{row}}",
+    "howItWorks": {
+      "title": "Comment ça marche ?",
+      "downloadTemplate": "Téléchargez le modèle ci-dessous.",
+      "fillData": "Renseignez les données de stock (obligatoire : nom, catégorie, unité).",
+      "previewFile": "Téléversez le fichier et prévisualisez-le.",
+      "importValidRows": "Importez les lignes valides."
+    },
+    "preview": {
+      "totalRows": "Total lignes",
+      "validRows": "Valides",
+      "invalidRows": "Invalides",
+      "invalidRowsTitle": "Lignes invalides :",
+      "noValidRows": "Aucune ligne valide à importer.",
+      "resolutionTitle": "Résolution des lignes — vérifiez avant d’importer",
+      "columns": {
+        "row": "Ligne",
+        "name": "Produit",
+        "trackingType": "Suivi",
+        "identity": "Identité produit",
+        "parcel": "Lot / Unité",
+        "quantity": "Quantité",
+        "action": "Action prévue",
+        "gtin": "GTIN",
+        "barcode": "Code-barres",
+        "lot": "Lot",
+        "serial": "Série",
+        "manufactureDate": "Fab.",
+        "expiryDate": "Pér."
+      },
+      "actions": {
+        "CREATE_PRODUCT": "Un nouveau produit sera créé",
+        "CREATE_PRODUCT_AND_BATCH": "Un nouveau produit + son premier lot seront créés",
+        "CREATE_PRODUCT_AND_SERIALIZED_UNIT": "Un nouveau produit + sa première unité physique seront créés",
+        "ADD_BATCH_TO_EXISTING_PRODUCT": "Un nouveau lot sera ajouté au produit existant",
+        "ADD_SERIALIZED_UNIT_TO_EXISTING_PRODUCT": "Une nouvelle unité physique sera ajoutée au produit existant",
+        "SKIP_DUPLICATE": "Déjà enregistré — sera ignoré"
+      },
+      "matchedBy": {
+        "gtin": "apparié par GTIN",
+        "barcode": "apparié par code-barres",
+        "name": "apparié par nom"
+      },
+      "matchedFromRow": "(le produit créé à la ligne {{row}})"
+    },
+    "result": {
+      "success": "{{count}} articles de stock importés avec succès.",
+      "skipped": "{{count}} lignes ignorées.",
+      "skippedRowsTitle": "Lignes ignorées :"
+    },
+    "targetClinicLabel": "Agence cible",
+    "selectTargetClinic": "Sélectionner l'agence cible...",
+    "allClinicsHint": "Vous êtes en vue toutes les agences. Sélectionnez l'agence cible pour l'import :",
+    "clinicContext": "Les articles de stock seront importés dans l'agence sélectionnée.",
+    "errors": {
+      "fileType": "Seuls les fichiers .xlsx sont acceptés.",
+      "fileSize": "Le fichier dépasse la limite de 5 Mo.",
+      "templateDownload": "Le modèle n'a pas pu être téléchargé.",
+      "previewFailed": "L'aperçu a échoué.",
+      "importFailed": "L'import a échoué."
+    }
+  },
+  "custodyHistory": {
+    "title": "Historique de garde",
+    "lot": "Lot : {{value}}",
+    "serial": "Série : {{value}}",
+    "qrCode": "QR : {{value}}",
+    "movement": "{{from}} → {{to}}",
+    "actor": "Effectué par : {{name}}",
+    "quantity": "Quantité : {{value}}",
+    "reason": "Note : {{value}}",
+    "override": "Dérogation",
+    "overrideReason": "Motif de dérogation : {{value}}",
+    "emptyScoped": "Aucun mouvement visible pour ce colis. L'historique de garde n'affiche que les mouvements auxquels vous avez participé.",
+    "eventTypes": {
+      "RECEIVE": "Réceptionné",
+      "TRANSFER": "Transféré",
+      "HANDOVER": "Remis",
+      "RETURN": "Retourné",
+      "CONSUME": "Consommé",
+      "ADJUSTMENT": "Ajusté",
+      "EXPIRED": "Périmé",
+      "DAMAGED": "Endommagé",
+      "LOST": "Perdu",
+      "RECALL": "Rappelé",
+      "COUNT": "Compté",
+      "LOCATION_TRANSFER": "Déplacé entre emplacements",
+      "UNKNOWN": "Mouvement inconnu"
+    },
+    "errors": {
+      "notFound": "Enregistrement introuvable.",
+      "generic": "Impossible de charger l'historique de garde."
+    },
+    "externalRef": "Référence : {{name}}"
+  },
+  "trackingTypes": {
+    "QUANTITY": {
+      "label": "Par quantité",
+      "help": "Seul le total est suivi. Pour les consommables tels que gants, masques ou composites ne nécessitant aucune traçabilité individuelle."
+    },
+    "LOT": {
+      "label": "Par lot",
+      "help": "Chaque réception porte un numéro de lot et une date de péremption. Pour les produits dont le lot et la péremption doivent être traçables : anesthésiques, matériaux d’empreinte, sutures."
+    },
+    "SERIALIZED": {
+      "label": "Par unité / numéro de série",
+      "help": "Chaque unité physique est suivie séparément : recevoir 10 unités crée 10 enregistrements distincts. Pour les implants, piliers et autres articles à traçabilité unitaire."
+    }
+  },
+  "labels": {
+    "print": "Imprimer les étiquettes",
+    "printOne": "Imprimer l’étiquette",
+    "printing": "Préparation des étiquettes…",
+    "selectedCount": "{{count}} sélectionné(s)",
+    "selectedLabelCount": "{{count}} étiquettes au total",
+    "selectAll": "Tout sélectionner",
+    "clearSelection": "Effacer la sélection",
+    "reprintHint": "Une étiquette est imprimée pour chaque article physique. La première impression crée et enregistre une identité QR NoraStock permanente pour chaque article ; les impressions suivantes réutilisent les mêmes codes. La quantité en stock ne change jamais.",
+    "errors": {
+      "generic": "Impossible de générer les étiquettes.",
+      "notFound": "Au moins un enregistrement sélectionné est introuvable dans ce site. Par sécurité, aucune étiquette n’a été produite.",
+      "selectionInvalid": "Sélectionnez des enregistrements valides à étiqueter (240 étiquettes au maximum par demande).",
+      "receiptNotFound": "Facture introuvable.",
+      "selectionOverCap": "{{max}} étiquettes au maximum peuvent être imprimées en une fois. Sélectionnez moins d’enregistrements.",
+      "materializeForbidden": "Imprimer cette sélection exige d’abord de créer les identités des articles physiques, ce que votre rôle ne permet pas. Demandez à un rôle d’entrepôt d’effectuer la première impression.",
+      "notMaterializable": "L’un des enregistrements sélectionnés ne peut pas recevoir d’identités individuelles pour le moment (en transit, en attente de retour ou clôturé). Aucune étiquette n’a été produite.",
+      "trackingTypeNotMaterializable": "Le mode de suivi de ce produit ne permet pas d’identités individuelles par article. Aucune étiquette n’a été produite.",
+      "requestConflict": "Cette demande d’impression a déjà été utilisée pour une autre sélection. Actualisez la liste et réessayez d’imprimer."
+    },
+    "receipt": {
+      "title": "Étiquettes de cette livraison",
+      "count": "Cette livraison comporte {{count}} enregistrements physiques.",
+      "empty": "Cette livraison n’a produit aucun enregistrement physique étiquetable.",
+      "print": "Imprimer les étiquettes de cette livraison",
+      "selection": {
+        "title": "Étiquettes de livraison",
+        "selectAll": "Tout sélectionner",
+        "recordCount": "produit {{count}} étiquette(s)",
+        "selectedCount": "Sélectionné : {{selected}} / {{total}}",
+        "maxPerOperation": "Maximum par opération : {{max}}",
+        "printSelected": "Imprimer {{count}} étiquette(s)"
+      }
+    },
+    "modal": {
+      "title": "Imprimer les étiquettes",
+      "allProducts": "Tous les produits",
+      "empty": "Aucun stock en entrepôt à étiqueter.",
+      "serializedUnit": "Unité physique unique",
+      "parcelQuantity": "Lot/colis : {{quantity}} {{unit}}",
+      "capped": "Au plus {{count}} produits sont affichés. Si celui que vous cherchez n’apparaît pas, filtrez par produit — le filtre est appliqué sur le serveur.",
+      "labelCount": "Cet enregistrement imprime {{count}} étiquettes."
+    },
+    "materialize": {
+      "aggregateNotice": "Cet enregistrement contient {{quantity}} articles. La première impression crée et enregistre une identité QR NoraStock distincte pour chacun. Le stock total ne change pas.",
+      "done": "{{count}} identités d’articles physiques ont été créées et enregistrées. Le stock total n’a pas changé.",
+      "aggregateNoticeNoPermission": "Cet enregistrement contient {{quantity}} articles. Vous ne pouvez pas créer les identités QR NoraStock individuelles ; un rôle d’entrepôt doit effectuer la première impression."
+    },
+    "group": {
+      "inWarehouse": "En entrepôt : {{count}}",
+      "labeled": "Étiquetés : {{count}}",
+      "unlabeled": "Nouveaux / non étiquetés : {{count}}",
+      "printNew": "Créer et imprimer {{count}} nouvelles étiquettes",
+      "reprintExisting": "Réimprimer {{count}} étiquettes existantes",
+      "printAll": "Imprimer les {{count}} étiquettes",
+      "driftNotice": "La quantité en stock et les enregistrements de garde de ce produit ne concordent pas. Les étiquettes existantes restent réimprimables, mais aucune nouvelle quantité non étiquetée n’est proposée. Vérifiez la quantité dans la Gestion des stocks.",
+      "expiredLot": "Ce lot est périmé."
+    },
+    "groupHint": "Pour chaque produit sont affichés la quantité en entrepôt, le nombre d’étiquettes déjà existantes et la quantité encore non étiquetée. L’impression de nouvelles étiquettes crée et enregistre une identité QR NoraStock permanente pour chaque article physique ; les réimpressions réutilisent les mêmes codes. La quantité en stock ne change jamais.",
+    "rowAggregateHint": "Votre sélection contient un colis groupé : la première impression créera et enregistrera une identité QR NoraStock distincte pour chaque article qu’il contient. La quantité en stock ne change pas."
+  },
+  "shared": {
+    "select": {
+      "placeholder": "Sélectionner",
+      "clear": "Effacer la sélection",
+      "searchLabel": "Rechercher dans la liste",
+      "noMatches": "Aucun résultat pour « {{query}} »",
+      "empty": "Rien à afficher"
+    },
+    "dateRange": {
+      "label": "Période",
+      "from": "Du",
+      "to": "Au",
+      "apply": "Appliquer",
+      "presets": {
+        "thisMonth": "Ce mois-ci",
+        "previousMonth": "Mois précédent",
+        "last30Days": "30 derniers jours",
+        "last90Days": "90 derniers jours",
+        "thisYear": "Cette année"
+      }
+    },
+    "filters": {
+      "title": "Filtres",
+      "active": "Filtres actifs :",
+      "clearAll": "Effacer les filtres"
+    },
+    "pagination": {
+      "summary": "{{first}}-{{last}} sur {{total}}",
+      "page": "Page {{page}} sur {{pages}}",
+      "previous": "Page précédente",
+      "next": "Page suivante",
+      "empty": "Aucun enregistrement"
+    },
+    "charts": {
+      "empty": "Aucune donnée à afficher pour cette période."
+    }
+  },
+  "locationTransfer": {
+    "title": "Transfert interne d'emplacement",
+    "subtitle": "Déplacez le stock entre les emplacements d'entrepôt de votre site. Cela ne modifie jamais vos totaux comptables.",
+    "inactiveSuffix": "(inactif)",
+    "sourceLabel": "Emplacement source",
+    "sourcePlaceholder": "Sélectionnez l'étagère de départ",
+    "parcelsLabel": "Colis à cet emplacement",
+    "emptyParcels": "Aucun colis suivi à cet emplacement",
+    "emptyParcelsHint": "Le stock reçu sans emplacement choisi, ou déjà détenu par une personne, n'apparaît pas ici.",
+    "destinationLabel": "Emplacement de destination",
+    "destinationPlaceholder": "Sélectionnez l'étagère d'arrivée",
+    "reasonLabel": "Motif / référence (facultatif)",
+    "reasonPlaceholder": "ex. réorganisation des étagères",
+    "confirm": "Déplacer le stock",
+    "success": {
+      "summary": "{{quantity}} unité(s) de {{item}} déplacée(s) de {{from}} vers {{to}}.",
+      "another": "Transférer un autre colis"
+    },
+    "errors": {
+      "loadFailed": "Impossible de charger les emplacements. Veuillez réessayer.",
+      "noClinic": "Sélectionnez un site pour transférer du stock."
+    }
+  },
+  "productStatus": {
+    "label": "Statut du produit",
+    "active": "Actif",
+    "inactive": "Inactif",
+    "inactiveHint": "Les produits inactifs ne peuvent pas être sélectionnés dans les nouvelles opérations (factures d’achat, entrées de stock, etc.). Le stock, les lots, les numéros de série, la garde et l’historique sont conservés.",
+    "deactivate": "Désactiver",
+    "activate": "Activer",
+    "changeFailed": "Le statut du produit n’a pas pu être modifié.",
+    "filter": {
+      "active": "Actif",
+      "inactive": "Inactif",
+      "all": "Tous"
+    },
+    "confirmDeactivate": {
+      "title": "Désactiver ce produit ?",
+      "body": "« {{item}} » ne pourra plus être sélectionné dans les nouvelles opérations (factures d’achat, entrées de stock, etc.). Le produit, le stock, les lots, les numéros de série, la garde et l’historique ne sont ni supprimés ni modifiés.",
+      "stockWarning": "Ce produit a encore {{stock}} {{unit}} en stock. La désactivation ne supprime ni le stock ni l’historique ; elle empêche seulement de sélectionner le produit dans les nouvelles opérations."
+    },
+    "confirmActivate": {
+      "title": "Activer ce produit ?",
+      "body": "« {{item}} » pourra de nouveau être sélectionné dans les nouvelles opérations."
+    }
+  }
+}

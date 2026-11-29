@@ -1,0 +1,12 @@
+{
+  "required": "Bu alan zorunludur",
+  "invalidEmail": "Lütfen geçerli bir e-posta adresi girin",
+  "emailOrPhoneRequired": "E-posta veya telefon alanlarından biri girilmelidir",
+  "invalidDate": "Lütfen geçerli bir tarih girin",
+  "minLength": "En az {{count}} karakter olmalıdır",
+  "maxLength": "En fazla {{count}} karakter olmalıdır",
+  "numberMin": "Değer en az {{min}} olmalıdır",
+  "numberMax": "Değer en fazla {{max}} olmalıdır",
+  "invalidType": "Geçersiz değer türü",
+  "invalidValue": "Geçersiz değer"
+}

@@ -1,0 +1,12 @@
+{
+  "required": "Dieses Feld ist erforderlich",
+  "invalidEmail": "Bitte geben Sie eine gültige E-Mail-Adresse ein",
+  "emailOrPhoneRequired": "E-Mail oder Telefon muss angegeben werden",
+  "invalidDate": "Bitte geben Sie ein gültiges Datum ein",
+  "minLength": "Muss mindestens {{count}} Zeichen enthalten",
+  "maxLength": "Darf höchstens {{count}} Zeichen enthalten",
+  "numberMin": "Der Wert muss mindestens {{min}} betragen",
+  "numberMax": "Der Wert darf höchstens {{max}} betragen",
+  "invalidType": "Ungültiger Werttyp",
+  "invalidValue": "Ungültiger Wert"
+}

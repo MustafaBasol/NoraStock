@@ -1,0 +1,1677 @@
+{
+  "title": "Stok Takibi",
+  "subtitle": "İmplant, protez ve sarf malzeme yönetimi",
+  "optional": "İsteğe bağlı",
+  "tabs": {
+    "list": "Stok Listesi",
+    "alerts": "Düşük Stok",
+    "history": "İşlem Geçmişi",
+    "units": "Birimler",
+    "batches": "Son Kullanma / Lot"
+  },
+  "unitManagement": {
+    "newUnit": "Yeni Birim",
+    "createTitle": "Yeni Birim",
+    "editTitle": "Birimi Düzenle",
+    "empty": "Henüz birim tanımlanmadı.",
+    "forbidden": "Birimleri görüntülemek için yetkiniz yok.",
+    "fields": {
+      "name": "Birim Adı",
+      "abbreviation": "Kısaltma",
+      "status": "Durum"
+    },
+    "placeholders": {
+      "name": "ör. Koli",
+      "abbreviation": "ör. Koli"
+    },
+    "status": {
+      "active": "Aktif",
+      "inactive": "Pasif"
+    }
+  },
+  "unitConversion": {
+    "sectionTitle": "Birim Dönüşümü (İsteğe Bağlı)",
+    "sectionHint": "Alış ve sarf birimleri farklıysa (ör. Koli / Adet) burada tanımlayın.",
+    "purchaseUnit": "Alış Birimi",
+    "consumptionUnit": "Sarf Birimi",
+    "conversionFactor": "Dönüşüm Katsayısı",
+    "none": "Kullanılmıyor (eski birim alanı)",
+    "inactiveSuffix": " (pasif)"
+  },
+  "actions": {
+    "newItem": "Yeni Malzeme",
+    "addTransaction": "Stok hareketi ekle",
+    "addStockIn": "Stok girişi ekle",
+    "importExcel": "Excel'den İçe Aktar",
+    "transferCustody": "Zimmetle / Transfer Et"
+  },
+  "filters": {
+    "searchPlaceholder": "Malzeme veya tedarikçi ara...",
+    "allCategories": "Tüm Kategoriler",
+    "stockStatus": "Stok Durumu",
+    "allStockStatuses": "Tüm stok durumları",
+    "stockStatuses": {
+      "critical": "Kritik",
+      "normal": "Normal",
+      "out": "Tükendi"
+    },
+    "allSuppliers": "Tüm tedarikçiler",
+    "noSupplierValues": "Bu şubedeki ürünlerde kayıtlı tedarikçi yok",
+    "productStatus": "Ürün durumu"
+  },
+  "empty": {
+    "noItems": "Stok kaydı bulunamadı.",
+    "addItemHint": "\"Yeni Malzeme\" butonuyla ekleyebilirsiniz.",
+    "noFilterMatches": "Seçili filtrelerle eşleşen ürün bulunamadı."
+  },
+  "categories": {
+    "implant": "İmplant",
+    "prosthetic": "Protez",
+    "consumable": "Sarf Malzeme",
+    "medication": "İlaç",
+    "equipment": "Ekipman",
+    "other": "Diğer"
+  },
+  "units": {
+    "piece": "Adet",
+    "box": "Kutu",
+    "ml": "ml",
+    "gram": "gr",
+    "vial": "Flakon",
+    "set": "Set"
+  },
+  "itemForm": {
+    "createTitle": "Yeni Malzeme",
+    "editTitle": "Malzeme Düzenle",
+    "addNewSupplier": "+ Yeni Tedarikçi Ekle",
+    "fields": {
+      "name": "Malzeme Adı",
+      "category": "Kategori",
+      "unit": "Birim",
+      "openingStock": "Açılış Stoğu",
+      "minimumStock": "Minimum Stok (Uyarı)",
+      "unitCost": "Birim Maliyet",
+      "supplier": "Tedarikçi",
+      "barcode": "Barkod",
+      "notes": "Notlar",
+      "trackingType": "Takip Yöntemi",
+      "gtin": "GTIN (GS1/UDI)"
+    },
+    "placeholders": {
+      "name": "ör. Bio-Oss 0.25g"
+    },
+    "hints": {
+      "trackingTypeChangeLimited": "Takip yöntemi yalnızca kalem hiç kullanılmamışken değiştirilebilir — stok, hareket, lot veya zimmet kaydı varsa değişiklik reddedilir."
+    },
+    "gtinPlaceholder": "Örn. 04012345678901",
+    "gtinHint": "Paketteki GS1 ürün numarası. Boş bırakabilirsiniz; girilirse kontrol hanesi doğrulanır.",
+    "openingStock": {
+      "sectionTitle": "Açılış Stoğu ve İzlenebilirlik",
+      "hints": {
+        "QUANTITY": "Bu ürün için yalnızca toplam miktar takip edilir. İsterseniz bir açılış miktarı girin.",
+        "LOT": "Açılış miktarı girerseniz, bu miktarın ait olduğu parti (lot) numarası ve son kullanma tarihi zorunludur.",
+        "SERIALIZED": "Her fiziksel birim kendi seri numarasıyla izlenir. Buradan yalnızca ilk birimi ekleyebilirsiniz; diğerlerini stok girişi veya satın alma faturası akışından ekleyin.",
+        "oneUnitPerItem": "Bir seri numarası birden fazla birimi temsil edemez — açılışta en fazla 1 birim eklenebilir.",
+        "integerOnlyUnit": "Bu birim yalnızca tam sayı miktar kabul eder (ör. 2, 2,03 değil)."
+      },
+      "fields": {
+        "unitCount": "Açılış Birimi",
+        "lotNumber": "Lot / Parti No",
+        "manufactureDate": "Üretim Tarihi",
+        "expiryDate": "Son Kullanma Tarihi",
+        "serialNumber": "Seri Numarası"
+      },
+      "placeholders": {
+        "lotNumber": "Örn. AXWW8",
+        "serialNumber": "Örn. SN-000001"
+      },
+      "errors": {
+        "quantityInvalid": "Açılış miktarı 0 veya pozitif bir sayı olmalıdır",
+        "serializedQuantityMustBeOne": "Seri numaralı ürünlerde açılışta en fazla 1 birim eklenebilir",
+        "lotRequired": "Açılış miktarı girilen lot bazlı üründe lot numarası zorunludur",
+        "expiryRequired": "Açılış miktarı girilen lot bazlı üründe son kullanma tarihi zorunludur",
+        "serialRequired": "Açılış birimi eklemek için seri numarası zorunludur",
+        "dateFormat": "Tarihler YYYY-AA-GG biçiminde olmalıdır",
+        "expiryBeforeManufacture": "Son kullanma tarihi, üretim tarihinden önce olamaz",
+        "openingBatchTrackingTypeInvalid": "Açılış partisi yalnızca lot veya seri numarası ile izlenen ürünlerde kullanılabilir",
+        "openingBatchTraceabilityInvalid": "Açılış partisinin izlenebilirlik bilgileri geçersiz — lot, seri numarası ve tarihleri kontrol edin",
+        "traceabilityWithoutQuantity": "Lot/seri numarası veya tarih girdiniz ancak açılış miktarı boş — miktar girilmeden bu bilgiler kaydedilemez. Fiziksel parti henüz elinizde değilse lot/seri bilgisini boş bırakıp ürünü stoksuz oluşturun.",
+        "fractionalQuantityNotAllowed": "Bu birim yalnızca tam sayı miktar kabul eder — girilen açılış miktarı ondalıklı olamaz."
+      }
+    },
+    "lotSummary": {
+      "title": "Lot / Parti Bilgisi",
+      "count": "Kayıtlı lot/seri: {{count}}",
+      "empty": "Bu malzeme için henüz lot/seri kaydı yok."
+    }
+  },
+  "list": {
+    "currentStock": "Toplam Stok",
+    "minimumStock": "Min. Stok",
+    "lowStockTitle": "Düşük stok",
+    "warehouseAvailable": "Depoda Kullanılabilir: {{value}}"
+  },
+  "alerts": {
+    "emptyTitle": "Düşük stok uyarısı yok!",
+    "emptyDescription": "Tüm malzemeler minimum stok seviyesinin üzerinde.",
+    "countMessage": "{{count}} malzeme minimum stok seviyesinin altında veya eşit.",
+    "countMessage_plural": "{{count}} malzeme minimum stok seviyesinin altında veya eşit."
+  },
+  "history": {
+    "empty": "Henüz stok hareketi kaydı yok.",
+    "performedBy": "Yapan",
+    "noResults": "Geçerli filtrelerle eşleşen işlem yok.",
+    "loadFailed": "İşlem geçmişi yüklenemedi.",
+    "filters": {
+      "allItems": "Tüm ürünler",
+      "allTypes": "Tüm türler",
+      "allReasons": "Tüm nedenler",
+      "searchPlaceholder": "Not veya ürün ara…",
+      "searchApply": "Ara",
+      "filterByPerformer": "Bu kullanıcıya göre filtrele"
+    }
+  },
+  "transaction": {
+    "title": "Stok Hareketi - {{item}}",
+    "quantityLabel": "Miktar ({{unit}}) - Mevcut: {{current}}",
+    "normalizedPreview": "= {{amount}} {{unit}}",
+    "integerOnlyUnitHint": "Bu birim yalnızca tam sayı miktar kabul eder (ör. 2, 2,03 değil).",
+    "adjustment": {
+      "quantityLabel": "Yeni stok miktarı ({{unit}})",
+      "helpText": "Fiziksel sayım sonucundaki gerçek toplam stok miktarını girin.",
+      "currentLabel": "Mevcut stok",
+      "newLabel": "Yeni stok",
+      "deltaLabel": "Fark",
+      "noChange": "Stok miktarı değişmiyor."
+    },
+    "fields": {
+      "type": "İşlem Tipi",
+      "reason": "Neden",
+      "quantity": "Miktar",
+      "unit": "Birim"
+    },
+    "types": {
+      "in": "Giriş",
+      "out": "Çıkış",
+      "adjustment": "Düzeltme"
+    },
+    "reasons": {
+      "purchase": "Satın Alma",
+      "usage": "Kullanım",
+      "treatment_use": "Hizmette Kullanıldı",
+      "adjustment": "Stok Düzeltme",
+      "wastage": "Fire / Bozulma",
+      "return": "İade"
+    },
+    "errors": {
+      "quantityPositive": "Miktar 0'dan büyük olmalıdır.",
+      "quantityPrecisionInvalid": "Bu birim yalnızca tam sayı miktar kabul eder — girilen miktar ondalıklı olamaz.",
+      "insufficientStock": "Yetersiz stok. Mevcut: {{current}} {{unit}}",
+      "insufficientStockGeneric": "Yetersiz stok.",
+      "actionFailed": "İşlem sırasında hata oluştu.",
+      "trackedItemRequiresBatchMovement": "Bu ürün lot/parti veya seri takipli; hareketi belirli bir lot/seriyle ilişkilendirin ki parti miktarları ve toplam stok tutarlı kalsın.",
+      "trackedPositiveAdjustmentBlocked": "Bu düzeltme stoğu artırıyor. Lot/parti veya seri takipli ürünlerde artışı hangi lota ait olduğunu belirterek \"Giriş\" üzerinden kaydedin.",
+      "fieldsRequired": "Hareket türü ve miktar zorunludur.",
+      "typeInvalid": "Geçersiz stok hareketi türü.",
+      "typePermissionDenied": "Rolünüz bu türde stok hareketi kaydedemez."
+    },
+    "receive": {
+      "hint": "Bu ürün lot/parti veya seri numarasıyla takip ediliyor. Giriş, yeni bir lot/parti alımı olarak kaydedilecek.",
+      "moduleRequired": "Yeni lot/parti girişi için Stok Modülü Pro gereklidir. Etkinleştirmek için yöneticinizle iletişime geçin.",
+      "baseUnitOnly": "Miktarı {{unit}} cinsinden girin — yeni lot girişi satın alma birimi dönüşümü desteklemez.",
+      "serialQueue": {
+        "add": "Ekle",
+        "remove": "Kaldır",
+        "empty": "Henüz seri numarası eklenmedi. Her fiziksel birim için bir seri numarası girip Ekle'ye basın veya okutun.",
+        "duplicateInQueue": "\"{{serial}}\" zaten listede.",
+        "count": "{{count}} birim eklenecek"
+      },
+      "lotMode": {
+        "label": "Lot girişi türü",
+        "new": "Yeni Lot Oluştur",
+        "existing": "Mevcut Lota Ekle",
+        "loadError": "Mevcut lotlar yüklenirken hata oluştu.",
+        "noExisting": "Bu ürün için zimmetlenebilir/etkin mevcut lot bulunmuyor. Yeni bir lot oluşturun.",
+        "selectPlaceholder": "Lot seçin…"
+      }
+    },
+    "source": {
+      "title": "Çıkacak fiziksel ürünler",
+      "adjustmentTitle": "Eksik / çıkarılacak ürünler",
+      "summary": "Mevcut: {{current}} · Yeni miktar: {{target}} · Fark: {{delta}}",
+      "selected": "Seçilen: {{selected}} / {{required}}",
+      "scan": "QR Okut",
+      "pick": "Kayıtlardan Seç",
+      "camera": "Kamera",
+      "closeCamera": "Kamerayı Kapat",
+      "loading": "Fiziksel kayıtlar yükleniyor...",
+      "loadFailed": "Fiziksel kayıtlar yüklenemedi.",
+      "noLabeled": "Bu ürünün etiketli fiziksel kaydı yok; miktarın tamamı etiketsiz stoktan düşülecek.",
+      "labeledCount": "Etiketli ürün: {{count}}",
+      "unlabeledAvailable": "Etiketsiz (kayıtsız) stok: {{count}}",
+      "aggregateNotice": "{{count}} adet koli kaydı var; koli içinden çıkış için önce etiketleyin.",
+      "unlabeledLabel": "Etiketsiz stoktan düşülecek miktar",
+      "batchLabel": "Etiketsiz çıkış için lot / seri",
+      "batchPlaceholder": "Lot seçin",
+      "batchOption": "{{lot}} · kalan {{count}}",
+      "batchAutoSelected": "{{lot}} — otomatik seçildi",
+      "noEligibleBatch": "Bu ürün için uygun (karantinada/geri çağrılmamış, stoklu) bir lot bulunamadı. Çıkış yapılamaz.",
+      "serializedInsufficient": "Bu ürün için gereken {{required}} adedi karşılayacak kadar uygun tekil (seri numaralı) birim bulunamadı.",
+      "unitLine": "{{code}}",
+      "unitBatch": "Lot: {{lot}}",
+      "remove": "Kaldır",
+      "listEmpty": "Seçilebilir etiketli ürün kalmadı.",
+      "listCapped": "Liste en fazla {{limit}} kayıt gösterir.",
+      "complete": "Seçim tamamlandı.",
+      "incomplete": "Çıkış tamamlanamaz: seçilen fiziksel ürünler + etiketsiz miktar tam olarak {{required}} olmalı.",
+      "scanErrors": {
+        "notFound": "Bu kod bu şubeye ait etiketli bir ürün değil.",
+        "wrongItem": "Bu ürün seçilen malzemeye ait değil.",
+        "notEligible": "Bu ürün depoda değil veya çıkış için uygun değil.",
+        "duplicate": "Bu ürün zaten seçildi.",
+        "tooMany": "Gerekli miktar zaten seçildi."
+      },
+      "errors": {
+        "selectionMismatch": "Seçilen fiziksel ürünler ve etiketsiz miktar, çıkış miktarına tam olarak eşit olmalı.",
+        "selectionDuplicate": "Aynı fiziksel ürün birden fazla kez seçildi.",
+        "selectionInvalid": "Fiziksel ürün seçimi geçersiz.",
+        "unlabeledInvalid": "Etiketsiz miktar geçersiz.",
+        "unlabeledInsufficient": "Etiketsiz stok yetersiz; etiketli ürünleri okutarak veya listeden seçerek çıkış yapın.",
+        "unitWrongItem": "Seçilen fiziksel ürün başka bir malzemeye ait.",
+        "unitNotActive": "Seçilen fiziksel ürün zaten stoktan çıkmış.",
+        "unitNotInWarehouse": "Seçilen fiziksel ürün depoda değil; zimmetli veya taşıma halinde. Depo çıkışı yapılamaz.",
+        "unitNotPhysicalIdentity": "Seçilen kayıt tekil bir fiziksel ürün değil (koli). Önce etiketleyin.",
+        "reasonUnsupported": "Etiketli ürün çıkışı için fiziksel sonucu olan bir neden seçin (Kullanım, Hizmette Kullanıldı, Fire / Bozulma).",
+        "permissionDenied": "Bu rol etiketli fiziksel ürünleri stok hareketiyle çıkaramaz.",
+        "mixedBatches": "Bir stok hareketi tek bir lottan yapılmalı; her lot için ayrı hareket kaydedin.",
+        "selectionNotApplicable": "Bu hareket stok düşürmez; fiziksel ürün seçimi gönderilmemeli.",
+        "requestConflict": "Bu istek anahtarı farklı bir hareket için kullanılmış. Sayfayı yenileyip tekrar deneyin.",
+        "unitNotFound": "Seçilen fiziksel ürün bu şubede bulunamadı.",
+        "batchRequired": "Lot/seri takipli ürün için etiketsiz çıkışta lot seçilmelidir.",
+        "serializedWhole": "Tekil (seri numaralı) ürün yalnızca bütün olarak, tam 1 adet çıkarılabilir.",
+        "batchExpired": "Bu lotun son kullanma tarihi geçmiş; kullanım için yetkili onayı gerekir."
+      }
+    }
+  },
+  "errors": {
+    "nameRequired": "Malzeme adı zorunludur.",
+    "saveFailed": "Kayıt sırasında hata oluştu.",
+    "unitInactive": "Bu birim pasif durumda ve yeni kayıtlarda kullanılamaz.",
+    "unitNotAssigned": "Seçilen birim bu malzemenin alış veya sarf birimiyle eşleşmiyor.",
+    "unitCrossClinic": "Seçilen birim bu şubeye ait değil.",
+    "conversionFactorMissing": "Bu malzeme için geçerli bir dönüşüm katsayısı tanımlanmamış.",
+    "conversionFactorInvalid": "Dönüşüm katsayısı 0'dan büyük bir sayı olmalıdır.",
+    "conversionFactorLocked": "Bu malzeme için alış birimiyle işlem kaydedildikten sonra dönüşüm katsayısı değiştirilemez.",
+    "unitConfigIncomplete": "Alış birimi, sarf birimi ve dönüşüm katsayısı birlikte tanımlanmalıdır.",
+    "adjustmentUnitUnsupported": "Düzeltme işlemleri alış birimiyle değil sarf birimiyle yapılmalıdır.",
+    "unitFieldsRequired": "Birim adı ve kısaltması zorunludur.",
+    "unitDuplicate": "Bu isimde veya kısaltmada bir birim zaten mevcut.",
+    "unitClinicMismatch": "Şube seçimi tutarsız. Lütfen sayfayı yenileyip tekrar deneyin.",
+    "transactionUnitRequired": "Bu malzeme için stok hareketinde bir birim seçilmelidir.",
+    "consumptionUnitLocked": "Bu malzeme için stok, minimum stok veya işlem geçmişi mevcutken sarf birimi değiştirilemez veya kaldırılamaz.",
+    "moduleNotEntitled": "Stok modülü bu şube için etkin değil. Etkinleştirmek için yöneticinizle iletişime geçin.",
+    "moduleNotEntitledTitle": "Stok Modülü Etkin Değil",
+    "permissionDenied": "Bu işlem için yetkiniz yok.",
+    "trackingTypeInvalid": "Geçersiz takip yöntemi. Yalnızca Miktar, Lot/Parti veya Tekil Ürün seçilebilir.",
+    "trackingTypeTransitionBlocked": "Bu kalemin takip yöntemi değiştirilemez: kalemde stok, stok hareketi, lot kaydı veya zimmet kaydı bulunuyor. Mevcut fiziksel kayıtlar yeniden yorumlanmaz.",
+    "trackingTypeOpeningStockUnsupported": "Lot veya tekil ürün takibi seçilen kalem açılış stoğu ile oluşturulamaz. İlk girişi Satın Alma Faturası veya Parti Girişi ekranından yapın.",
+    "itemInactive": "Bu ürün pasif; yeni stok girişi yapılamaz. Önce ürünü aktifleştirin.",
+    "itemNotFound": "Stok kalemi bulunamadı. Sayfayı yenileyip tekrar deneyin.",
+    "unitNotFound": "Birim bulunamadı. Sayfayı yenileyip tekrar deneyin.",
+    "itemFieldsRequired": "Malzeme adı, kategori ve birim zorunludur."
+  },
+  "nav": {
+    "scan": "Tarama",
+    "myCustody": "Zimmetlerim",
+    "custodyBoard": "Zimmet Panosu",
+    "suppliers": "Tedarikçiler",
+    "purchaseInvoices": "Satın Alma Faturaları",
+    "serviceCosting": "Hizmet Maliyeti",
+    "pro": {
+      "overview": "Genel Bakış",
+      "stock": "Stok Yönetimi",
+      "lots": "Lot / Seri / SKT",
+      "scan": "QR / Barkod İşlemleri",
+      "custody": "Zimmet ve Depo",
+      "suppliers": "Tedarikçiler",
+      "purchaseInvoices": "Satın Alma",
+      "purchaseSuggestions": "Satın Alma Önerileri",
+      "serviceCosting": "Maliyet & Kârlılık",
+      "consumptionReport": "Tüketim Raporu",
+      "abcClassification": "ABC Sınıflandırması",
+      "riskAnalysis": "Risk Analizi",
+      "upsell": "Stok ve Tedarik Pro"
+    }
+  },
+  "scan": {
+    "title": "Tarama",
+    "subtitle": "Barkod veya kare kodu okutun; her tarama listeye eklenir, tek bir işlemle tümüne uygulayın.",
+    "inputLabel": "Tarama alanı",
+    "inputPlaceholder": "Barkod okutun veya kodu yazıp Enter'a basın",
+    "lastScanned": "Son okutulan: {{code}}",
+    "sourceKeyboard": "Barkod Okuyucu",
+    "sourceCamera": "Kamera",
+    "sessionCount": "{{count}} ürün tarandı",
+    "sessionCount_plural": "{{count}} ürün tarandı",
+    "clearAll": "Listeyi Temizle",
+    "empty": "Henüz tarama yapılmadı. Okuyucuyla okutun veya kamerayı kullanın.",
+    "resolving": "Sorgulanıyor...",
+    "duplicateWarning": "Bu ürün bu oturumda zaten tarandı.",
+    "transferred": "Aktarıldı.",
+    "bulkActionPrompt": "{{count}} taranan ürün için bir işlem seçin",
+    "bulkActionPrompt_plural": "{{count}} taranan ürün için bir işlem seçin",
+    "actions": {
+      "assignToMe": "Bana Zimmetle",
+      "initiateReturn": "İade Başlat",
+      "receiveReturn": "İadeyi Depoya Al",
+      "selectPractitioner": "Uygulayıcı seçin",
+      "handoverToPractitioner": "Uygulayıcıya Teslim Et",
+      "selectStaffTarget": "Personel seçin",
+      "transferToStaff": "Personele Transfer Et",
+      "stockIn": "Stok Girişi",
+      "stockOut": "Stok Çıkışı",
+      "stockAdjust": "Stok Düzeltme",
+      "itemDetail": "Ürün Detayı",
+      "assignToStaff": "Personele Zimmetle"
+    },
+    "errors": {
+      "codeNotFound": "Bu kod tanınmadı. Barkodu kontrol edip tekrar deneyin.",
+      "ambiguousSerial": "Bu seri numarası birden fazla üründe kayıtlı. Lütfen ürünü de tarayarak veya elle seçerek tekrar deneyin."
+    },
+    "camera": {
+      "starting": "Kamera başlatılıyor...",
+      "scanning": "Taranıyor...",
+      "fallbackActive": "Uyumluluk modu — yalnızca QR ve Data Matrix okunur",
+      "unsupported": "Bu tarayıcı kamera erişimini desteklemiyor. Kodu aşağıya elle girebilirsiniz.",
+      "denied": "Kamera izni verilmedi. Tarayıcı/site izinlerinden kameraya izin verin. Kodu aşağıya elle de girebilirsiniz.",
+      "error": "Kamera başlatılamadı. Kodu aşağıya elle girebilirsiniz.",
+      "decoderUnavailable": "Kamera açılabiliyor ancak bu tarayıcıda kod okuma özelliği kullanılamıyor. Kodu aşağıya elle girebilirsiniz.",
+      "manualPlaceholder": "Kodu elle yazın",
+      "manualSubmit": "Taramaya Ekle",
+      "locked": "Tarama kilitlendi"
+    },
+    "identifiedNoCustody": "Ürün tanımlandı ancak zimmet takibinde değil (adet bazlı stok).",
+    "scanAgain": "Tekrar Tara",
+    "mode": {
+      "groupLabel": "Tarama modu",
+      "single": "Tek Ürün",
+      "batch": "Çoklu Tarama"
+    },
+    "result": {
+      "itemOnlyDetail": "{{name}} · adet bazlı stok (zimmet takibinde değil).",
+      "notFoundTitle": "Bu barkod sistemde kayıtlı değil",
+      "createItem": "Yeni Malzeme Oluştur",
+      "errorTitle": "Bir hata oluştu",
+      "ambiguousSerialTitle": "Bu seri numarası birden fazla üründe kayıtlı",
+      "ambiguousSerialDescription": "Aynı seri numarası farklı ürünlere ait partilerde bulundu. Hangi ürüne ait olduğu emin olarak belirlenemez; lütfen ürünü de tarayarak veya elle seçerek tekrar deneyin."
+    },
+    "gs1": {
+      "sectionTitle": "Paket bilgisi (GS1/UDI)",
+      "gtin": "GTIN",
+      "lot": "Lot / Parti",
+      "manufactureDate": "Üretim tarihi",
+      "expiryDate": "Son kullanma tarihi",
+      "serial": "Seri no",
+      "unsupportedAi": "Pakette okunmayan bir alan var (AI {{ai}}). Yukarıdaki bilgiler doğrudur.",
+      "unmappedTitle": "GTIN tanımlı değil",
+      "unmappedDescription": "Paket okundu ancak bu GTIN bu şubede hiçbir ürüne bağlı değil. Ürünü siz seçin; tahmin edilmez.",
+      "resolveAction": "Ürünü Tanımla",
+      "mapToExisting": "Mevcut ürünle eşle",
+      "confirmMapping": "GTIN Eşle",
+      "createProduct": "Yeni Ürün Oluştur",
+      "mappingNotPermitted": "Ürün tanımlama yetkiniz yok. Depo sorumlusu veya şube yöneticisiyle iletişime geçin.",
+      "receiveAction": "Stok Girişi Yap",
+      "receiveTitle": "Stok Girişi Onayı",
+      "receiveOperatorHint": "Lot, üretim ve son kullanma bilgileri paketten okundu ve değiştirilemez. Yalnızca miktar, tedarikçi ve maliyet bilgisini siz girersiniz.",
+      "confirmReceive": "Girişi Onayla",
+      "receiveSucceeded": "Stok girişi kaydedildi.",
+      "receiveReplayed": "Bu giriş daha önce kaydedilmişti; tekrar eklenmedi.",
+      "labelCheck": {
+        "warning": "Son kullanma tarihi barkoddan okunamadı. Kutudaki LOT ve tarihi kontrol edin.",
+        "lotMatchQuestion": "Taranan LOT numarası kutudaki ile birebir aynı mı?",
+        "hasExpiryQuestion": "Kutuda bir son kullanma tarihi var mı?",
+        "blocked": "Bu taramadan stok girişi yapılamaz. Lütfen elle stok girişini kullanıp LOT ve son kullanma tarihini kutudan okuyarak girin.",
+        "openManualEntry": "Elle Stok Girişini Aç"
+      },
+      "fields": {
+        "quantity": "Miktar",
+        "supplier": "Tedarikçi",
+        "unitCost": "Birim maliyet",
+        "notes": "Not"
+      },
+      "errors": {
+        "invalidGtin": "GTIN geçersiz (kontrol hanesi tutmuyor). Paketi tekrar okutun.",
+        "gtinAlreadyMapped": "Bu GTIN bu şubede başka bir ürüne bağlı.",
+        "itemGtinConflict": "Bu ürün zaten farklı bir GTIN ile eşleşmiş. Ürün formundan güncelleyin.",
+        "duplicateSerial": "Bu seri numarası bu ürün için zaten kayıtlı.",
+        "requestIdConflict": "Bu onay anahtarı farklı bir giriş için kullanılmış.",
+        "quantityInvalid": "Miktar sıfırdan büyük olmalı.",
+        "lotDataRequired": "Bu ürün lot takipli; lot numarası ve son kullanma tarihi zorunlu.",
+        "serialDataRequired": "Bu ürün seri takipli; seri numarası zorunlu.",
+        "serializedQuantityInvalid": "Seri takipli üründe miktar 1 olmalı.",
+        "permissionDenied": "Bu işlem için yetkiniz yok.",
+        "selectProduct": "Önce bir ürün seçin.",
+        "labelVerificationRequired": "Son kullanma tarihi barkoddan okunamadı; önce LOT ve tarihi kutudan kontrol edin veya elle stok girişini kullanın.",
+        "generic": "İşlem tamamlanamadı. Tekrar deneyin."
+      }
+    },
+    "hibc": {
+      "sectionTitle": "Paket bilgisi (HIBC/HIBCC)",
+      "lic": "Üretici kodu (LIC)",
+      "pcn": "Ürün/katalog no (PCN)",
+      "unitOfMeasure": "Ölçü birimi kodu",
+      "lot": "Lot / Parti",
+      "serial": "Seri no",
+      "manufactureDate": "Üretim tarihi",
+      "expiryDate": "Son kullanma tarihi",
+      "quantity": "Paket miktarı",
+      "unmappedTitle": "HIBC kimliği tanımlı değil",
+      "unmappedDescription": "Paket okundu ancak bu HIBC kimliği (LIC+PCN+ölçü birimi) bu şubede hiçbir ürüne bağlı değil. Ürünü siz seçin; tahmin edilmez.",
+      "resolveAction": "Ürünü Tanımla",
+      "mapToExisting": "Mevcut ürünle eşle",
+      "confirmMapping": "HIBC Kimliğini Eşle",
+      "createProduct": "Yeni Ürün Oluştur",
+      "mappingNotPermitted": "Ürün tanımlama yetkiniz yok. Depo sorumlusu veya şube yöneticisiyle iletişime geçin.",
+      "errors": {
+        "invalidHibc": "HIBC mesajı çözümlenemedi. Paketi tekrar okutun.",
+        "hibcAlreadyMapped": "Bu HIBC kimliği bu şubede başka bir ürüne bağlı.",
+        "itemProductIdConflict": "Bu ürün zaten farklı bir kimlikle eşleşmiş. Ürün formundan güncelleyin.",
+        "permissionDenied": "Bu işlem için yetkiniz yok.",
+        "selectProduct": "Önce bir ürün seçin.",
+        "generic": "İşlem tamamlanamadı. Tekrar deneyin."
+      }
+    }
+  },
+  "custody": {
+    "boardTitle": "Zimmet Panosu",
+    "boardSubtitle": "Her ürünün nerede ve kimde olduğunu görün.",
+    "mineTitle": "Zimmetlerim",
+    "mineSubtitle": "Şu anda üzerinizde bulunan ürünler.",
+    "mineEmpty": "Üzerinizde kayıtlı ürün yok.",
+    "empty": "Kayıt bulunamadı.",
+    "assignedDetail": {
+      "title": "Zimmetli Ürün",
+      "subtitle": "Bu ürün şu anda size zimmetli."
+    },
+    "warehouseMine": {
+      "tabTitle": "Elimdekiler",
+      "title": "Elimdeki Zimmetler",
+      "subtitle": "Şu anda üzerinizde bulunan ürünler.",
+      "empty": "Üzerinizde kayıtlı ürün yok.",
+      "actions": {
+        "transferToStaff": "Başka Personele Transfer Et",
+        "handoverToPractitioner": "Uygulayıcıya / Asistana Teslim Et",
+        "confirm": "Onayla"
+      },
+      "fields": {
+        "quantity": "Miktar (en fazla {{max}})"
+      }
+    },
+    "filters": {
+      "allLocations": "Tüm Konumlar",
+      "custodianSearch": "Zimmetli kişi ara...",
+      "itemSearch": "Ürüne göre filtrele",
+      "status": "Zimmet Durumu",
+      "allStatuses": "Tüm zimmet durumları",
+      "statuses": {
+        "open": "Halen zimmette",
+        "closed": "Kapanmış kayıtlar"
+      }
+    },
+    "fields": {
+      "location": "Konum",
+      "holder": "Zimmetli",
+      "units": "adet"
+    },
+    "locations": {
+      "WAREHOUSE": "Depo",
+      "STAFF": "Personelde",
+      "PRACTITIONER": "Uygulayıcıda",
+      "IN_TRANSIT": "Transfer Halinde",
+      "CONSUMED": "Kullanıldı",
+      "RETURN_PENDING": "İade Bekliyor",
+      "LOST": "Kayıp",
+      "DAMAGED": "Hasarlı",
+      "EXPIRED": "Süresi Dolmuş"
+    },
+    "holder": {
+      "person": "{{custodianName}}",
+      "location": {
+        "WAREHOUSE": "Depoda",
+        "STAFF": "Bir personelde",
+        "PRACTITIONER": "Bir uygulayıcıda",
+        "IN_TRANSIT": "Transfer halinde",
+        "CONSUMED": "Kullanıldı (zimmette değil)",
+        "RETURN_PENDING": "İade bekliyor",
+        "LOST": "Kayıp olarak işaretli",
+        "DAMAGED": "Hasarlı olarak işaretli",
+        "EXPIRED": "Süresi dolmuş"
+      }
+    },
+    "actions": {
+      "accept": "Teslim Al",
+      "consume": "Kullan",
+      "return": "İade Et",
+      "receiveReturn": "İadeyi Teslim Al",
+      "history": "Geçmiş"
+    },
+    "consume": {
+      "title": "Kullan - {{item}}",
+      "submit": "Kullanımı Kaydet",
+      "showAdvanced": "Harici referans ekle (opsiyonel)",
+      "hideAdvanced": "Ek alanları gizle",
+      "fields": {
+        "quantity": "Miktar (en fazla {{max}})",
+        "externalRefType": "Referans türü",
+        "externalRefId": "Referans kimliği",
+        "externalGroupRef": "Grup referansı"
+      },
+      "errors": {
+        "externalRefTypeRequired": "Referans kimliği girdiyseniz referans türünü de girin."
+      },
+      "externalRefTypePlaceholder": "örn. iş emri, talep, iş"
+    },
+    "fefo": {
+      "recommended": "Önerilen lot: {{lot}} · SKT: {{expiry}}",
+      "noExpiry": "SKT yok"
+    },
+    "transferModal": {
+      "title": "Personele Zimmetle",
+      "targetKindLabel": "Hedef türü",
+      "empty": "Bu malzeme için zimmetlenebilir depo stoğu veya transfere uygun kayıt bulunamadı.",
+      "selectAll": "Tümünü seç",
+      "deselectAll": "Seçimi kaldır",
+      "quantity": "{{count}} adet",
+      "quantity_plural": "{{count}} adet",
+      "quantityInputLabel": "Aktarılacak miktar (en fazla {{max}})",
+      "quantityInvalid": "Geçerli bir miktar girin: 1 ile {{max}} arasında bir sayı olmalı.",
+      "errors": {
+        "noClinic": "Transfer için önce tek bir şube seçmelisiniz.",
+        "noClinicHint": "Üst menüdeki şube seçiciden bir şube seçip tekrar deneyin.",
+        "loadFailed": "Transfere uygun kayıtlar yüklenirken hata oluştu.",
+        "transferFailed": "Transfer işlemi sırasında bir hata oluştu."
+      },
+      "success": {
+        "title": "Zimmet transferi başarıyla tamamlandı.",
+        "summary": "{{count}} parça {{name}} kişisine transfer edildi.",
+        "summary_plural": "{{count}} parça {{name}} kişisine transfer edildi.",
+        "summaryNoRecipient": "{{count}} parça transfer edildi.",
+        "summaryNoRecipient_plural": "{{count}} parça transfer edildi.",
+        "goToBoard": "Zimmet Panosuna Git"
+      },
+      "partialSuccessBanner": "Bazı kayıtlar transfer edildi, bazıları başarısız oldu. Aşağıdaki ayrıntılara bakın.",
+      "failedBanner": "Transfer başarısız oldu. Aşağıdaki kayıtları tekrar deneyebilirsiniz.",
+      "stockSource": {
+        "available": "Zimmetlenebilir depo stoğu: {{count}}",
+        "hint": "Bu miktarın henüz bir zimmet kaydı yok. Seçtiğiniz miktar, personele aktarılırken otomatik olarak zimmet kaydına dönüştürülür; toplam stok değişmez.",
+        "title": "Depo stoğundan zimmetle"
+      },
+      "rawStockPractitionerGuidance": {
+        "title": "Bu ürün için henüz zimmet kaydı yok, sadece depo stoğu var.",
+        "body": "Depo stoğu uygulayıcıya/asistana doğrudan devredilemez. Önce stoğu bir personele zimmetleyin (\"Personele Transfer Et\"), ardından zimmet kaydını Zimmet Panosu'ndan uygulayıcıya/asistana devredin.",
+        "switchToStaff": "Personele zimmetlemek için tıklayın"
+      },
+      "lot": {
+        "label": "Lot / Seri seçin",
+        "placeholder": "Lot seçin…",
+        "option": "{{identity}} · {{quantity}} adet uygun",
+        "noExpiry": "SKT yok",
+        "expiry": "SKT {{date}}",
+        "required": "Lot veya seri takipli üründe önce bir lot seçmelisiniz.",
+        "empty": "Bu üründe zimmete verilebilecek uygun lot bulunmuyor (tümü zimmetli, süresi geçmiş veya karantinada olabilir).",
+        "serializedNote": "Tekil ürün bölünemez; seçilen birim bir bütün olarak zimmetlenir."
+      }
+    },
+    "errors": {
+      "notHolder": "Bu ürün sizin zimmetinizde değil.",
+      "terminalLocation": "Bu ürün için işlem tamamlanmış durumda (kullanıldı/kayıp/hasarlı); bu durumdan çıkış yalnızca yönetici düzeltmesiyle mümkündür.",
+      "overrideReasonRequired": "Yönetici düzeltmesi için bir gerekçe girilmelidir.",
+      "consumeNotAllowed": "Bu rol stok kullanım işlemi yapamaz.",
+      "custodianRequired": "Bu konum için bir zimmetli kişi belirtilmelidir.",
+      "custodianNotAllowed": "Bu konum için zimmetli kişi belirtilemez.",
+      "parcelNotFound": "Ürün bulunamadı.",
+      "generic": "İşlem sırasında bir hata oluştu.",
+      "invalidTransferQuantity": "Geçersiz miktar. Miktar sıfırdan büyük ve mevcut miktardan küçük ya da eşit olmalı.",
+      "serializedNotSplittable": "Seri numaralı bir ürün kısmi olarak transfer edilemez.",
+      "itemNotFound": "Ürün bu şubede bulunamadı.",
+      "insufficientWarehouseStock": "Zimmetlenebilir depo stoğu yetersiz. Sayfayı yenileyip güncel miktarla tekrar deneyin.",
+      "assignmentRequestConflict": "Bu işlem anahtarı başka bir ürün için kullanılmış. Lütfen işlemi yeniden başlatın.",
+      "stockAssignmentRequiresBatch": "Lot veya seri takipli üründe önce zimmetlenecek lotu seçin — sistem lotu kendisi tahmin etmez.",
+      "stockAssignmentBatchNotApplicable": "Bu ürün miktar bazlı takip edilir; lot seçimi yapılamaz.",
+      "batchNotFound": "Seçilen lot bu şubede veya bu üründe bulunamadı.",
+      "batchNotAssignable": "Bu lot zimmete verilemez (karantina, geri çağırma veya tükenmiş durumda).",
+      "serializedBatchNotSingleUnit": "Bu seri kaydı tek bir fiziksel birim değil; zimmetlenirse tekil ürün kuralı bozulur. Kaydı düzeltmeden devam edilemez.",
+      "batchExpired": "Bu lotun son kullanma tarihi geçmiş; zimmete verilemez.",
+      "locationTransferNotWarehouseCustody": "Bu ürün şu anda depoda değil, bir kişide zimmetli; rafı buradan değiştirilemez.",
+      "locationTransferSourceUnknown": "Bu parçanın fiziksel rafı bilinmiyor, bu yüzden nereden taşındığı belirtilemez.",
+      "locationTransferSourceMismatch": "Bu parça zaten taşınmış. Sayfayı yenileyip tekrar deneyin.",
+      "locationTransferSameLocation": "Kaynak ve hedef konum farklı olmalıdır.",
+      "locationTransferDestinationNotFound": "Hedef konum bulunamadı.",
+      "locationTransferDestinationInactive": "Hedef konum pasif olduğu için transfer kabul edemez.",
+      "locationTransferRequestConflict": "Bu istek daha önce farklı bir transfer için kullanıldı. Lütfen yeniden başlatın.",
+      "overrideNotAllowed": "Yönetici düzeltmesi için yetkiniz yok.",
+      "consumedCannotReturn": "Kullanılmış bir ürün depoya geri döndürülemez.",
+      "handoverRequiresCustodied": "Devir yalnızca bir kişinin zimmetindeki üründen yapılabilir.",
+      "insufficientCustodyQuantity": "Zimmetteki miktar yetersiz. Sayfayı yenileyip güncel miktarla tekrar deneyin.",
+      "notALossReport": "Bu kayıt onay bekleyen bir kayıp/hasar bildirimi değil.",
+      "custodianNotInClinic": "Seçilen kişi bu şubede zimmet alamaz.",
+      "quantityPrecisionInvalid": "Miktar bu birim için izin verilen ondalık hassasiyeti aşıyor.",
+      "alreadyWrittenOff": "Bu ürün zaten stoktan düşülmüş; tekrar düşülemez.",
+      "cannotTransferToSelf": "Zimmet zaten sizde; kendinize transfer edilemez.",
+      "transferTargetNotEligible": "Seçilen kişi zimmet transferi alamaz.",
+      "handoverTargetNotEligible": "Seçilen kişi devir teslim alamaz; uygulayıcı veya asistan seçin.",
+      "recordIdsRequired": "En az bir ürün seçin.",
+      "recipientRequired": "Alıcı kişiyi seçin.",
+      "reasonRequired": "Bir gerekçe girin.",
+      "requestFieldRequired": "İşlem için gerekli bilgiler eksik. Sayfayı yenileyip tekrar deneyin.",
+      "invalidLocationFilter": "Geçersiz konum filtresi.",
+      "linkageInvalid": "Harici referans geçersiz veya bu şubeye ait değil. Kontrol edip tekrar deneyin.",
+      "treatmentCaseNotFound": "Başvurulan kayıt bu şubede bulunamadı. Referansı kontrol edip tekrar deneyin."
+    },
+    "emptyFiltered": "Seçili filtrelerle eşleşen zimmet kaydı bulunamadı.",
+    "views": {
+      "summary": "Özet",
+      "detail": "Tekil kayıtlar"
+    },
+    "summary": {
+      "total": "Toplam: {{count}}",
+      "warehouse": "Depoda: {{count}}",
+      "assigned": "Zimmetli: {{count}}",
+      "inTransit": "Transferde: {{count}}",
+      "returnPending": "İade bekliyor: {{count}}",
+      "recordCount": "{{count}} fiziksel kayıt",
+      "drillDown": "Tekil kayıtlar",
+      "capped": "Listede en fazla 200 ürün gösterilir. Aradığınız ürün görünmüyorsa ürüne göre filtreleyin; filtre sunucuda uygulanır."
+    },
+    "analytics": {
+      "empty": "Gösterilecek veri yok.",
+      "composition": {
+        "title": "Depo / Zimmet / Karantina Dağılımı — Kayıt Sayısı",
+        "subtitle": "Bu grafik toplam stok miktarını GÖSTERMEZ. İzlenen (etiketlenmiş/zimmete alınmış) fiziksel kayıtların sayısına göredir — katalog stok miktarına göre değil.",
+        "unit": "kayıt",
+        "depoda": "Depoda",
+        "zimmette": "Zimmette",
+        "karantinada": "Karantinada"
+      },
+      "custodians": {
+        "title": "Zimmet Dağılımı — En Çok Zimmetli Kişiler",
+        "subtitle": "Şu anda aktif zimmeti olan ilk 5 kişi.",
+        "count": "Kayıt sayısı",
+        "other": "Diğer ({{count}})",
+        "unknown": "Bilinmeyen kullanıcı"
+      }
+    }
+  },
+  "batches": {
+    "viewBatches": "Lot / Seri Numaralarını Görüntüle",
+    "modalTitle": "Lotlar - {{item}}",
+    "empty": "Bu malzeme için kayıtlı lot/seri bulunamadı.",
+    "noLotOrSerial": "Lot/seri numarası yok",
+    "expiredBadge": "Süresi Doldu",
+    "expiringSoonBadge": "Süresi Yaklaşıyor",
+    "reportEmptyTitle": "Süresi yaklaşan veya dolan ürün yok.",
+    "reportEmptyDescription": "Önümüzdeki {{days}} gün içinde son kullanma tarihi dolacak lot bulunmuyor.",
+    "fields": {
+      "lotNo": "Lot No",
+      "serialNo": "Seri No",
+      "manufactureDate": "Üretim Tarihi",
+      "expiryDate": "Son Kullanma Tarihi",
+      "status": "Durum"
+    },
+    "errors": {
+      "loadFailed": "Lot bilgileri yüklenirken hata oluştu."
+    }
+  },
+  "suppliers": {
+    "title": "Tedarikçiler",
+    "subtitle": "Tedarikçi listesi ve iletişim bilgileri.",
+    "newSupplier": "Yeni Tedarikçi",
+    "createTitle": "Yeni Tedarikçi",
+    "editTitle": "Tedarikçiyi Düzenle",
+    "empty": "Henüz tedarikçi eklenmedi.",
+    "fields": {
+      "name": "Tedarikçi Adı",
+      "contactName": "Yetkili Kişi",
+      "phone": "Telefon",
+      "email": "E-posta",
+      "taxNumber": "Vergi No",
+      "taxOffice": "Vergi Dairesi",
+      "paymentTermDays": "Ödeme Vadesi (gün)",
+      "address": "Adres",
+      "isActive": "Aktif tedarikçi"
+    },
+    "errors": {
+      "nameRequired": "Tedarikçi adı zorunludur."
+    },
+    "emptyFiltered": "Seçili filtrelerle eşleşen tedarikçi bulunamadı.",
+    "filters": {
+      "searchPlaceholder": "Tedarikçi, yetkili veya vergi no ara...",
+      "status": "Durum",
+      "defaultStatus": "Aktif tedarikçiler",
+      "statuses": {
+        "active": "Aktif",
+        "inactive": "Pasif"
+      }
+    }
+  },
+  "warehouseLocations": {
+    "title": "Depolar ve Konumlar",
+    "subtitle": "Şubenizin fiziksel depo ve konumlarını yönetin.",
+    "nameLabel": "Konum Adı",
+    "namePlaceholder": "Örn. Ana Depo",
+    "addButton": "Konum Ekle",
+    "editButton": "Düzenle",
+    "saveButton": "Kaydet",
+    "cancelButton": "Vazgeç",
+    "deactivate": "Pasifleştir",
+    "activate": "Aktifleştir",
+    "setDefault": "Varsayılan Yap",
+    "defaultBadge": "Varsayılan",
+    "inactiveBadge": "Pasif",
+    "empty": "Henüz konum eklenmedi.",
+    "loadError": "Konumlar yüklenirken hata oluştu.",
+    "saveSuccess": "Kaydedildi.",
+    "saveError": "Kaydedilirken hata oluştu.",
+    "deactivateDefaultTooltip": "Varsayılan konum pasifleştirilemez. Önce başka bir konumu varsayılan yapın.",
+    "setDefaultInactiveTooltip": "Pasif bir konum varsayılan yapılamaz.",
+    "errors": {
+      "nameRequired": "Konum adı zorunludur.",
+      "nameDuplicate": "Bu isimde bir konum zaten var.",
+      "cannotDeactivateDefault": "Varsayılan konum pasifleştirilemez. Önce başka bir konumu varsayılan yapın.",
+      "locationInactive": "Pasif bir konum varsayılan yapılamaz.",
+      "locationNotFound": "Konum bulunamadı. Sayfayı yenileyip tekrar deneyin.",
+      "defaultConflict": "Varsayılan konum aynı anda başka biri tarafından değiştirildi. Sayfayı yenileyip tekrar deneyin."
+    }
+  },
+  "physicalCount": {
+    "title": "Fiziksel Sayım",
+    "subtitle": "Kontrollü bir sayım oturumuyla fiziksel stoğu sistemle eşleştirin.",
+    "startButton": "Sayım Başlat",
+    "listTitle": "Sayım Oturumları",
+    "empty": "Henüz sayım oturumu yok.",
+    "loadError": "Sayım oturumu yüklenirken bir hata oluştu.",
+    "openButton": "Aç",
+    "scopeClinic": "Şube geneli",
+    "scopeLocation": "Konum",
+    "varianceSummary": "{{total}} kalemden {{variant}} tanesinde fark var",
+    "status": {
+      "open": "Açık",
+      "submitted": "Gönderildi",
+      "approved": "Onaylandı",
+      "cancelled": "İptal Edildi"
+    },
+    "columns": {
+      "status": "Durum",
+      "scope": "Kapsam",
+      "creator": "Başlatan",
+      "startedAt": "Başlangıç",
+      "variance": "Fark"
+    },
+    "startForm": {
+      "title": "Yeni sayım başlat",
+      "notice": "Bir sayım oturumu açmak stoğu değiştirmez. Stok yalnızca sayım gönderilip onaylandıktan sonra düzeltilir.",
+      "scopeLabel": "Sayım kapsamı",
+      "scopeClinic": "Şube geneli",
+      "scopeLocation": "Belirli bir konum",
+      "locationLabel": "Konum",
+      "locationPlaceholder": "Bir konum seçin...",
+      "locationScopeWarning": "Konum bazlı sayımlar şu an yalnızca bu konuma atfedilen lot/seri takipli stoğu kapsar. Basit miktar takipli kalemlerin konum bilgisi olmadığından bu kapsamda sayılamaz.",
+      "categoryLabel": "Kategori filtresi (opsiyonel)",
+      "categoryPlaceholder": "örn. sarf malzeme",
+      "notesLabel": "Notlar (opsiyonel)",
+      "submitButton": "Sayımı Başlat",
+      "errors": {
+        "locationRequired": "Konum bazlı bir sayım için konum seçin.",
+        "locationInactive": "Pasif bir konum sayılamaz.",
+        "startError": "Sayım başlatılırken bir hata oluştu."
+      }
+    },
+    "workspace": {
+      "title": "Sayım Alanı",
+      "scanTitle": "Tarama",
+      "cameraButton": "Kamera ile Tara",
+      "cameraCloseButton": "Kamerayı Kapat",
+      "manualEntryTitle": "Manuel Giriş",
+      "itemLabel": "Kalem",
+      "itemPlaceholder": "Kalem ara...",
+      "batchLabel": "Lot/Seri (varsa)",
+      "batchPlaceholder": "Lot/seri seçin",
+      "batchLoadError": "Lot/seri listesi yüklenemedi.",
+      "batchNoEligible": "Bu kalem için uygun lot/seri bulunamadı.",
+      "batchOptionQuantity": "{{count}} adet",
+      "countedLabel": "Sayılan miktar",
+      "saveLine": "Kaydet",
+      "lineSaved": "Sayım kaydedildi.",
+      "scanSuccess": "Tarama kaydedildi.",
+      "progressTitle": "Sayılan kalemler ({{count}}, {{variant}} tanesinde fark var)",
+      "noLines": "Henüz sayılan kalem yok.",
+      "columns": {
+        "item": "Kalem",
+        "batch": "Lot/Seri",
+        "expected": "Beklenen",
+        "counted": "Sayılan",
+        "difference": "Fark"
+      },
+      "submitReasonLabel": "Mutabakat nedeni (sıfır olmayan fark için zorunlu)",
+      "submitNotice": "Gönderme, sayımı düzenlemeye kapatır. Bir onaylayıcı onaylayana kadar stok değişmez.",
+      "submitButton": "Sayımı Gönder",
+      "submitSuccess": "Sayım gönderildi.",
+      "cancelButton": "Sayımı İptal Et",
+      "cancelConfirm": "Bu sayım oturumu iptal edilsin mi? Bu işlem geri alınamaz.",
+      "varianceSummary": "{{count}} kalemde beklenen miktardan fark var.",
+      "approveNotice": "Onaylamak, farkı olan her kalem için bir stok düzeltmesi işler. Bu işlem geri alınamaz.",
+      "approveConfirm": "Bu sayım onaylanıp sonuçtaki stok düzeltmeleri işlensin mi?",
+      "approveButton": "Onayla",
+      "approveSuccess": "Sayım onaylandı.",
+      "approveRestricted": "Bu sayımı yalnızca yetkili bir onaylayıcı onaylayabilir.",
+      "approvedNotice": "Bu sayım onaylanmıştır. Salt okunurdur.",
+      "errors": {
+        "itemNotFound": "Kalem bu şubede bulunamadı.",
+        "batchNotFound": "Bu kalem için lot/seri partisi bulunamadı.",
+        "batchRequired": "Bu kalem için lot/seri partisi belirtilmelidir.",
+        "batchNotApplicable": "Bu kalem lot/seri takipli değildir; parti girmeyin.",
+        "categoryMismatch": "Bu kalem sayımın kategori filtresinin dışındadır.",
+        "locationUnsupportedTracking": "Bu kalemin konum bilgisi yoktur ve konum bazlı bir oturumda sayılamaz.",
+        "locationMismatch": "Bu lot/seri bu konuma atfedilmemiştir.",
+        "quantityInvalid": "Geçerli, negatif olmayan bir sayılan miktar girin.",
+        "serializedQuantityInvalid": "Seri numaralı bir parti tam olarak bir fiziksel birimi temsil eder; sayılan miktar 0 (eksik) veya 1 (mevcut) olmalıdır.",
+        "scanUnresolved": "Bu kod tanınmadı. Lot numarasını doğrudan okutmak/yazmak yerine kalemi seçip aşağıdaki lot listesinden seçim yapın.",
+        "invalidState": "Bu sayım oturumu artık düzenlenemez.",
+        "reasonRequired": "Sıfır olmayan bir fark için mutabakat nedeni gereklidir.",
+        "stale": "Bu sayım başladığından beri stok değişti. Etkilenen kalem(ler)i yeniden sayıp tekrar deneyin.",
+        "custodyConflict": "Bu azalma, aktif bir zimmet kaydının elinde bulunan stoğu kaldırır. Önce zimmeti çözümleyin.",
+        "locationAdjustmentUnsupported": "Farkı olan konum bazlı bir sayım için otomatik mutabakat desteklenmiyor. Zimmet araçlarıyla mutabakat yapın veya şube geneli bir sayım çalıştırın.",
+        "generic": "Bir hata oluştu."
+      }
+    }
+  },
+  "purchaseInvoices": {
+    "loadFailed": "Satın alma faturaları yüklenemedi. Lütfen tekrar deneyin.",
+    "title": "Satın Alma Faturaları",
+    "subtitle": "Fatura taslakları, onay ve iptal.",
+    "newDraft": "Yeni Taslak",
+    "createDraft": "Taslak Oluştur",
+    "selectSupplier": "Tedarikçi seçin",
+    "noLines": "Henüz kalem eklenmedi.",
+    "addLine": "+ Satır Ekle",
+    "saveDraft": "Taslağı Kaydet",
+    "approve": "Onayla",
+    "cancel": "İptal Et",
+    "confirmCancel": "İptali Onayla",
+    "cancelReasonLabel": "İptal Gerekçesi",
+    "approvedNotice": "Bu fatura onaylandı ve stoğa işlendi; artık düzenlenemez.",
+    "cancelledNotice": "Bu fatura iptal edildi.",
+    "empty": "Henüz fatura oluşturulmadı.",
+    "fields": {
+      "supplier": "Tedarikçi",
+      "invoiceNo": "Fatura No",
+      "invoiceDate": "Fatura Tarihi",
+      "total": "Toplam",
+      "status": "Durum",
+      "lineTotal": "Satır Toplamı",
+      "unitPrice": "Birim Fiyat",
+      "item": "Ürün",
+      "lineSubtotal": "Satır Tutarı",
+      "vatRate": "KDV Oranı",
+      "vatAmount": "KDV Tutarı",
+      "subtotal": "Ara Toplam",
+      "vatTotal": "KDV Toplamı",
+      "grandTotal": "Genel Toplam",
+      "items": "Ürünler"
+    },
+    "moreItems": "+{{count}} ürün",
+    "status": {
+      "draft": "Taslak",
+      "approved": "Onaylandı",
+      "cancelled": "İptal Edildi"
+    },
+    "errors": {
+      "supplierRequired": "Bir tedarikçi seçmelisiniz.",
+      "approveFailed": "Onaylama sırasında hata oluştu.",
+      "cancelFailed": "İptal sırasında hata oluştu.",
+      "invoiceNoRequired": "Fatura numarası zorunludur.",
+      "lineRequired": "En az bir malzeme seçmelisiniz.",
+      "lotNoRequired": "Lot takipli üründe lot numarası zorunludur.",
+      "serializedWholeUnits": "Tekil ürün takibinde miktar tam sayı olmalıdır; yarım birim alınamaz.",
+      "serialDuplicate": "Aynı seri numarası iki farklı birime verilemez: {{serial}}",
+      "incompleteLine": "Ürünü seçilmemiş bir satır var. Ürünü seçin veya satırı kaldırın.",
+      "lineQuantity": "\"{{item}}\" için miktar 0'dan büyük olmalı.",
+      "linePrice": "\"{{item}}\" için birim alış fiyatı girin (0 olabilir, boş olamaz).",
+      "duplicateItem": "\"{{item}}\" birden fazla satırda. Miktar takipli bir ürün için satırları birleştirin.",
+      "duplicateLot": "\"{{item}}\" ürününün \"{{lot}}\" lot numarası birden fazla satırda.",
+      "notFound": "Fatura bulunamadı.",
+      "notDraft": "Bu fatura artık taslak değil; değişiklik yapılamaz.",
+      "alreadyCancelled": "Bu fatura zaten iptal edilmiş.",
+      "lotNumberRequiredApproval": "{{item}} lot ile takip edilmektedir. Onaylamadan önce bu satır için Lot / Parti No girin.",
+      "serialNumberRequiredApproval": "{{item}} seri numarası ile takip edilmektedir. Onaylamadan önce bu satır için seri numarası girin.",
+      "cancellationStockShortfall": "İptal edilemiyor: bu faturayla alınan stoğun bir kısmı zaten kullanılmış.",
+      "cancelReasonRequired": "İptal için bir gerekçe girmelisiniz.",
+      "manufactureAfterExpiry": "\"{{item}}\" için üretim tarihi, son kullanma tarihinden sonra olamaz.",
+      "traceabilityInvalid": "Bu satırın lot numarası, seri numarası veya tarihleri geçersiz — değerleri kontrol edip tekrar deneyin.",
+      "generic": "İşlem sırasında bir hata oluştu.",
+      "itemInactive": "Bu ürün pasif olduğu için yeni alış işleminde kullanılamaz. Ürünü aktifleştirin veya başka bir ürün seçin.",
+      "fieldsRequired": "Tedarikçi, fatura numarası ve fatura tarihi zorunludur.",
+      "numberDuplicate": "Bu tedarikçi için aynı fatura numarasıyla kayıtlı bir fatura zaten var.",
+      "referenceInvalid": "Faturadaki tedarikçi veya ürün bu şubede bulunamadı. Sayfayı yenileyip tekrar deneyin.",
+      "documentInvalid": "Eklenen fatura belgesi geçersiz. Belgeyi yeniden yükleyip tekrar deneyin.",
+      "locationInactive": "Seçilen teslim alma konumu pasif. Aktif bir konum seçin.",
+      "serialCountMismatch": "Tekil ürün takibinde her birim için bir seri numarası girişi olmalı: {{expected}} birim bekleniyordu, {{received}} giriş var.",
+      "lineInvalid": "Faturadaki bir satır geçersiz — değerleri kontrol edip tekrar deneyin."
+    },
+    "lotSourcing": {
+      "existingLotLabel": "Mevcut lottan doldur",
+      "existingLotPlaceholder": "Lot numarası ara...",
+      "existingLotEmpty": "Bu ürün için kayıtlı lot bulunamadı.",
+      "existingLotSublabel": "SKT {{expiry}}",
+      "existingLotSublabelFull": "SKT {{expiry}} · üretim {{manufacture}}",
+      "existingLotSublabelManufactureOnly": "üretim {{manufacture}}",
+      "scanButton": "Kod Tara",
+      "applied": "Taranan paket verisi bu satıra uygulandı.",
+      "errors": {
+        "itemMismatch": "Taranan kod bu satırdaki üründen farklı bir ürüne ait; lot bilgisi uygulanmadı.",
+        "decodeFailed": "Kod okunamadı. Lot bilgilerini elle girebilir veya tekrar tarayabilirsiniz.",
+        "noLotData": "Taranan kodda lot, üretim veya son kullanma bilgisi bulunamadı."
+      }
+    },
+    "starterLineHint": "Bir taslak en az bir kalemle oluşturulmalıdır; diğer kalemleri daha sonra ekleyebilirsiniz.",
+    "serials": {
+      "title": "Seri numaraları ({{count}} adet)",
+      "hint": "Her fiziksel ürün için bir satır. Üretici seri numarası yoksa satırı boş bırakın — NoraStock o birime kendi kalıcı kimliğini verir, sahte bir üretici seri numarası uydurmaz.",
+      "slotLabel": "{{index}}. birimin seri numarası",
+      "slotPlaceholder": "{{index}}. birim — üretici seri no (opsiyonel)"
+    },
+    "newInvoice": "Yeni Alış Faturası",
+    "noSuppliers": "Henüz tedarikçi eklenmemiş",
+    "selectItem": "Ürün seçiniz",
+    "removeLine": "{{index}}. satırı kaldır",
+    "lineItemLabel": "{{index}}. satır ürünü",
+    "lineQuantityLabel": "{{index}}. satır miktarı",
+    "lineUnitPriceLabel": "{{index}}. satır birim alış fiyatı",
+    "lineVatRateLabel": "{{index}}. satır KDV oranı",
+    "priceSuggestedFrom": "Son onaylı alış fiyatı ({{invoiceNo}} numaralı faturadan). Düzenleyebilirsiniz.",
+    "emptyFiltered": "Seçili filtrelerle eşleşen fatura bulunamadı.",
+    "sections": {
+      "header": "Fatura Bilgileri",
+      "lines": "Fatura Kalemleri"
+    },
+    "filters": {
+      "searchPlaceholder": "Fatura no veya tedarikçi ara...",
+      "allSuppliers": "Tüm tedarikçiler",
+      "allStatuses": "Tüm durumlar",
+      "amountMin": "Min. tutar",
+      "amountMax": "Maks. tutar"
+    },
+    "editLine": "{{index}}. satırı düzenle",
+    "editLineButton": "Düzenle",
+    "lineDialog": {
+      "addTitle": "Kalem Ekle",
+      "editTitle": "Kalemi Düzenle",
+      "save": "Kalemi Kaydet",
+      "lastLineHint": "Faturada en az bir kalem kalmalıdır."
+    },
+    "deleteLineConfirm": {
+      "title": "Kalem silinsin mi?",
+      "body": "“{{item}}” kalemi bu taslak faturadan kaldırılacak. Fatura onaylanana kadar stok etkilenmez.",
+      "confirm": "Sil"
+    },
+    "inactiveLineHint": "Bu ürün pasif. Faturayı onaylamadan önce ürünü aktifleştirin veya satırı silin."
+  },
+  "serviceCosting": {
+    "title": "Maliyet & Kârlılık",
+    "subtitle": "Hizmet başına malzeme, işçilik ve genel gider maliyeti ile kârlılık.",
+    "empty": "Maliyet verisi bulunamadı.",
+    "lossMakingCount": "{{count}} hizmet zarar ediyor.",
+    "lossMakingCount_plural": "{{count}} hizmet zarar ediyor.",
+    "fields": {
+      "service": "Hizmet",
+      "materialCost": "Malzeme",
+      "laborCost": "İşçilik",
+      "overheadCost": "Genel Gider",
+      "totalCost": "Toplam Maliyet",
+      "price": "Fiyat",
+      "margin": "Kâr Marjı"
+    },
+    "errors": {
+      "loadFailed": "Maliyet verileri yüklenirken hata oluştu."
+    },
+    "periodScopeHint": "Tarih aralığı yalnızca üstteki özet ve grafikleri etkiler; alttaki birim maliyet tablosu dönemden bağımsızdır.",
+    "currentTariffNotice": "Dönem kârlılığı, tamamlanan işlem sayısı ile BUGÜNKÜ tarife fiyatı/maliyeti çarpılarak hesaplanır. Fiyat kaydı her işlem üzerinde saklanır; ancak bu rapor, tamamlanma anında kaydedilen fiyat yerine kasıtlı olarak GÜNCEL tarifeyi kullanır, bu nedenle fiyatı sonradan değişen bir hizmetin geçmişi de yeni fiyatla görünür. Yalnızca şube para biriminde fiyatlanan hizmetler dahil edilir.",
+    "nonComparableNotice": "{{count}} hizmetin şube para biriminde güncel fiyatı yok (fiyat eksik veya farklı para birimi); bu toplamlara dahil edilmedi — sıfır gelir olarak sayılmaz. Para birimi dönüşümü uygulanmaz.",
+    "unitTableTitle": "Birim Maliyet ve Kârlılık",
+    "unitTableHint": "Hizmet başına tek birim ekonomisi — güncel tarifeye göre, dönemden bağımsız.",
+    "kpis": {
+      "revenue": "Toplam Ciro",
+      "cost": "Toplam Maliyet",
+      "grossProfit": "Brüt Kâr",
+      "marginRate": "Brüt Marj",
+      "procedureCount": "{{count}} tamamlanan işlem",
+      "marginUndefined": "Ciro olmadan marj tanımsızdır"
+    },
+    "charts": {
+      "tooltipProfit": "Brüt kâr ({{count}} işlem)",
+      "tooltipCost": "Toplam maliyet ({{count}} işlem)",
+      "trend": {
+        "title": "Ciro / Maliyet / Brüt Kâr Trendi"
+      },
+      "marginTrend": {
+        "title": "Brüt Marj Trendi"
+      },
+      "mostProfitable": {
+        "title": "En Kârlı İşlemler"
+      },
+      "highestCost": {
+        "title": "En Yüksek Maliyetli İşlemler"
+      }
+    }
+  },
+  "proDashboard": {
+    "title": "Stok ve Tedarik Pro",
+    "subtitle": "Stok ve tedarik için operasyonel ve finansal kontrol merkezi.",
+    "generatedAt": "Güncelleme: {{date}}",
+    "errors": {
+      "generic": "Kontrol paneli yüklenirken hata oluştu."
+    },
+    "quickActions": {
+      "newItem": "Yeni Stok Kalemi",
+      "importExcel": "Excel'den İçe Aktar",
+      "scan": "Tara",
+      "custodyTransfer": "Personele Zimmetle",
+      "custodyOverview": "Zimmet Geçmişi",
+      "newPurchaseInvoice": "Yeni Alış Faturası",
+      "newSupplier": "Yeni Tedarikçi",
+      "reviewCriticalStock": "Kritik Stoğu İncele",
+      "printLabels": "Etiket Yazdır",
+      "manageLocations": "Depo/Konumları Yönet",
+      "physicalCount": "Fiziksel Sayım",
+      "locationTransfer": "Raflar Arası Taşı",
+      "riskAnalysis": "Risk Analizi"
+    },
+    "kpis": {
+      "totalInventoryValue": "Toplam Stok Değeri",
+      "criticalStockItemCount": "Kritik Stok Kalemi",
+      "expiringLotsWithin60Days": "60 Gün İçinde SKT Dolan Lotlar",
+      "openSupplierPayable": "Açık Tedarikçi Borcu",
+      "consumptionCostThisMonth": "Bu Ay Tüketim Maliyeti",
+      "activeCustodyCount": "Aktif Zimmet Kaydı"
+    },
+    "charts": {
+      "empty": "Bu dönemde hareket yok.",
+      "locked": "Rolünüz için görünür değil.",
+      "consumptionTrend": {
+        "title": "Aylık Tüketim Trendi",
+        "treatmentUse": "Hizmet Kullanımı",
+        "other": "Diğer",
+        "cost": "Maliyet",
+        "viewReport": "Tüketim raporunu aç"
+      },
+      "topConsumedItems": {
+        "title": "En Çok Tüketilen Kalemler",
+        "quantity": "Miktar",
+        "viewAbcClassification": "ABC sınıflandırmasını aç"
+      },
+      "profitability": {
+        "title": "Hizmet Kârlılığı (İlk 5)",
+        "empty": "Bu dönemde maliyet verisi olan tamamlanmış hizmet yok."
+      },
+      "supplierPurchasing": {
+        "title": "Tedarikçi Satın Alımları",
+        "total": "Toplam"
+      }
+    },
+    "actionCenter": {
+      "title": "Aksiyon Merkezi",
+      "criticalStock": "Kritik Stok",
+      "expiringLots": "SKT'si Yaklaşan Lotlar",
+      "recalledOrQuarantined": "Geri Çağrılan / Karantinadaki",
+      "pendingPurchaseInvoices": "Bekleyen Alış Faturaları",
+      "activeCustody": "Aktif Zimmet"
+    },
+    "created": {
+      "item": "Stok kalemi oluşturuldu.",
+      "supplier": "Tedarikçi oluşturuldu.",
+      "purchaseInvoice": "Alış faturası taslağı oluşturuldu. Stok girişi için Satın Alma ekranından onaylayın.",
+      "import": "Excel içe aktarma tamamlandı."
+    }
+  },
+  "lotAlerts": {
+    "title": "Lot Uyarıları",
+    "subtitle": "SKT'si yaklaşan, geri çağrılan veya karantinaya alınan lotlar.",
+    "lotOrSerial": "Lot / Seri No.",
+    "empty": "Bu kategoride kayıt yok.",
+    "truncated": "İlk 100 kayıt gösteriliyor — daha fazlası için kalem bazında filtreleyin.",
+    "tabs": {
+      "expiringSoon": "SKT Yaklaşan",
+      "recalled": "Geri Çağrılan",
+      "quarantined": "Karantinada"
+    },
+    "emptyFiltered": "Seçili filtrelerle eşleşen lot/seri kaydı bulunamadı.",
+    "presets": {
+      "30": "30 Gün İçinde",
+      "60": "60 Gün İçinde",
+      "90": "90 Gün İçinde",
+      "expired": "Süresi Geçmiş"
+    },
+    "statuses": {
+      "active": "Aktif",
+      "quarantined": "Karantinada",
+      "recalled": "Geri Çağrıldı",
+      "depleted": "Tükendi",
+      "expired": "Süresi Geçmiş"
+    },
+    "filters": {
+      "searchPlaceholder": "Ürün, lot no veya seri no ara...",
+      "status": "Lot Durumu",
+      "allStatuses": "Tüm lot durumları"
+    },
+    "actions": {
+      "reasonLabel": "Gerekçe",
+      "reasonLabelOptional": "Gerekçe (opsiyonel)",
+      "errors": {
+        "generic": "İşlem sırasında bir hata oluştu."
+      },
+      "quarantine": {
+        "button": "Karantinaya Al",
+        "title": "Lotu Karantinaya Al",
+        "confirm": "Bu lot karantinaya alınacak; karantinadaki bir lottan zimmet veya tüketim yapılamaz. Bir gerekçe girin.",
+        "confirmButton": "Karantinaya Al"
+      },
+      "release": {
+        "button": "Karantinadan Çıkar",
+        "title": "Karantinadan Çıkar",
+        "confirm": "Bu lot yeniden aktif duruma alınacak; miktar ve zimmet kayıtları değişmez, yalnızca lot durumu güncellenir. Bir gerekçe girin.",
+        "confirmButton": "Serbest Bırak"
+      },
+      "recall": {
+        "button": "Geri Çağır",
+        "title": "Lotu Geri Çağır",
+        "confirm": "Bu lot geri çağrılacak; halihazırda zimmetli tüm parçalar için geri çağırma kaydı oluşturulur. Bu işlem geri alınamaz.",
+        "referenceLabel": "Geri Çağırma Referansı",
+        "confirmButton": "Geri Çağır"
+      }
+    }
+  },
+  "proUpsell": {
+    "title": "Stok ve Tedarik Pro",
+    "description": "Şube stoğunuz için kontrol paneli, lot/SKT takibi, zimmet ve depo yönetimi ile tedarikçi/satın alma araçları.",
+    "features": {
+      "dashboard": "Kritik stok ve SKT uyarılarıyla canlı bir kontrol paneli",
+      "lots": "Lot, seri numarası ve son kullanma tarihi takibi",
+      "custody": "Zimmet zinciri takibi — şu anda kimde ne var",
+      "procurement": "Tedarikçi yönetimi, alış faturaları ve hizmet maliyeti ve kârlılığı"
+    },
+    "activationNote": "Bu modülü şubeniz için etkinleştirmek üzere platform yöneticinizle iletişime geçin."
+  },
+  "purchaseSuggestions": {
+    "title": "Satın Alma Önerileri",
+    "subtitle": "Minimum stokun altına inen ürünler ve önerilen sipariş miktarı",
+    "noAutoOrderNotice": "Bu ekran hiçbir sipariş vermez. Öneriyi kabul ettiğinizde yalnızca taslak satın alma faturası formu, bu satır önceden doldurulmuş olarak açılır; kaydı siz onaylarsınız.",
+    "empty": "Kritik stok seviyesinde ürün yok.",
+    "loadFailed": "Satın alma önerileri yüklenemedi.",
+    "forbiddenTitle": "Yetkiniz yok",
+    "forbidden": "Satın alma önerilerini görmek için satın alma yönetimi yetkisi gerekir.",
+    "createDraft": "Taslak oluştur",
+    "manualQuantity": "Manuel miktar",
+    "requiresLot": "Lot no zorunlu",
+    "requiresSerial": "Seri no zorunlu",
+    "perUnit": "/ {{unit}}",
+    "inPurchaseUnits": "≈ {{qty}} {{unit}} (satın alma birimi)",
+    "basisExplained": "Hedef {{target}} − mevcut {{current}}",
+    "truncated": "{{total}} kritik üründen ilk {{shown}} tanesi gösteriliyor.",
+    "generatedAt": "Hesaplanma: {{date}}",
+    "columns": {
+      "item": "Ürün",
+      "currentStock": "Mevcut",
+      "minimumStock": "Minimum",
+      "suggestedQty": "Önerilen miktar",
+      "lastSupplier": "Son tedarikçi",
+      "lastPrice": "Son alış fiyatı",
+      "action": "İşlem"
+    },
+    "severity": {
+      "OUT_OF_STOCK": "Stok bitti",
+      "BELOW_MINIMUM": "Minimumun altında",
+      "AT_MINIMUM": "Minimum seviyede"
+    },
+    "manualReason": {
+      "NO_TARGET_STOCK": "Hedef stok tanımlı değil",
+      "TARGET_ALREADY_MET": "Mevcut stok hedefe eşit"
+    },
+    "emptyFiltered": "Seçili filtrelerle eşleşen öneri bulunamadı.",
+    "filters": {
+      "searchPlaceholder": "Ürün ara...",
+      "severity": "Aciliyet",
+      "allSeverities": "Tüm aciliyet seviyeleri"
+    }
+  },
+  "consumptionReport": {
+    "title": "Sarf ve Maliyet İzlenebilirliği",
+    "subtitle": "Hangi malzeme, hangi harici referansa ve hangi uygulayıcıya gitti — dönem, miktar ve hareket anındaki maliyetiyle.",
+    "axes": {
+      "practitioner": "Uygulayıcı bazlı",
+      "patient": "Referans bazlı",
+      "procedure": "Grup referansı bazlı"
+    },
+    "from": "Başlangıç",
+    "to": "Bitiş",
+    "filteredBy": "Filtre:",
+    "empty": "Seçilen dönemde sarf hareketi bulunamadı.",
+    "loadFailed": "Rapor yüklenemedi.",
+    "unlabelled": "(tanımsız)",
+    "noCostPermission": "Maliyet bilgisi rolünüze kapalı olduğu için tutar sütunu boş gösteriliyor.",
+    "partialCostNotice": "Yıldızlı (*) satırlarda bazı hareketlerin hareket anı birim maliyeti kayıtlı değil. Tutar bugünkü fiyatla tahmin edilmez; bu miktar tutara dahil edilmemiştir.",
+    "weakAttributionNotice": "\"Yalnızca kaydeden\" etiketli satırlarda uygulayıcı, hareketi kaydeden kullanıcıdan çıkarılmıştır; işi yapan uygulayıcı olmayabilir.",
+    "truncatedNotice": "Sonuç üst sınıra ulaştı. Dönemi daraltın veya bir filtre ekleyin.",
+    "patientDeniedTitle": "Referans bazlı rapor rolünüze kapalı",
+    "patientDeniedBody": "Depo ve kurye rolleri referansa bağlı sarf raporunu göremez. Uygulayıcı bazlı sekmesini kullanabilirsiniz.",
+    "actorOnly": "{{count}} kayıt: yalnızca kaydeden",
+    "unpricedTooltip": "{{lines}} hareket ({{quantity}} birim) maliyetsiz — tutara dahil değil.",
+    "columns": {
+      "practitioner": "Uygulayıcı",
+      "patient": "Referans",
+      "procedure": "Grup referansı",
+      "quantity": "Miktar",
+      "items": "Ürün",
+      "lines": "Hareket",
+      "totalCost": "Toplam maliyet"
+    },
+    "partialCostNoticeDetailed": "{{lines}} hareket (toplam {{quantity}} birim) maliyet hesaplarının dışında bırakıldı: hareket anındaki birim maliyet kayıtlı değil. Bu satırlar bugünün fiyatıyla değerlenmez; miktarlara dahildir, tutarlara dahil değildir.",
+    "measures": {
+      "cost": "Maliyet",
+      "quantity": "Miktar"
+    },
+    "kpis": {
+      "totalCost": "Toplam Sarf Maliyeti",
+      "totalQuantity": "Toplam Kullanılan Miktar",
+      "itemCount": "Kullanılan Ürün Çeşidi",
+      "lineCount": "Sarf Hareketi Sayısı",
+      "partialCostHint": "{{lines}} hareket maliyetsiz — tutar kısmi",
+      "marginUndefined": "Ciro olmadan marj tanımsızdır"
+    },
+    "charts": {
+      "partialTooltip": "Kısmi maliyet (maliyetsiz hareket içeriyor)",
+      "trend": {
+        "title": "{{measure}} Trendi",
+        "granularity": {
+          "day": "Günlük kırılım",
+          "week": "Haftalık kırılım (hafta başlangıcı)",
+          "month": "Aylık kırılım"
+        }
+      },
+      "topItems": {
+        "title": "En Çok Tüketilen Ürünler ({{measure}})"
+      },
+      "axis": {
+        "practitioner": "Uygulayıcıya Göre {{measure}}",
+        "patient": "Referansa Göre {{measure}}",
+        "procedure": "Grup Referansına Göre {{measure}}"
+      }
+    },
+    "filters": {
+      "search": {
+        "practitioner": "Uygulayıcı ara…",
+        "patient": "Referans ara…",
+        "procedure": "Grup referansı ara…"
+      },
+      "costMin": "Min maliyet",
+      "costMax": "Maks maliyet",
+      "partialOnly": "Yalnızca kısmi maliyet",
+      "weakOnly": "Yalnızca kaydı yapana atfedilen",
+      "scopeHint": "Filtreler tabloyu ve sıralama grafiğini daraltır. Yukarıdaki toplamlar, trend ve en çok tüketilen ürünler raporun tamamını kapsar.",
+      "noMatches": "Geçerli filtrelerle eşleşen satır yok.",
+      "showing": "{{total}} satırdan {{shown}} tanesi gösteriliyor"
+    }
+  },
+  "abcClassification": {
+    "title": "ABC Sınıflandırması",
+    "subtitle": "Gerçek tüketim değerinin çoğunu hangi kalemlerin oluşturduğu — A'dan C'ye sıralanır. Analitiktir, stok durumu değildir.",
+    "explainerNotice": "ABC, kalemleri seçilen dönemdeki tüketim DEĞERİNE (miktar × kayıtlı birim maliyet) göre sıralar. A sınıfı, değerin yaklaşık %80'ini oluşturan az sayıdaki kalemdir; B sonraki %15'i; C ise uzun kuyruktur. Tüketimi olmayan veya maliyeti kayıtlı olmayan kalemler tahmin edilmez, Sınıflandırılmamış olarak gösterilir.",
+    "empty": "Seçilen dönemde sınıflandırılacak kalem yok.",
+    "emptyFiltered": "Seçilen filtrelerle eşleşen kalem yok.",
+    "loadFailed": "ABC sınıflandırması yüklenemedi.",
+    "forbiddenTitle": "Yetkiniz yok",
+    "forbidden": "ABC sınıflandırmasını görüntülemek için envanter raporlama ve maliyet izinleri gerekir.",
+    "activeOnly": "Yalnızca aktif kalemler",
+    "searchPlaceholder": "Kalem ara...",
+    "inactiveTag": "Pasif",
+    "classLabel": {
+      "UNCLASSIFIED": "Sınıflandırılmamış"
+    },
+    "classExplain": {
+      "A": "Yüksek katkı — operasyonel açıdan kritik",
+      "B": "Orta katkı",
+      "C": "Düşük katkı",
+      "UNCLASSIFIED": "Tüketim yok veya maliyet kayıtlı değil"
+    },
+    "contributionValue": "bu dönemde {{value}}",
+    "unclassifiedReason": {
+      "noUsage": "Bu dönemde tüketim yok",
+      "fullyUnpriced": "Tüketildi ancak hiç maliyet kaydedilmedi",
+      "partiallyPriced": "Kısmen fiyatlı, kısmen fiyatsız tüketim — gerçek değeri hafife almamak için sıralamaya dahil edilmedi"
+    },
+    "usageEvents": "{{count}} hareket",
+    "usageEvents_plural": "{{count}} hareket",
+    "windowSummary": "Analiz penceresi: {{days}} gün",
+    "columns": {
+      "item": "Kalem",
+      "class": "Sınıf",
+      "contribution": "Katkı",
+      "cumulative": "Kümülatif %",
+      "usage": "Kullanım miktarı",
+      "currentStock": "Mevcut stok",
+      "category": "Kategori"
+    }
+  },
+  "riskAnalysis": {
+    "title": "Envanter Risk Analizi",
+    "subtitle": "Süresi dolmuş, dolmak üzere olan, hareketsiz stok ve bilinmeyen son kullanma tarihi riskleri tek bir salt okunur özette.",
+    "explainerNotice": "SÜRESİ DOLDU ve YAKINDA DOLACAK gerçek lot son kullanma tarihlerinden gelir. HAREKETSİZ STOK, seçilen pencerede pozitif stoğu olan ancak gerçek tüketimi olmayan kalemleri işaretler. BİLİNMEYEN SKT, son kullanma tarihi eksik olan lot takipli bir partiyi işaretler. Bu ekran stoğu asla değiştirmez — lot düzeyinde ayrıntı ve işlemler için Lot / Seri / SKT ekranını kullanın.",
+    "empty": "Geçerli filtrelerle hiçbir envanter riski bulunamadı.",
+    "emptyFiltered": "Seçilen filtrelerle eşleşen risk yok.",
+    "loadFailed": "Envanter risk analizi yüklenemedi.",
+    "forbiddenTitle": "Yetkiniz yok",
+    "forbidden": "Envanter risk analizini görüntülemek için envanter raporlama izni gerekir.",
+    "filters": {
+      "riskType": "Risk türü",
+      "allRiskTypes": "Tüm risk türleri",
+      "activeOnly": "Yalnızca aktif kalemler"
+    },
+    "searchPlaceholder": "Kalem ara...",
+    "inactiveTag": "Pasif",
+    "lotLabel": "Lot {{lotNo}}",
+    "riskTypeLabel": {
+      "EXPIRED": "Süresi Doldu",
+      "EXPIRING_SOON": "Yakında Dolacak",
+      "DEAD_STOCK": "Hareketsiz Stok",
+      "UNKNOWN_EXPIRY": "Bilinmeyen SKT"
+    },
+    "cardExplain": {
+      "EXPIRED": "Son kullanma tarihi zaten geçmiş",
+      "EXPIRING_SOON": "Uyarı penceresi içinde son kullanma tarihine yaklaşıyor",
+      "DEAD_STOCK": "Stokta var ancak yakın zamanda tüketimi yok",
+      "UNKNOWN_EXPIRY": "Son kullanma tarihi kaydedilmemiş, lot takipli parti"
+    },
+    "reasons": {
+      "expired": "{{days}} gün önce süresi doldu",
+      "expiredNoDetail": "Süresi zaten doldu",
+      "expiringSoon": "{{days}} gün içinde süresi doluyor",
+      "expiringSoonNoDetail": "Yakında süresi doluyor",
+      "unknownExpiry": "Bu lot takipli partinin kayıtlı son kullanma tarihi yok",
+      "deadStockConsumed": "{{days}} gündür tüketim yok — son kullanım {{date}}",
+      "deadStockNeverConsumed": "Hiç tüketim kaydedilmedi — {{days}} gündür stokta"
+    },
+    "exposureValueLabel": "Risk altındaki toplam değer",
+    "exposureValuePartialNote": "Kısmi — riskli stokların bir kısmının maliyet bilgisi kayıtlı değil ve bu toplama dahil edilmedi.",
+    "columns": {
+      "item": "Kalem",
+      "riskType": "Risk",
+      "reason": "Neden işaretlendi",
+      "stock": "Stok",
+      "exposure": "Risk altındaki değer",
+      "category": "Kategori",
+      "detail": "Ayrıntı"
+    },
+    "viewLots": "Lotları görüntüle",
+    "thresholdSummary": "Son kullanma penceresi: {{expiryDays}} gün · Hareketsiz stok penceresi: {{deadStockDays}} gün"
+  },
+  "importModal": {
+    "title": "Excel ile Stok İçe Aktar",
+    "downloadTemplate": "Şablonu İndir (.xlsx)",
+    "selectFile": "Excel Dosyası Seç",
+    "dropzonePlaceholder": "Tıklayarak dosya seçin veya sürükleyin",
+    "fileRules": "Yalnızca .xlsx, maks. 5 MB, maks. 500 satır",
+    "previewButton": "Önizle",
+    "importButton": "{{count}} Kalemi İçe Aktar",
+    "rowLabel": "Satır {{row}}",
+    "howItWorks": {
+      "title": "Nasıl çalışır?",
+      "downloadTemplate": "Aşağıdaki şablonu indirin.",
+      "fillData": "Stok verilerini doldurun (zorunlu: Ad, Kategori, Birim).",
+      "previewFile": "Dosyayı yükleyip önizleyin.",
+      "importValidRows": "Geçerli satırları içe aktarın."
+    },
+    "preview": {
+      "totalRows": "Toplam Satır",
+      "validRows": "Geçerli",
+      "invalidRows": "Hatalı",
+      "invalidRowsTitle": "Hatalı Satırlar:",
+      "noValidRows": "İçe aktarılacak geçerli satır yok.",
+      "resolutionTitle": "Satır Çözümlemesi — içe aktarmadan önce kontrol edin",
+      "columns": {
+        "row": "Satır",
+        "name": "Ürün",
+        "trackingType": "Takip",
+        "identity": "Ürün Kimliği",
+        "parcel": "Parti / Birim",
+        "quantity": "Miktar",
+        "action": "Yapılacak İşlem",
+        "gtin": "GTIN",
+        "barcode": "Barkod",
+        "lot": "Lot",
+        "serial": "Seri",
+        "manufactureDate": "Üretim",
+        "expiryDate": "SKT"
+      },
+      "actions": {
+        "CREATE_PRODUCT": "Yeni ürün oluşturulacak",
+        "CREATE_PRODUCT_AND_BATCH": "Yeni ürün + ilk parti oluşturulacak",
+        "CREATE_PRODUCT_AND_SERIALIZED_UNIT": "Yeni ürün + ilk fiziksel birim oluşturulacak",
+        "ADD_BATCH_TO_EXISTING_PRODUCT": "Mevcut ürüne yeni parti eklenecek",
+        "ADD_SERIALIZED_UNIT_TO_EXISTING_PRODUCT": "Mevcut ürüne yeni fiziksel birim eklenecek",
+        "SKIP_DUPLICATE": "Zaten kayıtlı — atlanacak"
+      },
+      "matchedBy": {
+        "gtin": "GTIN ile eşleşti",
+        "barcode": "Barkod ile eşleşti",
+        "name": "İsim ile eşleşti"
+      },
+      "matchedFromRow": "({{row}}. satırda oluşturulacak ürün)"
+    },
+    "result": {
+      "success": "{{count}} stok kalemi başarıyla içe aktarıldı.",
+      "skipped": "{{count}} satır atlandı.",
+      "skippedRowsTitle": "Atlanan Satırlar:"
+    },
+    "targetClinicLabel": "Hedef Şube",
+    "selectTargetClinic": "Hedef şubeyi seçin...",
+    "allClinicsHint": "Tüm şubeler görünümündesiniz. İçe aktarılacak şubeyi seçin:",
+    "clinicContext": "Stok kalemleri seçili şubeye aktarılacak.",
+    "errors": {
+      "fileType": "Yalnızca .xlsx dosyaları kabul edilir.",
+      "fileSize": "Dosya 5 MB sınırını aşıyor.",
+      "templateDownload": "Şablon indirilemedi.",
+      "previewFailed": "Önizleme başarısız.",
+      "importFailed": "İçe aktarma başarısız."
+    }
+  },
+  "custodyHistory": {
+    "title": "Zimmet Geçmişi",
+    "lot": "Lot: {{value}}",
+    "serial": "Seri: {{value}}",
+    "qrCode": "QR: {{value}}",
+    "movement": "{{from}} → {{to}}",
+    "actor": "İşlemi yapan: {{name}}",
+    "quantity": "Miktar: {{value}}",
+    "reason": "Açıklama: {{value}}",
+    "override": "Yetki Aşımı",
+    "overrideReason": "Yetki aşımı gerekçesi: {{value}}",
+    "emptyScoped": "Bu parça için görüntüleyebileceğiniz bir hareket kaydı yok. Zimmet geçmişinde yalnızca sizin taraf olduğunuz hareketler gösterilir.",
+    "eventTypes": {
+      "RECEIVE": "Depoya Giriş",
+      "TRANSFER": "Devir",
+      "HANDOVER": "Teslim",
+      "RETURN": "İade",
+      "CONSUME": "Kullanım",
+      "ADJUSTMENT": "Düzeltme",
+      "EXPIRED": "Miadı Doldu",
+      "DAMAGED": "Hasarlı",
+      "LOST": "Kayıp",
+      "RECALL": "Geri Çağırma",
+      "COUNT": "Sayım",
+      "LOCATION_TRANSFER": "Raflar Arası Taşındı",
+      "UNKNOWN": "Bilinmeyen Hareket"
+    },
+    "errors": {
+      "notFound": "Kayıt bulunamadı.",
+      "generic": "Zimmet geçmişi yüklenirken bir hata oluştu."
+    },
+    "externalRef": "Referans: {{name}}"
+  },
+  "trackingTypes": {
+    "QUANTITY": {
+      "label": "Miktar Bazlı",
+      "help": "Sadece toplam adet takip edilir. Eldiven, maske, kompozit gibi tek tek izlenmesi gerekmeyen sarf malzemeleri için."
+    },
+    "LOT": {
+      "label": "Lot / Parti Bazlı",
+      "help": "Her giriş bir lot numarası ve son kullanma tarihi taşır. Anestezi, ölçü maddesi, sütür gibi partisi ve SKT’si izlenmesi gereken ürünler için."
+    },
+    "SERIALIZED": {
+      "label": "Tekil Ürün / Seri Bazlı",
+      "help": "Her fiziksel ürün ayrı ayrı izlenir; 10 adet giriş 10 ayrı kayıt oluşturur. İmplant, abutment gibi tekil takibi zorunlu ürünler için."
+    }
+  },
+  "labels": {
+    "print": "Etiketleri Yazdır",
+    "printOne": "Etiket Yazdır",
+    "printing": "Etiket hazırlanıyor…",
+    "selectedCount": "{{count}} kayıt seçildi",
+    "selectedLabelCount": "toplam {{count}} etiket",
+    "selectAll": "Tümünü seç",
+    "clearSelection": "Seçimi temizle",
+    "reprintHint": "Seçilen her fiziksel ürün için bir etiket yazdırılır. İlk yazdırmada her ürün için kalıcı bir NoraStock QR kimliği oluşturulur; sonraki yazdırmalarda aynı kodlar kullanılır. Stok miktarı değişmez.",
+    "errors": {
+      "generic": "Etiketler oluşturulamadı.",
+      "notFound": "Seçilen kayıtlardan en az biri bu şubede bulunamadı. Güvenlik gereği hiçbir etiket üretilmedi.",
+      "selectionInvalid": "Etiket için geçerli bir kayıt seçimi yapın (tek seferde en fazla 240 etiket).",
+      "receiptNotFound": "Fatura bulunamadı.",
+      "selectionOverCap": "Tek seferde en fazla {{max}} etiket yazdırılabilir. Daha az kayıt seçin.",
+      "materializeForbidden": "Bu seçim için önce fiziksel ürün kimliklerinin oluşturulması gerekiyor; bunun yetkisi sizde yok. İlk yazdırmayı bir depo sorumlusundan isteyin.",
+      "notMaterializable": "Seçilen kayıtlardan biri şu anda tekil ürün kimliklerine ayrılamaz (transferde, iade bekliyor ya da kapanmış). Güvenlik gereği hiçbir etiket üretilmedi.",
+      "trackingTypeNotMaterializable": "Bu ürünün takip şekli tekil ürün kimliği oluşturmaya uygun değil. Güvenlik gereği hiçbir etiket üretilmedi.",
+      "requestConflict": "Bu yazdırma isteği daha önce farklı bir seçim için kullanılmış. Listeyi yenileyip yazdırmayı yeniden deneyin."
+    },
+    "receipt": {
+      "title": "Bu teslimatın etiketleri",
+      "count": "Bu teslimatta {{count}} fiziksel kayıt var.",
+      "empty": "Bu teslimattan etiketlenebilir fiziksel kayıt oluşmadı.",
+      "print": "Bu Teslimatın Etiketlerini Yazdır",
+      "selection": {
+        "title": "Teslimat Etiketleri",
+        "selectAll": "Tümünü seç",
+        "recordCount": "{{count}} etiket üretir",
+        "selectedCount": "Seçili: {{selected}} / {{total}}",
+        "maxPerOperation": "İşlem başına en fazla: {{max}}",
+        "printSelected": "{{count}} Etiket Yazdır"
+      }
+    },
+    "modal": {
+      "title": "Etiket Yazdır",
+      "allProducts": "Tüm ürünler",
+      "empty": "Etiketlenecek depo stoğu bulunamadı.",
+      "serializedUnit": "Tek fiziksel birim",
+      "parcelQuantity": "Parti/koli: {{quantity}} {{unit}}",
+      "capped": "Listede en fazla {{count}} ürün gösterilir. Aradığınız ürün görünmüyorsa ürüne göre filtreleyin; filtre sunucuda uygulanır.",
+      "labelCount": "Bu kayıt {{count}} etiket üretir."
+    },
+    "materialize": {
+      "aggregateNotice": "Bu kayıt {{quantity}} adet içeriyor. İlk yazdırmada her ürün için ayrı bir NoraStock QR kimliği oluşturulacak ve kaydedilecektir. Toplam stok miktarı değişmez.",
+      "done": "{{count}} fiziksel ürün kimliği oluşturuldu ve kaydedildi. Toplam stok miktarı değişmedi.",
+      "aggregateNoticeNoPermission": "Bu kayıt {{quantity}} adet içeriyor. Her ürün için ayrı NoraStock QR kimliği oluşturma yetkiniz yok; ilk yazdırmayı bir depo sorumlusu yapmalıdır."
+    },
+    "group": {
+      "inWarehouse": "Depoda: {{count}}",
+      "labeled": "Kayıtlı etiket: {{count}}",
+      "unlabeled": "Yeni / etiketsiz: {{count}}",
+      "printNew": "Yeni {{count}} etiketi oluştur ve yazdır",
+      "reprintExisting": "Mevcut {{count}} etiketi yeniden yazdır",
+      "printAll": "Tüm {{count}} etiketi yazdır",
+      "driftNotice": "Bu ürünün stok miktarı ile zimmet kayıtları birbirini tutmuyor. Mevcut etiketler yeniden yazdırılabilir, ancak yeni etiketsiz miktar önerilmez. Stok Yönetimi’nden miktarı kontrol edin.",
+      "expiredLot": "Bu partinin son kullanma tarihi geçmiş."
+    },
+    "groupHint": "Her ürün için depodaki miktar, kayıtlı etiket sayısı ve etiketsiz kalan miktar gösterilir. Yeni etiket yazdırıldığında her fiziksel ürün için kalıcı bir NoraStock QR kimliği oluşturulur ve saklanır; yeniden yazdırmada aynı kodlar kullanılır. Stok miktarı hiçbir durumda değişmez.",
+    "rowAggregateHint": "Seçiminizde toplu bir parti var: ilk yazdırmada içindeki her ürün için ayrı bir NoraStock QR kimliği oluşturulacak ve kaydedilecektir. Stok miktarı değişmez."
+  },
+  "shared": {
+    "select": {
+      "placeholder": "Seçiniz",
+      "clear": "Seçimi temizle",
+      "searchLabel": "Listede ara",
+      "noMatches": "\"{{query}}\" ile eşleşen kayıt yok",
+      "empty": "Gösterilecek kayıt yok"
+    },
+    "dateRange": {
+      "label": "Tarih aralığı",
+      "from": "Başlangıç",
+      "to": "Bitiş",
+      "apply": "Uygula",
+      "presets": {
+        "thisMonth": "Bu Ay",
+        "previousMonth": "Geçen Ay",
+        "last30Days": "Son 30 Gün",
+        "last90Days": "Son 90 Gün",
+        "thisYear": "Bu Yıl"
+      }
+    },
+    "filters": {
+      "title": "Filtreler",
+      "active": "Aktif filtreler:",
+      "clearAll": "Filtreleri Temizle"
+    },
+    "pagination": {
+      "summary": "{{first}}-{{last}} / {{total}} kayıt",
+      "page": "Sayfa {{page}} / {{pages}}",
+      "previous": "Önceki sayfa",
+      "next": "Sonraki sayfa",
+      "empty": "Kayıt yok"
+    },
+    "charts": {
+      "empty": "Bu dönem için gösterilecek veri yok."
+    }
+  },
+  "locationTransfer": {
+    "title": "Depo İçi Konum Transferi",
+    "subtitle": "Şubenizin depo rafları arasında stok taşıyın. Muhasebe toplamlarınızı asla değiştirmez.",
+    "inactiveSuffix": "(pasif)",
+    "sourceLabel": "Kaynak konum",
+    "sourcePlaceholder": "Stoğun taşınacağı rafı seçin",
+    "parcelsLabel": "Bu konumdaki parçalar",
+    "emptyParcels": "Bu konumda takip edilen parça yok",
+    "emptyParcelsHint": "Belirli bir raf seçilmeden alınan veya zaten bir kişide zimmetli olan stok burada görünmez.",
+    "destinationLabel": "Hedef konum",
+    "destinationPlaceholder": "Stoğun taşınacağı rafı seçin",
+    "reasonLabel": "Sebep / referans (opsiyonel)",
+    "reasonPlaceholder": "örn. raf düzenlemesi",
+    "confirm": "Stoğu Taşı",
+    "success": {
+      "summary": "{{item}} ürününden {{quantity}} adet {{from}} konumundan {{to}} konumuna taşındı.",
+      "another": "Başka bir parça transfer et"
+    },
+    "errors": {
+      "loadFailed": "Konumlar yüklenemedi. Lütfen tekrar deneyin.",
+      "noClinic": "Stok transferi için bir şube seçin."
+    }
+  },
+  "productStatus": {
+    "label": "Ürün Durumu",
+    "active": "Aktif",
+    "inactive": "Pasif",
+    "inactiveHint": "Pasif ürünler yeni işlemlerde (alış faturası, stok girişi vb.) seçilemez. Mevcut stok, lot, seri, zimmet ve geçmiş kayıtlar korunur.",
+    "deactivate": "Pasife Al",
+    "activate": "Aktifleştir",
+    "changeFailed": "Ürün durumu değiştirilemedi.",
+    "filter": {
+      "active": "Aktif",
+      "inactive": "Pasif",
+      "all": "Tümü"
+    },
+    "confirmDeactivate": {
+      "title": "Ürün pasife alınsın mı?",
+      "body": "“{{item}}” yeni işlemlerde (alış faturası, stok girişi vb.) seçilemez hale gelir. Ürün, stok, lot, seri, zimmet ve geçmiş kayıtlar silinmez ve değişmez.",
+      "stockWarning": "Bu ürünün hâlâ {{stock}} {{unit}} stoğu var. Pasife almak stoğu ve geçmişi silmez; yalnızca ürünün yeni işlemlerde seçilmesini engeller."
+    },
+    "confirmActivate": {
+      "title": "Ürün aktifleştirilsin mi?",
+      "body": "“{{item}}” yeni işlemlerde yeniden seçilebilir olacak."
+    }
+  }
+}

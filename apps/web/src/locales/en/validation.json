@@ -1,0 +1,12 @@
+{
+  "required": "This field is required",
+  "invalidEmail": "Please enter a valid email address",
+  "emailOrPhoneRequired": "Either email or phone must be provided",
+  "invalidDate": "Please enter a valid date",
+  "minLength": "Must be at least {{count}} characters",
+  "maxLength": "Must be at most {{count}} characters",
+  "numberMin": "Must be at least {{min}}",
+  "numberMax": "Must be at most {{max}}",
+  "invalidType": "Invalid value type",
+  "invalidValue": "Invalid value"
+}
