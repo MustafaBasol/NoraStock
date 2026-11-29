@@ -180,6 +180,25 @@ describe('POST /token', () => {
     expect(await prisma.auditLog.count({ where: { action: 'integration.token.exchange', actorType: 'INTEGRATION' } })).toBe(2);
   });
 
+  it('a federated user takes the integrated product user id when it is well-formed and free (UX-parity BFF: ids need no translation)', async () => {
+    const t = await provisionTenant(integ);
+    const sub = randomUUID();
+    const r = await exchange(integ, { org: t.extOrg, sub, orgRole: 'OWNER', name: 'Mehmet' });
+    expect(r.status).toBe(200);
+    expect(r.body.userId).toBe(sub);
+    const identity = await prisma.externalIdentity.findFirstOrThrow({ where: { externalSubject: sub } });
+    expect(identity.userId).toBe(sub);
+    // a short / odd subject keeps a generated id
+    const odd = await exchange(integ, { org: t.extOrg, sub: 'x y', orgRole: 'OWNER' });
+    expect(odd.body.userId).not.toBe('x y');
+    // an id owned by a native user is never taken over: the federated user gets its own id
+    const native = await createMember(t.organizationId, { role: 'OWNER' });
+    const clash = await exchange(integ, { org: t.extOrg, sub: native.user.id, orgRole: 'OWNER', name: 'Impostor' });
+    expect(clash.status).toBe(200);
+    expect(clash.body.userId).not.toBe(native.user.id);
+    expect((await prisma.user.findUniqueOrThrow({ where: { id: native.user.id } })).name).not.toBe('Impostor');
+  });
+
   it('role mapping: orgRole OWNER/ORG_ADMIN → org-wide; DENTIST/ASSISTANT/CLINIC_MANAGER per site; unknown role → no access', async () => {
     const t = await provisionTenant(integ);
     const owner = await exchange(integ, { org: t.extOrg, sub: 'o', orgRole: 'OWNER' });

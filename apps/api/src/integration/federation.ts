@@ -65,8 +65,14 @@ async function ensureUser(tx: Tx, client: IntegrationClient, claims: UserAsserti
     await tx.externalIdentity.update({ where: { id: identity.id }, data: { lastSeenAt: new Date(), organizationId } });
     return user;
   }
+  // UX-PARITY BFF: a NoraMedi-federated user keeps the id of the integrated product's user whenever that id is free (the migration importer does
+  // the same), so holders / performedBy / createdBy ids of NoraStock answers ARE the NoraMedi user ids and the BFF needs no id translation.
+  // Only a well-formed subject is used, and only when no user (native or federated) already owns that id: it can never take over a user.
+  // Restricted to NORAMEDI-kind clients: a partner integration can never pre-claim user ids.
+  const preferredId = client.kind === 'NORAMEDI' && /^[A-Za-z0-9_-]{8,64}$/.test(claims.sub) && !(await tx.user.findUnique({ where: { id: claims.sub }, select: { id: true } })) ? claims.sub : undefined;
   const user = await tx.user.create({
     data: {
+      ...(preferredId ? { id: preferredId } : {}),
       email: syntheticEmail(client.issuer, claims.sub, client.id),
       passwordHash: null,
       name: claims.name,
