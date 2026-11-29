@@ -70,7 +70,7 @@ containers should ALSO be restricted at the network level, because an applicatio
   RFC 1918, 100.64.0.0/10, 169.254.0.0/16 (cloud metadata, also block it at the hypervisor with IMDSv2 hop-limit 1 where available),
   127.0.0.0/8, link-local and ULA IPv6 ranges, and the database/admin networks except the explicit PostgreSQL target.
 - Allow outbound 443 (plus any ports listed in `OUTBOUND_WEBHOOK_ALLOWED_PORTS`) to the internet; prefer an egress proxy/allowlist of known integration hosts.
-- `OUTBOUND_WEBHOOK_ALLOW_HTTP` must stay unset/`false` in production (startup refuses `true`). There is no setting that permits private destinations.
+- `OUTBOUND_WEBHOOK_ALLOW_HTTP` and `OUTBOUND_WEBHOOK_ALLOW_LOOPBACK_FOR_LOCAL_E2E` must stay unset/`false` in production (startup refuses `true`). The loopback switch exists only for local/CI end-to-end tests with a receiver on 127.0.0.1 (any port); it never opens RFC 1918, link-local/metadata, CGNAT or ULA ranges. There is no setting that permits other private destinations.
 - Alert on `webhook_ssrf_blocked` log entries and on outbox rows with `lastError LIKE 'ssrf_blocked:%'`.
 
 Never copy NoraMedi production configuration into NoraStock.

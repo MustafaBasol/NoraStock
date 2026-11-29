@@ -3,14 +3,17 @@ import { badRequest } from '../../http/errors.js';
 import { DEFAULT_EGRESS_POLICY, DnsResolutionError, EgressBlockedError, resolveVetted, systemResolver, validateWebhookUrlSyntax, type EgressPolicy, type Resolver } from './safeOutbound.js';
 
 /**
- * Egress policy from validated configuration. It never sets `allowPrivateNetworks`:
+ * Egress policy from validated configuration. It never sets `allowPrivateNetworks` (only the narrower, non-production `allowLoopbackOnly` E2E seam):
  * no environment variable can open private address space (the seam exists only as a code option for tests).
  */
 export function egressPolicyFromConfig(): EgressPolicy {
+  // Local E2E seam: loopback only, any port, never in production (config refuses it at startup as well).
+  const loopbackE2e = config.NODE_ENV !== 'production' && config.OUTBOUND_WEBHOOK_ALLOW_LOOPBACK_FOR_LOCAL_E2E === 'true';
   return {
     ...DEFAULT_EGRESS_POLICY,
     allowHttp: config.NODE_ENV !== 'production' && config.OUTBOUND_WEBHOOK_ALLOW_HTTP === 'true',
-    allowedPorts: config.OUTBOUND_WEBHOOK_ALLOWED_PORTS.split(',').map((x) => x.trim()).filter(Boolean).map(Number),
+    allowedPorts: loopbackE2e ? 'any' : config.OUTBOUND_WEBHOOK_ALLOWED_PORTS.split(',').map((x) => x.trim()).filter(Boolean).map(Number),
+    ...(loopbackE2e ? { allowLoopbackOnly: true } : {}),
     connectTimeoutMs: config.OUTBOUND_WEBHOOK_CONNECT_TIMEOUT_MS,
     totalTimeoutMs: config.OUTBOUND_WEBHOOK_TIMEOUT_MS,
   };

@@ -33,7 +33,24 @@ export type EgressPolicy = {
   maxResponseBytes: number;
   /** TEST-ONLY seam: skip the public-address requirement. Throws when NODE_ENV=production. */
   allowPrivateNetworks?: boolean;
+  /**
+   * LOCAL E2E seam (config OUTBOUND_WEBHOOK_ALLOW_LOOPBACK_FOR_LOCAL_E2E, development/test only): loopback addresses
+   * (127.0.0.0/8, ::1, IPv4-mapped loopback) are accepted; every other non-public class stays blocked. Throws in production.
+   */
+  allowLoopbackOnly?: boolean;
 };
+
+/** Loopback only - deliberately narrower than "private". */
+export function isLoopbackAddress(ip: string): boolean {
+  const v = ip.toLowerCase();
+  if (v === '::1') return true;
+  const mapped = v.startsWith('::ffff:') ? v.slice(7) : v;
+  return isIP(mapped) === 4 && mapped.split('.')[0] === '127';
+}
+
+function nonPublicAllowed(ip: string, policy: EgressPolicy): boolean {
+  return policy.allowLoopbackOnly === true && isLoopbackAddress(ip);
+}
 
 export const DEFAULT_EGRESS_POLICY: EgressPolicy = {
   allowHttp: false,
@@ -64,6 +81,9 @@ function assertPolicySane(policy: EgressPolicy): void {
   if (policy.allowPrivateNetworks && process.env.NODE_ENV === 'production') {
     throw new Error('allowPrivateNetworks is a test-only seam and is refused in production');
   }
+  if (policy.allowLoopbackOnly && process.env.NODE_ENV === 'production') {
+    throw new Error('allowLoopbackOnly is a local E2E seam and is refused in production');
+  }
 }
 
 export type VettedUrl = { url: URL; hostname: string; port: number; isHttps: boolean; ipLiteral: string | null };
@@ -93,7 +113,7 @@ export function validateWebhookUrlSyntax(raw: string, policy: EgressPolicy): Vet
   const ipLiteral = isIP(hostname) ? hostname : null;
   if (ipLiteral && !policy.allowPrivateNetworks) {
     const v = classifyIp(ipLiteral);
-    if (!v.public) throw new EgressBlockedError('url_ip_not_public', v.reason);
+    if (!v.public && !nonPublicAllowed(ipLiteral, policy)) throw new EgressBlockedError('url_ip_not_public', v.reason);
   }
   return { url, hostname, port, isHttps, ipLiteral };
 }
@@ -123,7 +143,7 @@ export async function resolveVetted(v: VettedUrl, policy: EgressPolicy, resolver
   if (!policy.allowPrivateNetworks) {
     for (const r of rows) {
       const verdict = classifyIp(r.address);
-      if (!verdict.public) throw new EgressBlockedError('dns_resolves_non_public', verdict.reason);
+      if (!verdict.public && !nonPublicAllowed(r.address, policy)) throw new EgressBlockedError('dns_resolves_non_public', verdict.reason);
     }
   }
   return rows[0]!;

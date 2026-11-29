@@ -25,6 +25,12 @@ const schema = z.object({
   METRICS_TOKEN: z.string().min(16).optional(),
   /** Outbound webhook egress (SSRF) policy. Plain http is a non-production convenience only. */
   OUTBOUND_WEBHOOK_ALLOW_HTTP: z.enum(['true', 'false']).default('false'),
+  /**
+   * LOCAL END-TO-END TESTING ONLY (a webhook receiver on 127.0.0.1 with a random port, e.g. the NoraMedi adapter E2E).
+   * Opens loopback ONLY (127.0.0.0/8, ::1 - never RFC 1918, link-local/metadata or any other private range) on any port.
+   * Honoured only when NODE_ENV is development or test; production refuses to start with it set to true.
+   */
+  OUTBOUND_WEBHOOK_ALLOW_LOOPBACK_FOR_LOCAL_E2E: z.enum(['true', 'false']).default('false'),
   /** Comma-separated extra destination ports besides 443 (https). */
   OUTBOUND_WEBHOOK_ALLOWED_PORTS: z.string().default(''),
   OUTBOUND_WEBHOOK_CONNECT_TIMEOUT_MS: z.coerce.number().int().min(100).max(60_000).default(5_000),
@@ -88,6 +94,7 @@ export function loadConfig(env: NodeJS.ProcessEnv) {
       throw new Error('Refusing to start in production with development secrets');
     }
     if (c.OUTBOUND_WEBHOOK_ALLOW_HTTP === 'true') throw new Error('Refusing to start in production with OUTBOUND_WEBHOOK_ALLOW_HTTP=true');
+    if (c.OUTBOUND_WEBHOOK_ALLOW_LOOPBACK_FOR_LOCAL_E2E === 'true') throw new Error('Refusing to start in production with OUTBOUND_WEBHOOK_ALLOW_LOOPBACK_FOR_LOCAL_E2E=true');
     if (!mailProviderSet || c.MAIL_PROVIDER !== 'smtp') {
       throw new Error('Refusing to start in production without MAIL_PROVIDER=smtp (log/memory providers are development-only)');
     }

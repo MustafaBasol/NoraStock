@@ -88,6 +88,7 @@ describe('API key scopes (M9)', () => {
 describe('outbound webhook egress config', () => {
   it('production refuses plain-http egress; ports and timeouts are validated', () => {
     expect(() => loadConfig({ ...PROD_OK, OUTBOUND_WEBHOOK_ALLOW_HTTP: 'true' })).toThrow(/OUTBOUND_WEBHOOK_ALLOW_HTTP/);
+    expect(() => loadConfig({ ...PROD_OK, OUTBOUND_WEBHOOK_ALLOW_LOOPBACK_FOR_LOCAL_E2E: 'true' })).toThrow(/OUTBOUND_WEBHOOK_ALLOW_LOOPBACK_FOR_LOCAL_E2E/);
     expect(loadConfig({ ...PROD_OK, OUTBOUND_WEBHOOK_ALLOWED_PORTS: '8443, 9443' }).OUTBOUND_WEBHOOK_ALLOWED_PORTS).toBe('8443, 9443');
     expect(() => loadConfig({ ...PROD_OK, OUTBOUND_WEBHOOK_ALLOWED_PORTS: '0' })).toThrow(/OUTBOUND_WEBHOOK_ALLOWED_PORTS/);
     expect(() => loadConfig({ ...PROD_OK, OUTBOUND_WEBHOOK_ALLOWED_PORTS: '70000' })).toThrow(/OUTBOUND_WEBHOOK_ALLOWED_PORTS/);
