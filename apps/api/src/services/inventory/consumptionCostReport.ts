@@ -57,6 +57,7 @@
 
 import prisma from '../../db.js';
 import { computeNetConsumption, fetchReversedQuantities } from './netConsumption.js';
+import { baseQuantity, consumptionWhere } from './consumptionClassification.js';
 import { getSiteTimezone, localDateTimeToClinicDate, getZonedDateTimeParts } from './siteTimezone.js';
 
 // ── Constants ────────────────────────────────────────────────────────────
@@ -78,7 +79,7 @@ const MS_PER_DAY = 24 * 60 * 60 * 1000;
  * Everything else on the OUT side (wastage, a write-off, a manual adjustment) is stock leaving the
  * site WITHOUT a consuming subject, and must never be attributed to one.
  */
-export const CLINICAL_CONSUMPTION_REASONS = ['treatment_use', 'usage', 'external_consumption'] as const;
+export { CLINICAL_CONSUMPTION_REASONS } from './consumptionClassification.js';
 
 // ── Types ────────────────────────────────────────────────────────────────
 
@@ -403,8 +404,8 @@ export async function fetchConsumptionLines(
       // Tenant scope. `siteId` is always the value requireInventoryProPermission
       // resolved — never a client-supplied one (see routes/…ConsumptionReports).
       siteId: filters.siteId,
-      type: 'out',
-      reason: { in: [...CLINICAL_CONSUMPTION_REASONS] },
+      // THE shared predicate (consumptionClassification.ts): owns `type: 'out'` and the reason/kit/integration OR.
+      ...consumptionWhere(),
       createdAt: { gte: filters.from, lt: filters.to },
       ...(filters.itemId ? { itemId: filters.itemId } : {}),
       ...(filters.batchId ? { batchId: filters.batchId } : {}),
@@ -419,6 +420,7 @@ export async function fetchConsumptionLines(
       id: true,
       createdAt: true,
       quantity: true,
+      quantityInBaseUnit: true,
       unitCost: true,
       reason: true,
       performedById: true,
@@ -464,7 +466,7 @@ export async function fetchConsumptionLines(
   // NET consumption: reversals netted against the ORIGINAL row (and therefore its period).
   const reversedByOriginal = await fetchReversedQuantities(filters.siteId, rows.map((t) => t.id));
   const netRows = rows
-    .map((t) => ({ t, net: computeNetConsumption({ quantity: t.quantity, unitCost: t.unitCost }, reversedByOriginal.get(t.id) ?? []) }))
+    .map((t) => ({ t, net: computeNetConsumption({ quantity: baseQuantity(t), unitCost: t.unitCost }, reversedByOriginal.get(t.id) ?? []) }))
     .filter(({ net }) => net.netQuantity > 0);
 
   const lines: ConsumptionLine[] = netRows.map(({ t, net }) => {

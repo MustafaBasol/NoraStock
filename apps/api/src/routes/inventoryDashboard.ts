@@ -39,6 +39,7 @@ import { isExpired, isExpiringSoon, DEFAULT_EXPIRY_WARNING_DAYS } from '../servi
 import { getSiteTimezone, getOrganizationTimezone, getZonedDateTimeParts, localDateTimeToClinicDate } from '../services/inventory/siteTimezone.js';
 import { requireInventoryProScope, inventoryReadScope, scopeSiteIds, scopeHasPermission } from '../services/inventory/aggregateScope.js';
 import { netQuantitySql, notFullyReversedSql } from '../services/inventory/netConsumption.js';
+import { consumptionPredicateSql } from '../services/inventory/consumptionClassification.js';
 
 const router = express.Router();
 
@@ -49,6 +50,9 @@ const router = express.Router();
 // cost snapshot. Trend, top items and the cost KPI share this ONE primitive and the reports/ABC use
 // the same one, so dashboard == report.
 const NET_QTY = netQuantitySql('t');
+// ONE consumption predicate shared with the report/exports/ABC/risk analytics (consumptionClassification.ts): wastage, manual outs and
+// purchase-invoice-cancellation outs are NOT consumption; reservation commits and integration consumption are.
+const IS_CONSUMPTION = consumptionPredicateSql('t');
 const NOT_FULLY_REVERSED = notFullyReversedSql('t');
 
 const TREND_MONTHS = 6;
@@ -146,7 +150,7 @@ router.get(
             FROM "InventoryTransaction" t
             JOIN "InventoryItem" i ON i.id = t."itemId"
             LEFT JOIN "InventoryBatch" b ON b.id = t."batchId"
-            WHERE t."siteId" ${siteIn} AND t."type" = 'out' AND t."createdAt" >= ${monthStart}
+            WHERE t."siteId" ${siteIn} AND ${IS_CONSUMPTION} AND t."createdAt" >= ${monthStart}
               AND ${NOT_FULLY_REVERSED}
           `)
         : null;
@@ -173,7 +177,7 @@ router.get(
         FROM "InventoryTransaction" t
         JOIN "InventoryItem" i ON i.id = t."itemId"
         LEFT JOIN "InventoryBatch" b ON b.id = t."batchId"
-        WHERE t."siteId" ${siteIn} AND t."type" = 'out' AND t."createdAt" >= ${trendStart}
+        WHERE t."siteId" ${siteIn} AND ${IS_CONSUMPTION} AND t."createdAt" >= ${trendStart}
           AND ${NOT_FULLY_REVERSED}
         GROUP BY 1 ORDER BY 1
       `);
@@ -187,7 +191,7 @@ router.get(
         FROM "InventoryTransaction" t
         JOIN "InventoryItem" i ON i.id = t."itemId"
         LEFT JOIN "InventoryBatch" b ON b.id = t."batchId"
-        WHERE t."siteId" ${siteIn} AND t."type" = 'out' AND t."createdAt" >= ${trendStart}
+        WHERE t."siteId" ${siteIn} AND ${IS_CONSUMPTION} AND t."createdAt" >= ${trendStart}
           AND ${NOT_FULLY_REVERSED}
         GROUP BY t."itemId", i."name"
         ORDER BY quantity DESC

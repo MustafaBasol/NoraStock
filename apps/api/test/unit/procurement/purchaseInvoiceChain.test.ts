@@ -1097,7 +1097,7 @@ test('cancelPurchaseInvoice refuses to cancel an already-cancelled invoice', () 
 });
 
 test('cancelPurchaseInvoice guards the reversal so it can never drive stock/batch quantity negative', () => {
-  assert.match(cancelBlock, /currentStock:\s*\{\s*gte:\s*reduceBy\s*\}/);
+  assert.match(cancelBlock, /currentStock:\s*\{\s*gte:\s*reduceBy\s*\+\s*reservedNow\s*\}/);
   assert.match(cancelBlock, /quantity:\s*\{\s*gte:\s*reduceBy\s*\}/);
   assert.match(cancelBlock, /throw new PurchaseInvoiceCancellationStockShortfallError/);
 });

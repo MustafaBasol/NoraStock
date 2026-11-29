@@ -45,7 +45,8 @@
 import { createHash } from 'crypto';
 import { Prisma } from '@prisma/client';
 import { runWithAuditedRawSql } from './custodyRawSql.js';
-import prisma from '../../db.js';
+import prisma, { type Tx } from '../../db.js';
+import { lockItemAndReadReserved } from '../consumption/common.js';
 import { writeAuditLogInTx } from './custodyAudit.js';
 import { enqueueOutboxEvent } from '../../integration/outbox.js';
 import { ORG_WIDE_ROLES, type StockRole } from '../../permissions/roles.js';
@@ -134,6 +135,7 @@ export type CustodyServiceErrorCode =
   | 'CUSTODY_STATE_CHANGED'
   | 'INSUFFICIENT_PERMISSION'
   | 'ITEM_NOT_FOUND'
+  | 'INVENTORY_STOCK_RESERVED'
   | 'BATCH_NOT_FOUND'
   | 'INSUFFICIENT_CUSTODY_QUANTITY'
   | 'NOT_A_LOSS_REPORT'
@@ -238,6 +240,15 @@ export type CustodyServiceErrorCode =
   | 'LOCATION_TRANSFER_DESTINATION_NOT_FOUND'
   | 'LOCATION_TRANSFER_DESTINATION_INACTIVE'
   | 'LOCATION_TRANSFER_REQUEST_ID_CONFLICT';
+
+/** After a failed reservation-aware depletion: INVENTORY_STOCK_RESERVED when physical stock sufficed but reservations hold it. */
+async function throwReservedOrInsufficient(tx: Tx, siteId: string, itemId: string, qty: number, reserved: number, insufficientMessage: string): Promise<never> {
+  const cur = await tx.inventoryItem.findFirst({ where: { id: itemId, siteId }, select: { currentStock: true } });
+  if (reserved > 0 && cur && cur.currentStock >= qty) {
+    throw new CustodyServiceError('INVENTORY_STOCK_RESERVED', 'The requested quantity is reserved by active reservations', 409);
+  }
+  throw new CustodyServiceError('INSUFFICIENT_CUSTODY_QUANTITY', insufficientMessage, 409);
+}
 
 export class CustodyServiceError extends Error {
   readonly code: CustodyServiceErrorCode;
@@ -729,7 +740,10 @@ async function applyMovementOrSplit(
       location: to.location,
       custodianUserId: to.custodianUserId,
       quantity: qty,
-      isActive: true,
+      // Accounting review 2026-11 (L8): a terminal destination (CONSUMED/LOST/DAMAGED/EXPIRED) is NOT in circulation, exactly as
+      // applyTransition retires a whole record (`nextIsActive`); isActive:true here inflated "active custody" counts and
+      // warehouse-availability derivations with consumed stock.
+      isActive: !isTerminalLocation(to.location as CustodyLocation),
       lastEventAt: new Date(),
     },
   });
@@ -3701,6 +3715,8 @@ export async function consumeCustody(args: CustodyActorContext & {
    * already does for a partial transfer/handover.
    */
   quantities?: Record<string, number>;
+  /** IntegrationClient id of an integration session whose `externalSource` was verified as its own (null otherwise); see routes/inventoryCustody.ts. */
+  actorIntegrationId?: string | null;
 }): Promise<CustodyMutationResult[]> {
   return runBatch(args.custodyRecordIds, (id) =>
     prisma.$transaction(async (tx) => {
@@ -3713,6 +3729,9 @@ export async function consumeCustody(args: CustodyActorContext & {
       // doc comment: "the single shared guard ... MUST call this before
       // committing the draw" — reused as-is, not re-implemented here.
       const row = await lockCustodyRecord(tx, id, args.siteId);
+      // Item row lock + reservation read BEFORE any write (lock order custody record -> item, the same order the stock decrement always
+      // implied): taking it later, after the event insert's FK share-lock on the item, deadlocks two concurrent consumes of one item.
+      const reservedNow = await lockItemAndReadReserved(tx, args.siteId, row.itemId);
 
       // NoraMedi parity (orchestrator decision): the holder check for CONSUME is
       // the state machine's — enforced in applyMovementOrSplit below — and fires
@@ -3827,12 +3846,14 @@ export async function consumeCustody(args: CustodyActorContext & {
         select: { consumptionUnitId: true, unitCost: true },
       });
 
+      // Accounting review 2026-11 (M6): stock promised to ACTIVE integration reservations is not available to a custody consume
+      // (decisions.md row 26). Practitioners keep consuming directly from the warehouse (row 10); only the reserved part is protected.
       const itemUpdate = await tx.inventoryItem.updateMany({
-        where: { id: result.before.itemId, siteId: args.siteId, currentStock: { gte: qty } },
+        where: { id: result.before.itemId, siteId: args.siteId, currentStock: { gte: qty + reservedNow } },
         data: { currentStock: { decrement: qty } },
       });
       if (itemUpdate.count !== 1) {
-        throw new CustodyServiceError('INSUFFICIENT_CUSTODY_QUANTITY', 'Insufficient item stock to consume this parcel', 409);
+        await throwReservedOrInsufficient(tx, args.siteId, result.before.itemId, qty, reservedNow, 'Insufficient item stock to consume this parcel');
       }
 
       if (result.before.batchId) {
@@ -3862,7 +3883,9 @@ export async function consumeCustody(args: CustodyActorContext & {
           unitCost: unitCostAtEvent,
           // NoraMedi: treatment procedure/case id present → 'treatment_use'. NoraStock: the opaque external ref / group present.
           reason: linkage.externalRefId || linkage.externalGroupRef ? 'treatment_use' : 'usage',
-          externalSource: linkage.externalSource,
+          // Ledger identity (reversal authorization): only a verified integration session may set it (routes/inventoryCustody.ts).
+          externalSource: args.actorIntegrationId ? linkage.externalSource : null,
+          writtenByIntegrationId: args.actorIntegrationId ?? null,
           externalRefType: linkage.externalRefType,
           externalRefId: linkage.externalRefId,
           externalGroupRef: linkage.externalGroupRef,
@@ -3967,13 +3990,15 @@ export async function approveLossReport(args: CustodyActorContext & {
       // genuine race instead surfaces as a normal transition failure).
       const peek = await tx.inventoryCustodyRecord.findFirst({
         where: { id, siteId: args.siteId },
-        select: { location: true },
+        select: { location: true, itemId: true },
       });
       if (!peek) throw new CustodyServiceError('CUSTODY_RECORD_NOT_FOUND', 'Custody record not found in this site', 404);
       if (peek.location !== 'LOST' && peek.location !== 'DAMAGED') {
         throw new CustodyServiceError('NOT_A_LOSS_REPORT', 'This parcel is not in a lost/damaged state', 409);
       }
       const terminal = peek.location as 'LOST' | 'DAMAGED';
+      // Item lock + reservation read before any write (deadlock-free order; see consumeCustody).
+      const reservedNow = await lockItemAndReadReserved(tx, args.siteId, peek.itemId);
 
       const result = await applyTransition(
         tx,
@@ -4057,12 +4082,15 @@ export async function approveLossReport(args: CustodyActorContext & {
       }
       const unitCostAtEvent = batchUnitCostAtEvent ?? itemForCost.unitCost ?? null;
 
+      // Accounting review 2026-11 (M6): an approved write-off may not eat into stock promised to an ACTIVE reservation
+      // (decisions.md row 26). The loss REPORT stays recorded; the approval can be retried once the reservation is released,
+      // committed or expired.
       const itemUpdate = await tx.inventoryItem.updateMany({
-        where: { id: result.before.itemId, siteId: args.siteId, currentStock: { gte: qty } },
+        where: { id: result.before.itemId, siteId: args.siteId, currentStock: { gte: qty + reservedNow } },
         data: { currentStock: { decrement: qty } },
       });
       if (itemUpdate.count !== 1) {
-        throw new CustodyServiceError('INSUFFICIENT_CUSTODY_QUANTITY', 'Insufficient item stock to write off this parcel', 409);
+        await throwReservedOrInsufficient(tx, args.siteId, result.before.itemId, qty, reservedNow, 'Insufficient item stock to write off this parcel');
       }
 
       if (result.before.batchId) {

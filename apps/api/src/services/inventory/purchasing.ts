@@ -53,6 +53,7 @@ import { resolveReceivingLocationInTx } from './locationService.js';
 import { generateParcelQrCode } from './scanResolver.js';
 import { planSerializedUnits, SerializedUnitPlanError } from './trackingType.js';
 import { assertQuantityPrecision } from './quantityPrecision.js';
+import { reservedByItem } from '../consumption/common.js';
 
 // ── Errors ───────────────────────────────────────────────────────────────
 
@@ -153,6 +154,15 @@ export class PurchaseInvoiceCancellationStockShortfallError extends Error {
   constructor(itemId: string) {
     super(`Cannot cancel: stock for item ${itemId} received by this invoice has already been partially consumed below the reversal amount`);
     this.name = 'PurchaseInvoiceCancellationStockShortfallError';
+  }
+}
+
+/** Cancellation refused because the stock it would remove is promised to ACTIVE reservations (release/commit/expire them first). */
+export class PurchaseInvoiceCancellationStockReservedError extends Error {
+  readonly code = 'INVENTORY_STOCK_RESERVED';
+  constructor(itemId: string) {
+    super(`Cannot cancel: stock for item ${itemId} is reserved by active reservations`);
+    this.name = 'PurchaseInvoiceCancellationStockReservedError';
   }
 }
 
@@ -658,11 +668,18 @@ export async function cancelPurchaseInvoice(args: {
         // Guarded depletion — never let a reversal drive stock negative
         // (the same currentStock >= qty pattern as routes/inventory.ts's
         // 'out' path).
+        // Accounting review 2026-11 (M6, decisions.md row 26): stock promised to ACTIVE reservations is not available to a
+        // cancellation either (the item row is already FOR UPDATE-locked above, the lock reservations are computed under).
+        const reservedNow = (await reservedByItem(tx, siteId, [originalTx.itemId], new Date())).get(originalTx.itemId) ?? 0;
         const stockUpdate = await tx.inventoryItem.updateMany({
-          where: { id: originalTx.itemId, currentStock: { gte: reduceBy } },
+          where: { id: originalTx.itemId, siteId, currentStock: { gte: reduceBy + reservedNow } },
           data: { currentStock: { decrement: reduceBy } },
         });
         if (stockUpdate.count !== 1) {
+          if (reservedNow > 0) {
+            const cur = await tx.inventoryItem.findFirst({ where: { id: originalTx.itemId, siteId }, select: { currentStock: true } });
+            if (cur && cur.currentStock >= reduceBy) throw new PurchaseInvoiceCancellationStockReservedError(originalTx.itemId);
+          }
           throw new PurchaseInvoiceCancellationStockShortfallError(originalTx.itemId);
         }
 

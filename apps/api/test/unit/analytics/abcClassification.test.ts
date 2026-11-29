@@ -242,9 +242,9 @@ test('the route never writes InventoryTransaction/InventoryBatch/InventoryItem/C
   }
 });
 
-test('the service reuses consumptionCostReport CLINICAL_CONSUMPTION_REASONS rather than redefining it', () => {
+test('the service uses the shared consumptionClassification predicate rather than redefining it', () => {
   const serviceSrc = src('../../../src/services/inventory/abcClassification.ts');
-  assert.ok(serviceSrc.includes("import { CLINICAL_CONSUMPTION_REASONS } from './consumptionCostReport.js'"));
+  assert.ok(serviceSrc.includes("import { consumptionPredicateSql } from './consumptionClassification.js'"));
 });
 
 test('routes/index.ts imports and mounts the inventoryAnalytics router', () => {

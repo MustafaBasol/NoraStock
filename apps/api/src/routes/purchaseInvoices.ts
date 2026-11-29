@@ -42,6 +42,7 @@ import {
   PurchaseInvoiceSerialNumberRequiredError,
   PurchaseInvoiceSerializedUnitPlanError,
   PurchaseInvoiceCancellationStockShortfallError,
+  PurchaseInvoiceCancellationStockReservedError,
 } from '../services/inventory/purchasing.js';
 import { validateLocationForSite, LocationServiceError } from '../services/inventory/locationService.js';
 import { QuantityPrecisionInvalidError } from '../services/inventory/quantityPrecision.js';
@@ -800,7 +801,8 @@ function handlePurchasingError(err: unknown, res: Response): void {
   if (
     err instanceof PurchaseInvoiceNotDraftError ||
     err instanceof PurchaseInvoiceAlreadyCancelledError ||
-    err instanceof PurchaseInvoiceCancellationStockShortfallError
+    err instanceof PurchaseInvoiceCancellationStockShortfallError ||
+    err instanceof PurchaseInvoiceCancellationStockReservedError
   ) {
     res.status(409).json({ error: err.message, code: err.code });
     return;

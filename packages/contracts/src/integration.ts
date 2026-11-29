@@ -169,10 +169,17 @@ export const ExternalContext = z.object({
 });
 export type ExternalContext = z.infer<typeof ExternalContext>;
 
+/** Upper bound for any single stock-movement quantity (server re-checks it on the aggregated/kit-expanded quantity). */
+export const MAX_MOVEMENT_QUANTITY = 1e9;
+/** Smallest accepted movement quantity: below it a value is float dust/denormal, not a stock movement. */
+export const MIN_MOVEMENT_QUANTITY = 1e-6;
+/** Quantity of one consumption/reservation line: finite, in [MIN_MOVEMENT_QUANTITY, MAX_MOVEMENT_QUANTITY]. */
+const MovementQuantity = z.number().finite().min(MIN_MOVEMENT_QUANTITY).max(MAX_MOVEMENT_QUANTITY);
+
 export const ConsumptionLine = z.object({
   itemId: z.string().uuid(),
-  /** In the item's consumption (base) unit. */
-  quantity: z.number().positive().finite(),
+  /** In the item's consumption (base) unit. Bounded: MIN_MOVEMENT_QUANTITY..MAX_MOVEMENT_QUANTITY. */
+  quantity: MovementQuantity,
 });
 
 export const InsufficientStockMode = z.enum(['block', 'warn']);
@@ -182,7 +189,7 @@ const linesOrKit = {
   /** ConsumptionKit.externalKey (e.g. NoraMedi service id) — expands to its lines. */
   kitExternalKey: z.string().max(200).optional(),
   /** Multiplier for kit expansion. */
-  kitQuantity: z.number().positive().finite().default(1),
+  kitQuantity: MovementQuantity.default(1),
 };
 
 export const ReserveRequest = z.object({

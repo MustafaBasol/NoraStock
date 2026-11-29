@@ -20,6 +20,7 @@ import type { Prisma } from '@prisma/client';
 import type { MovementSummary, Shortage } from '@norastock/contracts';
 import prisma, { type Tx } from '../../db.js';
 import { HttpError } from '../../http/errors.js';
+import { assertQuantityPrecision, QuantityPrecisionInvalidError } from '../inventory/quantityPrecision.js';
 
 export const TRACKING_QUANTITY = 'QUANTITY';
 export const SHORTAGE_NOTE_MARKER = '[SHORTAGE';
@@ -67,9 +68,14 @@ export type ItemRow = {
   unitCost: number | null;
   consumptionUnitId: string | null;
   trackingType: string;
+  /** Present on evaluateRequirements rows: drives the whole-number-only precision rule (quantityPrecision.ts). */
+  consumptionUnit?: { allowsFractionalQuantity: boolean } | null;
 };
 
-export const ITEM_SELECT = { id: true, name: true, currentStock: true, minimumStock: true, unit: true, unitCost: true, consumptionUnitId: true, trackingType: true } as const;
+export const ITEM_SELECT = {
+  id: true, name: true, currentStock: true, minimumStock: true, unit: true, unitCost: true, consumptionUnitId: true, trackingType: true,
+  consumptionUnit: { select: { allowsFractionalQuantity: true } },
+} as const;
 
 export async function lockItems(tx: Tx, siteId: string, itemIds: string[]): Promise<void> {
   if (itemIds.length === 0) return;
@@ -95,6 +101,18 @@ export async function reservedByItem(tx: Tx, siteId: string, itemIds: string[], 
     _sum: { quantity: true },
   });
   return new Map(rows.map((r) => [r.itemId, r._sum.quantity ?? 0]));
+}
+
+/**
+ * Reservation-aware depletion guard for NON-integration stock reductions (custody consume, loss approval, purchase-invoice
+ * cancellation; see decisions.md row 26). Takes the item row lock (the same lock `reserveStock` computes availability under,
+ * so `reserved` cannot change under the caller's write) and returns the quantity promised to ACTIVE unexpired reservations.
+ * Callers then deplete with `currentStock >= quantity + reserved` and report INVENTORY_STOCK_RESERVED when only the
+ * reservation (not the physical stock) blocked it.
+ */
+export async function lockItemAndReadReserved(tx: Tx, siteId: string, itemId: string, now: Date = new Date()): Promise<number> {
+  await lockItems(tx, siteId, [itemId]);
+  return (await reservedByItem(tx, siteId, [itemId], now)).get(itemId) ?? 0;
 }
 
 export type Evaluation = {
@@ -123,6 +141,21 @@ export async function evaluateRequirements(tx: Tx, siteId: string, reqs: Require
     );
   }
 
+  // Same unit-precision rule as the native routes (routes/inventory.ts): an integer-only unit refuses fractional quantities,
+  // checked on the movement quantity actually written (per-item sum). Before any write, in every mode.
+  for (const r of reqs) {
+    const item = itemById.get(r.itemId);
+    if (!item) continue;
+    try {
+      assertQuantityPrecision(r.quantity, item);
+    } catch (e) {
+      if (e instanceof QuantityPrecisionInvalidError) {
+        throw new StockError(400, e.code, `${item.name}: ${e.message}. Stock was not changed.`, { itemId: item.id });
+      }
+      throw e;
+    }
+  }
+
   const reserved = await reservedByItem(tx, siteId, ids, now);
   const available = new Map<string, number>();
   const shortages: Shortage[] = [];
@@ -138,6 +171,17 @@ export async function evaluateRequirements(tx: Tx, siteId: string, reqs: Require
     throw new StockError(409, 'INSUFFICIENT_STOCK', shortages.map((s) => `${s.name}: required ${s.required} ${s.unit}, available ${s.available} ${s.unit}`).join('; '), { shortages });
   }
   return { items: itemById, shortages, shortIds: new Set(shortages.map((s) => s.itemId)), available };
+}
+
+/**
+ * Response-time cost projection (security review, Low): MovementSummary.unitCost is a cost figure, so it is returned only to callers
+ * holding cost visibility (SERVICE `stock.cost.read` / DELEGATED or native `inventory.cost.read`), exactly like the read-side
+ * projections (items lookup, movement feed, batches). Applied by the ROUTE on the response — never to the stored idempotency
+ * record — so a replay to a caller without cost permission is projected too.
+ */
+export function projectMovementCost<T extends { movements: MovementSummary[] }>(res: T, canViewCost: boolean): T {
+  if (canViewCost) return res;
+  return { ...res, movements: res.movements.map((m) => ({ ...m, unitCost: null })) };
 }
 
 export function toSummary(t: { id: string; itemId: string; type: string; quantity: number; unitCost: number | null; notes: string | null; createdAt: Date }): MovementSummary {

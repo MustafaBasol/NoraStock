@@ -49,7 +49,8 @@ import { authenticateAssertion } from './federation.js';
 import { createLaunchCode } from './launch.js';
 import { provisionTenant } from './provisioning.js';
 import { hashSubjectRef, recordSubjectErasure } from './subjectErasure.js';
-import { StockError } from '../services/consumption/common.js';
+import { integrationSource } from './source.js';
+import { StockError, projectMovementCost } from '../services/consumption/common.js';
 import { consumeStock } from '../services/consumption/consume.js';
 import { commitReservation, releaseReservation, reserveStock } from '../services/consumption/reservations.js';
 import { reverseMovement } from '../services/consumption/reversal.js';
@@ -64,10 +65,7 @@ const h =
     fn(req as IntReq, res).catch(next);
   };
 
-/** `source` written to InventoryTransaction.externalSource by / required for this integration. */
-export function integrationSource(client: Pick<IntegrationClient, 'kind' | 'id'>): string {
-  return client.kind === 'NORAMEDI' ? 'noramedi' : `partner-${client.id.slice(0, 8)}`;
-}
+export { integrationSource };
 
 /**
  * L5: the assertion endpoints are unauthenticated, so garbage must not become unbounded append-only audit rows. Only a rejection
@@ -375,7 +373,7 @@ router.post(
     assertOwnSource(req.integration!, body.external.source);
     const scope = await resolveSite(req, body.siteRef);
     res.json(
-      await consumeStock({
+      projectMovementCost(await consumeStock({
         organizationId: scope.organizationId,
         siteId: scope.siteId,
         actor: actorOf(req),
@@ -387,7 +385,7 @@ router.post(
         mode: body.insufficientStockMode,
         reason: body.reason,
         notes: body.notes,
-      }),
+      }), scope.permissions.has('inventory.cost.read')),
     );
   }),
 );
@@ -424,7 +422,10 @@ router.post(
     const body = CommitRequest.parse(req.body);
     const scope = await resolveSite(req, queryString(req.query.siteRef) ?? (typeof req.body?.siteRef === 'string' ? req.body.siteRef : undefined));
     res.json(
-      await commitReservation({ organizationId: scope.organizationId, siteId: scope.siteId, groupId: getParam(req, 'groupId'), requiredSource: integrationSource(req.integration!), actor: actorOf(req), idempotencyKey: body.idempotencyKey }),
+      projectMovementCost(
+        await commitReservation({ organizationId: scope.organizationId, siteId: scope.siteId, groupId: getParam(req, 'groupId'), requiredSource: integrationSource(req.integration!), actor: actorOf(req), idempotencyKey: body.idempotencyKey }),
+        scope.permissions.has('inventory.cost.read'),
+      ),
     );
   }),
 );

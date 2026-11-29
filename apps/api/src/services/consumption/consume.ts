@@ -4,14 +4,14 @@
  * See common.ts for provenance and the authorization boundary.
  */
 import type { Prisma } from '@prisma/client';
-import type { ConsumeResponse, ExternalContext, MovementSummary } from '@norastock/contracts';
+import { MAX_MOVEMENT_QUANTITY, MIN_MOVEMENT_QUANTITY, type ConsumeResponse, type ExternalContext, type MovementSummary } from '@norastock/contracts';
 import { type Tx } from '../../db.js';
 import { writeAuditLogInTx } from '../../audit/auditLog.js';
 import { enqueueOutboxEvent } from '../../integration/outbox.js';
 import { actorAuditMeta, StockError, aggregateRequirements, evaluateRequirements, lockItems, requestHash, toSummary, withIdempotency, type Actor, type Requirement } from './common.js';
 
-/** Upper bound for any single stock-movement quantity. */
-export const MAX_MOVEMENT_QUANTITY = 1e9;
+/** Upper bound for any single stock-movement quantity (shared with the contract's zod `.max()`). */
+export { MAX_MOVEMENT_QUANTITY, MIN_MOVEMENT_QUANTITY };
 
 export type LineInput = { itemId: string; quantity: number };
 
@@ -22,6 +22,12 @@ export type RequirementSource = {
   kitQuantity?: number;
 };
 
+function assertMovementQuantity(q: number): void {
+  if (!Number.isFinite(q) || q < MIN_MOVEMENT_QUANTITY || q > MAX_MOVEMENT_QUANTITY) {
+    throw new StockError(400, 'INVENTORY_QUANTITY_INVALID', `Quantities must be between ${MIN_MOVEMENT_QUANTITY} and ${MAX_MOVEMENT_QUANTITY}`, {});
+  }
+}
+
 /** Exactly one of lines | kit; kit lines are multiplied by kitQuantity. Items are NOT validated here. */
 export async function expandRequirements(tx: Tx, siteId: string, src: RequirementSource): Promise<{ requirements: Requirement[]; kitId: string | null }> {
   const hasLines = !!src.lines && src.lines.length > 0;
@@ -29,17 +35,24 @@ export async function expandRequirements(tx: Tx, siteId: string, src: Requiremen
   if (hasLines === hasKit) {
     throw new StockError(400, 'LINES_OR_KIT_REQUIRED', 'Provide exactly one of lines or a kit', {});
   }
-  if (hasLines) return { requirements: aggregateRequirements(src.lines!), kitId: null };
+  if (hasLines) {
+    // Server-side bound, independent of the contract's zod `.max()`/`.min()`: raw lines AND their per-item sums (warn mode
+    // must never be able to write -1e300 or float dust into the ledger).
+    for (const l of src.lines!) assertMovementQuantity(l.quantity);
+    const requirements = aggregateRequirements(src.lines!);
+    for (const r of requirements) assertMovementQuantity(r.quantity);
+    return { requirements, kitId: null };
+  }
   const kit = await tx.consumptionKit.findFirst({
     where: { siteId, isActive: true, ...(src.kitId ? { id: src.kitId } : { externalKey: src.kitExternalKey }) },
     include: { lines: true },
   });
   if (!kit) throw new StockError(404, 'KIT_NOT_FOUND', 'Consumption kit not found', {});
   const mult = src.kitQuantity ?? 1;
-  if (!Number.isFinite(mult) || mult <= 0 || kit.lines.some((l) => l.quantity * mult > MAX_MOVEMENT_QUANTITY)) {
-    throw new StockError(400, 'INVENTORY_QUANTITY_INVALID', `Quantities must be positive and at most ${MAX_MOVEMENT_QUANTITY}`, {});
-  }
-  return { requirements: aggregateRequirements(kit.lines.map((l) => ({ itemId: l.itemId, quantity: l.quantity * mult }))), kitId: kit.id };
+  assertMovementQuantity(mult);
+  const requirements = aggregateRequirements(kit.lines.map((l) => ({ itemId: l.itemId, quantity: l.quantity * mult })));
+  for (const r of requirements) assertMovementQuantity(r.quantity);
+  return { requirements, kitId: kit.id };
 }
 
 export type ConsumeInput = RequirementSource & {
@@ -122,6 +135,8 @@ export async function recordOutMovement(
       referenceId: p.referenceId,
       kitId: p.kitId,
       idempotencyKey: p.idempotencyKey,
+      // Only an integration session writes an integration identity (reversal.ts authorizes against it).
+      writtenByIntegrationId: p.external.externalSource ? (p.actor.integrationId ?? null) : null,
       ...p.external,
     },
   });

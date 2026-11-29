@@ -43,6 +43,8 @@ import { custodyHistoryScopeForRole } from '../services/inventory/custodyHistory
 import { safeErrorFields } from '../utils/safeError.js';
 import { writeAuditLogForRequest } from '../services/inventory/custodyAudit.js';
 import { buildCustodyLabelSheet } from '../services/inventory/custodyLabelPdf.js';
+import prisma from '../db.js';
+import { integrationSource } from '../integration/source.js';
 
 const router = express.Router();
 
@@ -989,8 +991,18 @@ router.post('/inventory/custody/consume', requireInventoryProPermission('invento
       return res.status(207).json({ results: consumeLinkageRefusalResults(custodyRecordIds) });
     }
     const linkage = normalizeLinkageRefs(linkageIn);
+    // Accounting review 2026-11 (M7): the LEDGER row's `externalSource` marks it as written by an integration and later authorizes
+    // that integration to REVERSE it, so it is recorded only for an integration session and only for that integration's own
+    // source. For every other caller the (opaque, informational) linkage is still stored on the custody EVENT for recall lookup,
+    // but the ledger row carries no externalSource and cannot be reversed through the integration API.
+    let actorIntegrationId: string | null = null;
+    if (linkage.externalSource && req.user!.federated && req.user!.integrationId) {
+      const client = await prisma.integrationClient.findUnique({ where: { id: req.user!.integrationId }, select: { id: true, kind: true } });
+      if (client && linkage.externalSource === integrationSource(client)) actorIntegrationId = client.id;
+    }
     const results = await consumeCustody({
       ...ctx,
+      actorIntegrationId,
       custodyRecordIds,
       reason: req.body?.reason ? String(req.body.reason) : null,
       ...linkage,

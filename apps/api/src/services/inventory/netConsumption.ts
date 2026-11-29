@@ -13,6 +13,8 @@
  * edited. Several (partial) reversals may point at one original. consumption/reversal.ts is the only
  * writer today (full reversal, exactly once); partial reversals need no schema change.
  *
+ * All quantities here are BASE-unit quantities (consumptionClassification.ts: COALESCE(quantityInBaseUnit, quantity)).
+ *
  * ── NET FORMULA (per original row) ───────────────────────────────────────
  *   reversed = min(original.quantity, SUM(reversal.quantity))   — capped, never negative net
  *   net      = original.quantity - reversed                    — 0 for a full reversal
@@ -29,6 +31,7 @@
  */
 import { Prisma } from '@prisma/client';
 import prisma from '../../db.js';
+import { baseQuantity, baseQuantitySql } from './consumptionClassification.js';
 
 const EPS = 1e-9;
 
@@ -89,12 +92,12 @@ export async function fetchReversedQuantities(siteId: string, originalIds: reado
   if (originalIds.length === 0) return result;
   const rows = await prisma.inventoryTransaction.findMany({
     where: { siteId, type: 'in', reversesTransactionId: { in: [...originalIds] } },
-    select: { reversesTransactionId: true, quantity: true },
+    select: { reversesTransactionId: true, quantity: true, quantityInBaseUnit: true },
   });
   for (const r of rows) {
     if (!r.reversesTransactionId) continue;
     const list = result.get(r.reversesTransactionId) ?? [];
-    list.push(r.quantity);
+    list.push(baseQuantity(r)); // BASE units, like the original (consumptionClassification.ts)
     result.set(r.reversesTransactionId, list);
   }
   return result;
@@ -106,8 +109,8 @@ export async function fetchReversedQuantities(siteId: string, originalIds: reado
  */
 export function reversedQuantitySql(alias = 't'): Prisma.Sql {
   const a = Prisma.raw(`"${alias}"`);
-  return Prisma.sql`LEAST(${a}."quantity", COALESCE((
-    SELECT SUM(rev."quantity") FROM "InventoryTransaction" rev
+  return Prisma.sql`LEAST(${baseQuantitySql(alias)}, COALESCE((
+    SELECT SUM(${baseQuantitySql('rev')}) FROM "InventoryTransaction" rev
     WHERE rev."siteId" = ${a}."siteId" AND rev."type" = 'in' AND rev."reversesTransactionId" = ${a}."id"
   ), 0))`;
 }
@@ -115,11 +118,11 @@ export function reversedQuantitySql(alias = 't'): Prisma.Sql {
 /** SQL: net quantity (>= 0) of the original row aliased `alias`. */
 export function netQuantitySql(alias = 't'): Prisma.Sql {
   const a = Prisma.raw(`"${alias}"`);
-  return Prisma.sql`GREATEST(${a}."quantity" - ${reversedQuantitySql(alias)}, 0)`;
+  return Prisma.sql`GREATEST(${baseQuantitySql(alias)} - ${reversedQuantitySql(alias)}, 0)`;
 }
 
 /** SQL predicate: the original still has net consumption left (i.e. is not fully reversed). */
 export function notFullyReversedSql(alias = 't'): Prisma.Sql {
   const a = Prisma.raw(`"${alias}"`);
-  return Prisma.sql`${a}."quantity" - ${reversedQuantitySql(alias)} > ${EPS}`;
+  return Prisma.sql`${baseQuantitySql(alias)} - ${reversedQuantitySql(alias)} > ${EPS}`;
 }

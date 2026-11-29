@@ -26,6 +26,12 @@ export async function reverseMovement(input: {
     const original = await tx.inventoryTransaction.findFirst({ where: { id: input.originalMovementId, siteId: input.siteId } });
     // Wrong site / other integration's movement / not an integration movement → indistinguishable from missing.
     if (!original || original.externalSource !== input.requiredSource) throw new StockError(404, 'MOVEMENT_NOT_FOUND', 'Movement not found', {});
+    // Integration IDENTITY, not just the free-text source (accounting review M7): a row written by an integration session must have
+    // been written by THIS integration. NULL = legacy row from before the column existed (source match only; native writers can no
+    // longer set externalSource, so no new NULL rows carry one).
+    if (original.writtenByIntegrationId && original.writtenByIntegrationId !== input.actor.integrationId) {
+      throw new StockError(404, 'MOVEMENT_NOT_FOUND', 'Movement not found', {});
+    }
     if (original.type !== 'out') throw new StockError(409, 'NOT_REVERSIBLE', 'Only out movements can be reversed', {});
     const already = await tx.inventoryTransaction.findFirst({ where: { siteId: input.siteId, referenceType: 'REVERSAL', referenceId: original.id }, select: { id: true } });
     if (already) throw new StockError(409, 'ALREADY_REVERSED', 'Movement was already reversed', {});
@@ -33,7 +39,7 @@ export async function reverseMovement(input: {
     await lockItems(tx, input.siteId, [original.itemId]);
     const item = await tx.inventoryItem.findFirst({ where: { id: original.itemId, siteId: input.siteId }, select: { id: true, trackingType: true } });
     if (!item || item.trackingType !== 'QUANTITY') throw new StockError(409, 'NOT_REVERSIBLE', 'Item is no longer quantity-tracked', {});
-    await tx.inventoryItem.updateMany({ where: { id: item.id, siteId: input.siteId }, data: { currentStock: { increment: original.quantity } } });
+    await tx.inventoryItem.updateMany({ where: { id: item.id, siteId: input.siteId }, data: { currentStock: { increment: original.quantityInBaseUnit ?? original.quantity } } });
     const row = await tx.inventoryTransaction.create({
       data: {
         siteId: input.siteId,
@@ -52,6 +58,7 @@ export async function reverseMovement(input: {
         // Explicit FK linkage read by services/inventory/netConsumption.ts (net-consumption reporting).
         reversesTransactionId: original.id,
         externalSource: original.externalSource,
+        writtenByIntegrationId: input.actor.integrationId ?? null,
         externalRefType: original.externalRefType,
         externalRefId: original.externalRefId,
         externalGroupRef: original.externalGroupRef,

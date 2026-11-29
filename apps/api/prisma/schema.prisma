@@ -732,6 +732,9 @@ model InventoryTransaction {
 
   /// Opaque external context, e.g. externalSource=noramedi,
   /// externalRefType=treatment_procedure, externalRefId=<opaque id>.
+  /// IntegrationClient id of the integration session that wrote this row (null for native writers and pre-2026-12 rows).
+  /// Reversal authorization requires it to equal the reversing integration (accounting review 2026-11, M7).
+  writtenByIntegrationId String?
   externalSource     String?
   externalRefType    String?
   externalRefId      String?

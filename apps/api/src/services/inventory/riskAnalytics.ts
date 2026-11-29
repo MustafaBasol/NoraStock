@@ -32,15 +32,15 @@
  * ----------------------------------------------------------------
  * `isExpired` / `isExpiringSoon` / `DEFAULT_EXPIRY_WARNING_DAYS` are imported
  * verbatim from batchService.ts — this module never reimplements expiry math.
- * `CLINICAL_CONSUMPTION_REASONS` is imported verbatim from
- * consumptionCostReport.ts (the same constant abcClassification.ts already
- * reuses) — this module never redefines what counts as genuine clinical
- * consumption.
+ * What counts as genuine clinical consumption is defined ONCE in
+ * consumptionClassification.ts (`consumptionPredicateSql`, shared with the report,
+ * ABC and the dashboard) — this module never redefines it.
  *
  * ── TRANSACTION SEMANTICS (dead-stock "did this item ever move for a
  *    genuine clinical reason" question) ─────────────────────────────────────
  * RESETS the dead-stock timer (counts as consumption):
- *   type = 'out' AND reason IN ('treatment_use', 'usage')  — verified against
+ *   consumptionPredicateSql (treatment_use | usage | external_consumption | reservation_committed | kit rows |
+ *   integration-authored non-wastage outs) — originally verified against
  *     custodyService.ts's consumeCustody() (~line 3586) and
  *     purchasing/treatmentStockDeduction call sites — the same set
  *     abcClassification.ts and consumptionCostReport.ts already treat as
@@ -114,7 +114,7 @@ import { Prisma } from '@prisma/client';
 import prisma from '../../db.js';
 import { getSiteTimezone, getZonedDateTimeParts, localDateTimeToClinicDate } from './siteTimezone.js';
 import { isExpired, isExpiringSoon, DEFAULT_EXPIRY_WARNING_DAYS } from './batchService.js';
-import { CLINICAL_CONSUMPTION_REASONS } from './consumptionCostReport.js';
+import { consumptionPredicateSql } from './consumptionClassification.js';
 import { notFullyReversedSql } from './netConsumption.js';
 
 export { DEFAULT_EXPIRY_WARNING_DAYS };
@@ -324,8 +324,8 @@ export async function fetchInventoryRiskSourceData(filters: InventoryRiskSourceF
     prisma.$queryRaw<{ itemId: string; _max: { createdAt: Date | null } }[]>(Prisma.sql`
       SELECT t."itemId" AS "itemId", MAX(t."createdAt") AS "maxCreatedAt"
       FROM "InventoryTransaction" t
-      WHERE t."siteId" = ${filters.siteId} AND t."type" = 'out'
-        AND t."reason" IN (${Prisma.join([...CLINICAL_CONSUMPTION_REASONS])})
+      WHERE t."siteId" = ${filters.siteId}
+        AND ${consumptionPredicateSql('t')}
         AND ${notFullyReversedSql('t')}
       GROUP BY t."itemId"
     `).then((rows) => (rows as unknown as { itemId: string; maxCreatedAt: Date | null }[]).map((r) => ({ itemId: r.itemId, _max: { createdAt: r.maxCreatedAt } }))),

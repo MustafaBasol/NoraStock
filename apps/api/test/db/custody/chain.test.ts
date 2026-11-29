@@ -79,7 +79,10 @@ describe('custody chain WAREHOUSE → STAFF → PRACTITIONER → CONSUMED', () =
       type: 'out',
       quantity: 4,
       reason: 'treatment_use',
-      externalSource: 'noramedi',
+      // A native (non-integration) session's externalSource is never written to the LEDGER row (M7: it would authorize integration reversal);
+      // the opaque linkage stays on the custody event below.
+      externalSource: null,
+      writtenByIntegrationId: null,
       externalRefType: 'treatment_procedure',
       externalRefId: 'proc-9',
       externalGroupRef: 'case-3',

@@ -68,15 +68,15 @@ describe('net consumption: reversals never inflate reports / ABC / dashboard / e
     expect(byLabel.Small).toMatchObject({ quantity: 20, totalCost: 20 });
     expect(r.summary).toMatchObject({ quantity: 26, totalCost: 170 });
 
-    // dashboard KPI == report (dashboard also counts the wastage 'out': subtract it for like-for-like)
+    // dashboard KPI == report exactly: the wastage 'out' is NOT consumption (consumptionClassification.ts, accounting review H1)
     const dash = (await mgr.get('/api/v1/inventory/dashboard').query({ siteId: t.site.id })).body;
-    expect(dash.kpis.consumptionCostThisMonth).toBe(170 + 3);
+    expect(dash.kpis.consumptionCostThisMonth).toBe(170);
     const top = Object.fromEntries(dash.charts.topConsumedItems.map((i: { name: string }) => [i.name, i]));
     expect(top.Big).toMatchObject({ quantity: 1, cost: 100 });
     expect(top.Mid).toMatchObject({ quantity: 5, cost: 50 });
     const trendTotal = dash.charts.consumptionTrend.reduce((a: number, m: { quantity: number }) => a + m.quantity, 0);
-    expect(trendTotal).toBe(26 + 3);
-    expect(dash.charts.consumptionTrend.reduce((a: number, m: { cost: number }) => a + (m.cost ?? 0), 0)).toBe(173);
+    expect(trendTotal).toBe(26);
+    expect(dash.charts.consumptionTrend.reduce((a: number, m: { cost: number }) => a + (m.cost ?? 0), 0)).toBe(170);
 
     // exports == API totals
     const xlsx = await mgr.get('/api/v1/inventory-reports/export/inventory-consumption').query({ ...q(t), groupBy: 'item', locale: 'en' }).buffer(true).parse(binaryParser);

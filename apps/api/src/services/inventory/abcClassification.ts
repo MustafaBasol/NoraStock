@@ -76,7 +76,7 @@
 import { Prisma } from '@prisma/client';
 import prisma from '../../db.js';
 import { getSiteTimezone, localDateTimeToClinicDate } from './siteTimezone.js';
-import { CLINICAL_CONSUMPTION_REASONS } from './consumptionCostReport.js';
+import { consumptionPredicateSql } from './consumptionClassification.js';
 import { netQuantitySql, notFullyReversedSql } from './netConsumption.js';
 
 const MS_PER_DAY = 24 * 60 * 60 * 1000;
@@ -241,8 +241,7 @@ export async function fetchAbcSourceRows(filters: AbcAnalysisFilters): Promise<A
                COUNT(*) FILTER (WHERE t."unitCost" IS NULL)::int AS "unpricedLines"
         FROM "InventoryTransaction" t
         WHERE t."siteId" = ${filters.siteId}
-          AND t."type" = 'out'
-          AND t."reason" IN (${Prisma.join([...CLINICAL_CONSUMPTION_REASONS])})
+          AND ${consumptionPredicateSql('t')}
           AND t."createdAt" >= ${filters.from}
           AND t."createdAt" < ${filters.to}
           AND ${notFullyReversedSql('t')}

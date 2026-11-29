@@ -22,7 +22,7 @@ import { requireInventoryPermission, inventoryContext } from '../middleware/inve
 import { auditFromRequest } from '../audit/auditLog.js';
 import { notFound } from '../http/errors.js';
 import { getParam } from '../utils/helpers.js';
-import { StockError } from '../services/consumption/common.js';
+import { StockError, projectMovementCost } from '../services/consumption/common.js';
 import { consumeStock } from '../services/consumption/consume.js';
 
 const router = Router();
@@ -176,7 +176,7 @@ router.post(
       reason: body.reason,
       notes: body.notes,
     });
-    res.json(out);
+    res.json(projectMovementCost(out, ctx.permissions.has('inventory.cost.read')));
   }),
 );
 
