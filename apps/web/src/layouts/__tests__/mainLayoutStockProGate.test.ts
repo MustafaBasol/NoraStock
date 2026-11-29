@@ -43,11 +43,11 @@ describe('Pro ON — convergence', () => {
       expect(group.items.map((i) => i.path), role).toContain('/inventory');
     }
   });
-  it('OWNER -> the full 12-item canonical IA', () => {
+  it('OWNER -> the full 13-item canonical IA', () => {
     const [group] = buildNavGroups(ctx('OWNER', true));
     expect(group.items.map((i) => i.path)).toEqual([
-      '/inventory/pro', '/inventory', '/inventory/lot-alerts', '/inventory/scan', '/inventory/custody', '/inventory/suppliers',
-      '/inventory/purchase-invoices', '/inventory/purchase-suggestions', '/inventory/service-costing',
+      '/inventory/pro', '/inventory', '/inventory/kits', '/inventory/reservations', '/inventory/lot-alerts', '/inventory/scan', '/inventory/custody', '/inventory/suppliers',
+      '/inventory/purchase-invoices', '/inventory/purchase-suggestions',
       '/inventory/consumption-report', '/inventory/abc-classification', '/inventory/risk-analysis',
     ]);
   });

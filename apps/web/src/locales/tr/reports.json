@@ -12,7 +12,7 @@
       "UNSUPPORTED_FORMAT": "Desteklenmeyen dışa aktarım biçimi",
       "INVALID_FILTERS": "Geçersiz filtreler",
       "UNAUTHORIZED_ROLE": "Bu raporu dışa aktarma yetkiniz yok",
-      "INACCESSIBLE_CLINIC": "İstenen klinige erişim reddedildi",
+      "INACCESSIBLE_CLINIC": "İstenen şubeye erişim reddedildi",
       "ROW_LIMIT_EXCEEDED": "Eşzamanlı dışa aktarım için çok fazla satır var",
       "NO_DATA": "Dışa aktarılacak veri yok",
       "GENERATION_FAILED": "Dışa aktarım başarısız oldu",

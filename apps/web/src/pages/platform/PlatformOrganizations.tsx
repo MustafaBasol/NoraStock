@@ -79,9 +79,9 @@ function Inner() {
             <section aria-labelledby="po-status" className="space-y-2">
               <h3 id="po-status" className="text-sm font-semibold text-gray-900">{t('platform:orgs.statusSection')}</h3>
               <div className="flex flex-wrap gap-2">
-                {ORG_STATUSES.map((s) => (
-                  <Button key={s} variant={current.status === s ? 'primary' : 'secondary'} aria-pressed={current.status === s} loading={busy === `st-${s}`} disabled={current.status === s}
-                    onClick={() => void run(`st-${s}`, () => api.patch(`/platform/organizations/${current.id}`, { status: s }))}>{t(`platform:orgStatus.${s}`)}</Button>
+                {ORG_STATUSES.filter((s) => s !== 'CLOSED').map((s) => (
+                  <Button key={s} variant={current.status === s ? 'primary' : 'secondary'} aria-pressed={current.status === s} loading={busy === `st-${s}`} disabled={current.status === s || current.status === 'CLOSED'}
+                    onClick={() => void run(`st-${s}`, () => api.patch(`/platform/organizations/${current.id}/status`, { status: s }))}>{t(`platform:orgStatus.${s}`)}</Button>
                 ))}
               </div>
             </section>

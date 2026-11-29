@@ -81,7 +81,8 @@
   },
   "memberStatus": {
     "ACTIVE": "Aktiv",
-    "SUSPENDED": "Gesperrt"
+    "SUSPENDED": "Gesperrt",
+    "DISABLED": "Gesperrt"
   },
   "profile": {
     "title": "Ihr Profil",

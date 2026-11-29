@@ -58,7 +58,7 @@ import { applyGroupView, sanitizeGroupViewParams } from '../../utils/consumption
 import { ActiveFilterChips, SortableTh, type FilterChip } from '../../components/inventory/ListControls';
 import ReportExportControls from '../../components/reports/ReportExportControls';
 
-type Axis = 'patient' | 'practitioner' | 'procedure';
+type Axis = 'group' | 'practitioner' | 'service';
 
 type AttributionSource =
   | 'CUSTODY_PRACTITIONER'
@@ -118,12 +118,13 @@ function isPatientLinkageDenied(err: unknown): boolean {
 }
 
 const FILTER_KEYS = [
-  'patientId',
   'practitionerId',
   'itemId',
   'batchId',
-  'treatmentCaseId',
-  'treatmentPlanProcedureId',
+  'externalGroupRef',
+  'externalServiceRef',
+  'externalRefType',
+  'externalRefId',
 ] as const;
 
 /**
@@ -189,6 +190,9 @@ export default function ConsumptionReport() {
   const [loading, setLoading] = useState(false);
   const [moduleDisabled, setModuleDisabled] = useState(false);
   const [denied, setDenied] = useState(false);
+  // The group-reference axis is subject-linked: the backend answers 403 INVENTORY_PATIENT_LINKAGE_DENIED for roles
+  // without subject-linkage visibility. Once seen, the tab is hidden (reset when the site changes).
+  const [groupAxisAllowed, setGroupAxisAllowed] = useState(true);
   const [error, setError] = useState<string | null>(null);
 
   // Drill-down filters arrive in the URL and stay there, so the view is
@@ -219,10 +223,10 @@ export default function ConsumptionReport() {
     try {
       const params: ConsumptionReportParams = { from: range.from, to: range.to, ...drillFilters };
       const call =
-        axis === 'patient'
-          ? inventoryConsumptionReportService.byPatient
-          : axis === 'procedure'
-            ? inventoryConsumptionReportService.byProcedure
+        axis === 'group'
+          ? inventoryConsumptionReportService.byGroup
+          : axis === 'service'
+            ? inventoryConsumptionReportService.byService
             : inventoryConsumptionReportService.byPractitioner;
       const res = await call(params);
       if (epoch !== requestEpochRef.current) return;
@@ -231,7 +235,14 @@ export default function ConsumptionReport() {
       if (epoch !== requestEpochRef.current) return;
       setData(null);
       if (isModuleNotEntitledError(err)) setModuleDisabled(true);
-      else if (isPatientLinkageDenied(err)) setDenied(true);
+      else if (isPatientLinkageDenied(err)) {
+        if (axis === 'group') {
+          setGroupAxisAllowed(false);
+          setAxis('practitioner');
+        } else {
+          setDenied(true);
+        }
+      }
       else setError(t('inventory:consumptionReport.loadFailed'));
     } finally {
       if (epoch === requestEpochRef.current) setLoading(false);
@@ -241,6 +252,10 @@ export default function ConsumptionReport() {
   useEffect(() => {
     load();
   }, [load]);
+
+  useEffect(() => {
+    setGroupAxisAllowed(true);
+  }, [selectedClinicId]);
 
   const setRange = useCallback(
     (next: DateRange) => {
@@ -262,8 +277,8 @@ export default function ConsumptionReport() {
 
   const AXES: { key: Axis; label: string }[] = [
     { key: 'practitioner', label: t('inventory:consumptionReport.axes.practitioner') },
-    { key: 'patient', label: t('inventory:consumptionReport.axes.patient') },
-    { key: 'procedure', label: t('inventory:consumptionReport.axes.procedure') },
+    ...(groupAxisAllowed ? [{ key: 'group' as Axis, label: t('inventory:consumptionReport.axes.group') }] : []),
+    { key: 'service', label: t('inventory:consumptionReport.axes.service') },
   ];
 
   const activeDrills = Object.entries(drillFilters);

@@ -32,7 +32,7 @@ const GROUPS: ViewableGroup[] = [
 ];
 
 const keys = (rows: ViewableGroup[]) => rows.map((r) => r.key);
-const view = (raw: Record<string, unknown>, axis: 'practitioner' | 'patient' | 'procedure' = 'practitioner', canReadCost = true) =>
+const view = (raw: Record<string, unknown>, axis: 'practitioner' | 'group' | 'service' = 'practitioner', canReadCost = true) =>
   applyGroupView(GROUPS, sanitizeGroupViewParams(raw, { axis, canReadCost }));
 
 describe('consumptionGroupView (browser copy — parity with the server export)', () => {
@@ -67,7 +67,7 @@ describe('consumptionGroupView (browser copy — parity with the server export)'
     expect(keys(view({ costMin: '50', costMax: '90' }))).toEqual(['a', 'e']);
     expect(keys(view({ partialCostOnly: 'true' }))).toEqual(['b']);
     expect(keys(view({ weakAttributionOnly: 'true' }, 'practitioner'))).toEqual(['b']);
-    expect(keys(view({ weakAttributionOnly: 'true' }, 'patient'))).toEqual(['a', 'b', 'c', 'd', 'e']);
+    expect(keys(view({ weakAttributionOnly: 'true' }, 'group'))).toEqual(['a', 'b', 'c', 'd', 'e']);
     expect(keys(view({ costMin: '40', sort: 'totalCost', order: 'desc' }))).toEqual(['c', 'e', 'a']);
   });
 

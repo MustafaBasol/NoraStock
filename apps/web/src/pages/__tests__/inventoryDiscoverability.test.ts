@@ -248,7 +248,7 @@ async function main() {
     assert.ok(sidebar.has('/inventory/lot-alerts'));
   });
 
-  await test('cost/profitability surfaces are offered to exactly the roles holding inventory.report.read', () => {
+  await test('cost report surfaces are offered to exactly the roles holding inventory.report.read', () => {
     for (const role of ALL_ROLES) {
       const user = { role };
       const paths = buildStockProNavItems({
@@ -260,7 +260,7 @@ async function main() {
         canManageProcurement: canManageInventoryProcurement(user),
         canViewCostReports: canViewInventoryCostReports(user),
       }).map((i) => i.path);
-      for (const p of ['/inventory/service-costing', '/inventory/consumption-report']) {
+      for (const p of ['/inventory/consumption-report']) {
         assert.equal(paths.includes(p), canViewInventoryCostReports(user), `${role} / ${p}`);
       }
     }
@@ -276,7 +276,6 @@ async function main() {
       '/inventory/custody',
       '/inventory/suppliers',
       '/inventory/purchase-invoices',
-      '/inventory/service-costing',
       '/inventory/lot-alerts',
       '/inventory/scan',
       '/inventory/purchase-suggestions',

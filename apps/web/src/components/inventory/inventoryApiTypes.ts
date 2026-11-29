@@ -222,8 +222,8 @@ export interface CustodySummaryRowDto {
   recordCount: number;
   custodians: Array<{
     userId: string;
-    firstName: string | null;
-    lastName: string | null;
+    /** NoraStock users have a single display name. */
+    name: string | null;
     quantity: number;
   }>;
 }
@@ -588,75 +588,7 @@ export interface PurchaseInvoiceDto {
   createdAt: string;
 }
 
-// ── 2.6 Treatment cost — server/src/routes/treatmentCosting.ts (WS-F) ────────
-// GET /api/treatment-costing/services returns a raw ARRAY; the contract's
-// ServiceCostBreakdown fields are spread FLAT into each row alongside
-// serviceId/name/category/basePrice/laborCostRate/overheadRate — NOT nested
-// under a `breakdown` key, and the id field is `serviceId`, not
-// `appointmentTypeId`.
-
-export interface ServiceCostBreakdown {
-  materialCost: number;
-  laborCost: number;
-  overheadCost: number;
-  totalCost: number;
-  price: number | null;
-  grossProfit: number | null;
-  marginRate: number | null;
-  isLossMaking: boolean;
-  components: {
-    inventoryItemId: string;
-    name: string;
-    quantity: number;
-    unitCost: number;
-    lineCost: number;
-  }[];
-}
-
-export interface ServiceCostRowDto extends ServiceCostBreakdown {
-  serviceId: string;
-  name: string;
-  category: string | null;
-  basePrice: number | null;
-  laborCostRate: number | null;
-  overheadRate: number | null;
-  // Additive (Phase 9D R4-A): `price` is the canonical CURRENT tariff, present
-  // only when it is in the clinic currency.
-  priceComparable?: boolean;
-  priceCurrency?: string | null;
-  priceUnavailableReason?: 'UNRESOLVED' | 'CURRENCY_MISMATCH' | null;
-}
-
-// GET /api/treatment-costing/profitability?from=&to=&practitionerId=
-export interface ProfitabilityServiceRowDto {
-  serviceId: string;
-  name: string;
-  completedCount: number;
-  unitCost: ServiceCostBreakdown;
-  totalRevenue: number;
-  totalCost: number;
-  totalGrossProfit: number;
-}
-
-export interface ProfitabilityReportDto {
-  period: { from: string | null; to: string | null };
-  practitionerId: string | null;
-  services: ProfitabilityServiceRowDto[];
-  totals: {
-    totalRevenue: number;
-    totalCost: number;
-    totalGrossProfit: number;
-    marginRate: number | null;
-    lossMakingServiceCount: number;
-    completedProcedureCount: number;
-    comparableProcedureCount?: number;
-    nonComparableProcedureCount?: number;
-    comparableServiceCount?: number;
-    nonComparableServiceCount?: number;
-  };
-  reportingCurrency?: string;
-  nonComparableServices?: { serviceId: string; name: string; completedCount: number }[];
-}
+// Treatment costing / profitability stays in NoraMedi (needs revenue) — no types here.
 
 // ── 2.7 EPIC-05-UX-001 — server/src/routes/inventoryDashboard.ts ────────────
 // GET /api/inventory/dashboard. Every field a role's permission matrix does
@@ -743,8 +675,8 @@ export interface CustodyCompositionAnalyticsDto {
 // GET /api/inventory/custody/analytics/custodians — Chart 2.
 export interface CustodianAnalyticsEntryDto {
   userId: string;
-  firstName: string | null;
-  lastName: string | null;
+  /** NoraStock users have a single display name. */
+  name: string | null;
   count: number;
 }
 

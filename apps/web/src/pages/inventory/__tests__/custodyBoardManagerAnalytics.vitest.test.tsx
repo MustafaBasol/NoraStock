@@ -86,7 +86,7 @@ describe('CustodyBoard — manager analytics (EPIC-05-INV-CUSTODY-UX-RBAC-001-R2
     getCompositionAnalytics.mockResolvedValue({ data: { depoda: 12, zimmette: 5, karantinada: 2, total: 19 } });
     getTopCustodianAnalytics.mockResolvedValue({
       data: {
-        top: [{ userId: 'u1', firstName: 'Ayşe', lastName: 'Yılmaz', count: 3 }],
+        top: [{ userId: 'u1', name: 'Ayşe Yılmaz', count: 3 }],
         otherCount: 0,
         otherCustodianCount: 0,
         totalCustodians: 1,

@@ -16,7 +16,7 @@
 
 export const CONSUMPTION_SORT_KEYS = ['label', 'quantity', 'itemCount', 'lineCount', 'totalCost'] as const;
 export type ConsumptionSortKey = (typeof CONSUMPTION_SORT_KEYS)[number];
-export type ConsumptionAxis = 'patient' | 'practitioner' | 'procedure';
+export type ConsumptionAxis = 'group' | 'practitioner' | 'service';
 
 export type GroupViewParams = {
   /** Case-insensitive substring of the row label. */

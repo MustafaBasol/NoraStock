@@ -2,12 +2,11 @@
  * TransactionHistoryTab.export.vitest.test.tsx — EPIC-05-UX-CONV-001H.
  *
  * The İşlem Geçmişi export control: it goes through the CENTRAL export client
- * (downloadReportExport -> /reports/export/inventory-transaction-history), sends
- * the tab's current filters + sort, and never the current page.
+ * (unsupported key `inventory-transaction-history` — no backend export route — so the control is hidden).
  */
 
 import { describe, it, expect, vi, beforeEach } from 'vitest';
-import { render, screen, waitFor, fireEvent } from '@testing-library/react';
+import { render, screen } from '@testing-library/react';
 import React from 'react';
 import TransactionHistoryTab, { buildHistoryExportFilters } from '../TransactionHistoryTab';
 
@@ -27,7 +26,8 @@ vi.mock('../../../services/api', () => ({
 }));
 
 const downloadReportExport = vi.fn();
-vi.mock('../../../services/reportExportApi', () => ({
+vi.mock('../../../services/reportExportApi', async (importActual) => ({
+  ...(await importActual<typeof import('../../../services/reportExportApi')>()),
   downloadReportExport: (...a: unknown[]) => downloadReportExport(...a),
   getReportExportError: vi.fn().mockResolvedValue({ code: null, message: 'boom' }),
 }));
@@ -49,8 +49,6 @@ function serve(total: number) {
     headers: { 'x-total-count': String(total) },
   }));
 }
-
-const exportButton = () => screen.getByRole('button', { name: /exportControls\.exportExcel/ }) as HTMLButtonElement;
 
 describe('buildHistoryExportFilters', () => {
   const base = {
@@ -79,53 +77,12 @@ describe('TransactionHistoryTab — export control', () => {
   beforeEach(() => {
     vi.clearAllMocks();
     serve(120);
-    downloadReportExport.mockResolvedValue({ blob: new Blob(['x']), filename: 'f.xlsx' });
-    (URL as any).createObjectURL = vi.fn(() => 'blob:x');
-    (URL as any).revokeObjectURL = vi.fn();
   });
 
-  it('exports through the central report key with the current filters, on Excel only (no print button)', async () => {
+  it('offers no export: the NoraStock backend has no inventory-transaction-history export route, so the control is hidden', async () => {
     render(<TransactionHistoryTab />);
     await screen.findByText('Item r0');
-    fireEvent.change(screen.getByTestId('history-filter-type'), { target: { value: 'in' } });
-    await waitFor(() => expect(getAllTransactions).toHaveBeenLastCalledWith(expect.objectContaining({ type: 'in' })));
-    await screen.findByText('Item r0');
-
-    fireEvent.click(exportButton());
-    await waitFor(() => expect(downloadReportExport).toHaveBeenCalledTimes(1));
-    const [reportKey, format, filters] = downloadReportExport.mock.calls[0];
-    expect(reportKey).toBe('inventory-transaction-history');
-    expect(format).toBe('xlsx');
-    expect(filters).toEqual({ type: 'in' });
-    expect(screen.queryByRole('button', { name: /exportControls\.print/ })).toBeNull();
-  });
-
-  it('paging does not change the exported dataset (no limit/offset/page is ever forwarded)', async () => {
-    render(<TransactionHistoryTab />);
-    await screen.findByText('Item r0');
-    fireEvent.click(screen.getByRole('button', { name: 'inventory:shared.pagination.next' }));
-    await screen.findByText('Item r25');
-
-    fireEvent.click(exportButton());
-    await waitFor(() => expect(downloadReportExport).toHaveBeenCalledTimes(1));
-    const filters = downloadReportExport.mock.calls[0][2] as Record<string, unknown>;
-    expect(filters).toEqual({});
-    for (const key of ['limit', 'offset', 'page']) expect(filters).not.toHaveProperty(key);
-  });
-
-  it('is disabled while there is nothing to export', async () => {
-    serve(0);
-    render(<TransactionHistoryTab />);
-    await screen.findByText('inventory:history.empty');
-    expect(exportButton().disabled).toBe(true);
-  });
-
-  it('surfaces an export failure inline without disturbing the table', async () => {
-    downloadReportExport.mockRejectedValue(new Error('nope'));
-    render(<TransactionHistoryTab />);
-    await screen.findByText('Item r0');
-    fireEvent.click(exportButton());
-    await screen.findByText('boom');
-    expect(screen.getByText('Item r0')).toBeInTheDocument();
+    expect(screen.queryByRole('button', { name: /exportControls\.exportExcel/ })).toBeNull();
+    expect(downloadReportExport).not.toHaveBeenCalled();
   });
 });

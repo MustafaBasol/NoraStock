@@ -56,8 +56,7 @@
   },
   "listTruncated": {
     "notice": "Diese Liste ist unvollständig: Es werden nur die ersten {{limit}} Einträge angezeigt. Grenzen Sie die Filter (Status, Datum, Suche) ein, um den Rest zu sehen. Anzahlen und Summen auf dieser Seite sind Untergrenzen.",
-    "noticeNoLimit": "Diese Liste ist unvollständig: Sie wurde an der Sicherheitsgrenze des Systems abgeschnitten. Grenzen Sie die Filter (Status, Datum, Suche) ein, um den Rest zu sehen. Anzahlen und Summen auf dieser Seite sind Untergrenzen.",
-    "pickerNotice": "Die Patientenliste ist unvollständig: Hier werden nur die ersten {{limit}} Patienten angeboten. Fehlt der gesuchte Patient, beginnen Sie stattdessen auf der Seite „Patienten“."
+    "noticeNoLimit": "Diese Liste ist unvollständig: Sie wurde an der Sicherheitsgrenze des Systems abgeschnitten. Grenzen Sie die Filter (Status, Datum, Suche) ein, um den Rest zu sehen. Anzahlen und Summen auf dieser Seite sind Untergrenzen."
   },
   "credential": {
     "showPassword": "Passwort anzeigen",

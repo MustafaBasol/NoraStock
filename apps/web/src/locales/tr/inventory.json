@@ -1,6 +1,6 @@
 {
   "title": "Stok Takibi",
-  "subtitle": "İmplant, protez ve sarf malzeme yönetimi",
+  "subtitle": "Ürün, sarf malzeme ve ekipman yönetimi",
   "optional": "İsteğe bağlı",
   "tabs": {
     "list": "Stok Listesi",
@@ -326,7 +326,6 @@
     "custodyBoard": "Zimmet Panosu",
     "suppliers": "Tedarikçiler",
     "purchaseInvoices": "Satın Alma Faturaları",
-    "serviceCosting": "Hizmet Maliyeti",
     "pro": {
       "overview": "Genel Bakış",
       "stock": "Stok Yönetimi",
@@ -336,11 +335,12 @@
       "suppliers": "Tedarikçiler",
       "purchaseInvoices": "Satın Alma",
       "purchaseSuggestions": "Satın Alma Önerileri",
-      "serviceCosting": "Maliyet & Kârlılık",
       "consumptionReport": "Tüketim Raporu",
       "abcClassification": "ABC Sınıflandırması",
       "riskAnalysis": "Risk Analizi",
-      "upsell": "Stok ve Tedarik Pro"
+      "upsell": "Stok ve Tedarik Pro",
+      "kits": "Tüketim Kitleri",
+      "reservations": "Rezervasyonlar"
     }
   },
   "scan": {
@@ -1016,54 +1016,6 @@
     },
     "inactiveLineHint": "Bu ürün pasif. Faturayı onaylamadan önce ürünü aktifleştirin veya satırı silin."
   },
-  "serviceCosting": {
-    "title": "Maliyet & Kârlılık",
-    "subtitle": "Hizmet başına malzeme, işçilik ve genel gider maliyeti ile kârlılık.",
-    "empty": "Maliyet verisi bulunamadı.",
-    "lossMakingCount": "{{count}} hizmet zarar ediyor.",
-    "lossMakingCount_plural": "{{count}} hizmet zarar ediyor.",
-    "fields": {
-      "service": "Hizmet",
-      "materialCost": "Malzeme",
-      "laborCost": "İşçilik",
-      "overheadCost": "Genel Gider",
-      "totalCost": "Toplam Maliyet",
-      "price": "Fiyat",
-      "margin": "Kâr Marjı"
-    },
-    "errors": {
-      "loadFailed": "Maliyet verileri yüklenirken hata oluştu."
-    },
-    "periodScopeHint": "Tarih aralığı yalnızca üstteki özet ve grafikleri etkiler; alttaki birim maliyet tablosu dönemden bağımsızdır.",
-    "currentTariffNotice": "Dönem kârlılığı, tamamlanan işlem sayısı ile BUGÜNKÜ tarife fiyatı/maliyeti çarpılarak hesaplanır. Fiyat kaydı her işlem üzerinde saklanır; ancak bu rapor, tamamlanma anında kaydedilen fiyat yerine kasıtlı olarak GÜNCEL tarifeyi kullanır, bu nedenle fiyatı sonradan değişen bir hizmetin geçmişi de yeni fiyatla görünür. Yalnızca şube para biriminde fiyatlanan hizmetler dahil edilir.",
-    "nonComparableNotice": "{{count}} hizmetin şube para biriminde güncel fiyatı yok (fiyat eksik veya farklı para birimi); bu toplamlara dahil edilmedi — sıfır gelir olarak sayılmaz. Para birimi dönüşümü uygulanmaz.",
-    "unitTableTitle": "Birim Maliyet ve Kârlılık",
-    "unitTableHint": "Hizmet başına tek birim ekonomisi — güncel tarifeye göre, dönemden bağımsız.",
-    "kpis": {
-      "revenue": "Toplam Ciro",
-      "cost": "Toplam Maliyet",
-      "grossProfit": "Brüt Kâr",
-      "marginRate": "Brüt Marj",
-      "procedureCount": "{{count}} tamamlanan işlem",
-      "marginUndefined": "Ciro olmadan marj tanımsızdır"
-    },
-    "charts": {
-      "tooltipProfit": "Brüt kâr ({{count}} işlem)",
-      "tooltipCost": "Toplam maliyet ({{count}} işlem)",
-      "trend": {
-        "title": "Ciro / Maliyet / Brüt Kâr Trendi"
-      },
-      "marginTrend": {
-        "title": "Brüt Marj Trendi"
-      },
-      "mostProfitable": {
-        "title": "En Kârlı İşlemler"
-      },
-      "highestCost": {
-        "title": "En Yüksek Maliyetli İşlemler"
-      }
-    }
-  },
   "proDashboard": {
     "title": "Stok ve Tedarik Pro",
     "subtitle": "Stok ve tedarik için operasyonel ve finansal kontrol merkezi.",
@@ -1108,10 +1060,6 @@
         "title": "En Çok Tüketilen Kalemler",
         "quantity": "Miktar",
         "viewAbcClassification": "ABC sınıflandırmasını aç"
-      },
-      "profitability": {
-        "title": "Hizmet Kârlılığı (İlk 5)",
-        "empty": "Bu dönemde maliyet verisi olan tamamlanmış hizmet yok."
       },
       "supplierPurchasing": {
         "title": "Tedarikçi Satın Alımları",
@@ -1197,7 +1145,7 @@
       "dashboard": "Kritik stok ve SKT uyarılarıyla canlı bir kontrol paneli",
       "lots": "Lot, seri numarası ve son kullanma tarihi takibi",
       "custody": "Zimmet zinciri takibi — şu anda kimde ne var",
-      "procurement": "Tedarikçi yönetimi, alış faturaları ve hizmet maliyeti ve kârlılığı"
+      "procurement": "Tedarikçi yönetimi ve alış faturaları"
     },
     "activationNote": "Bu modülü şubeniz için etkinleştirmek üzere platform yöneticinizle iletişime geçin."
   },
@@ -1248,8 +1196,8 @@
     "subtitle": "Hangi malzeme, hangi harici referansa ve hangi uygulayıcıya gitti — dönem, miktar ve hareket anındaki maliyetiyle.",
     "axes": {
       "practitioner": "Uygulayıcı bazlı",
-      "patient": "Referans bazlı",
-      "procedure": "Grup referansı bazlı"
+      "group": "Grup referansı bazlı",
+      "service": "Hizmet referansı bazlı"
     },
     "from": "Başlangıç",
     "to": "Bitiş",
@@ -1267,8 +1215,8 @@
     "unpricedTooltip": "{{lines}} hareket ({{quantity}} birim) maliyetsiz — tutara dahil değil.",
     "columns": {
       "practitioner": "Uygulayıcı",
-      "patient": "Referans",
-      "procedure": "Grup referansı",
+      "group": "Grup referansı",
+      "service": "Hizmet referansı",
       "quantity": "Miktar",
       "items": "Ürün",
       "lines": "Hareket",
@@ -1302,15 +1250,15 @@
       },
       "axis": {
         "practitioner": "Uygulayıcıya Göre {{measure}}",
-        "patient": "Referansa Göre {{measure}}",
-        "procedure": "Grup Referansına Göre {{measure}}"
+        "group": "Grup Referansına Göre {{measure}}",
+        "service": "Hizmet Referansına Göre {{measure}}"
       }
     },
     "filters": {
       "search": {
         "practitioner": "Uygulayıcı ara…",
-        "patient": "Referans ara…",
-        "procedure": "Grup referansı ara…"
+        "group": "Grup referansı ara…",
+        "service": "Hizmet referansı ara…"
       },
       "costMin": "Min maliyet",
       "costMax": "Maks maliyet",
@@ -1527,7 +1475,7 @@
     },
     "SERIALIZED": {
       "label": "Tekil Ürün / Seri Bazlı",
-      "help": "Her fiziksel ürün ayrı ayrı izlenir; 10 adet giriş 10 ayrı kayıt oluşturur. İmplant, abutment gibi tekil takibi zorunlu ürünler için."
+      "help": "Her fiziksel ürün ayrı ayrı izlenir; 10 adet giriş 10 ayrı kayıt oluşturur. Cihaz, ekipman gibi tekil takibi zorunlu ürünler için."
     }
   },
   "labels": {
@@ -1672,6 +1620,69 @@
     "confirmActivate": {
       "title": "Ürün aktifleştirilsin mi?",
       "body": "“{{item}}” yeni işlemlerde yeniden seçilebilir olacak."
+    }
+  },
+  "kits": {
+    "title": "Tüketim Kitleri",
+    "subtitle": "Birlikte tüketilen malzeme listeleri (reçete).",
+    "add": "Yeni kit",
+    "edit": "Düzenle",
+    "editTitle": "Kiti düzenle",
+    "deactivate": "Pasifleştir",
+    "inactive": "Pasif",
+    "empty": "Henüz kit yok.",
+    "loadError": "Kitler yüklenemedi.",
+    "saved": "Kit kaydedildi.",
+    "deleted": "Kit silindi.",
+    "deactivated": "Kit pasifleştirildi (stok geçmişinde kullanılıyor).",
+    "nameLabel": "Kit adı",
+    "externalKeyLabel": "Dış anahtar (isteğe bağlı)",
+    "externalKeyHint": "Entegre bir ürünün kendi hizmet veya paketini bu kite eşlemesini sağlar.",
+    "linesLabel": "Ürünler",
+    "itemLabel": "Ürün",
+    "selectItem": "Ürün seçin",
+    "quantityLabel": "Miktar",
+    "addLine": "Ürün ekle",
+    "removeLine": "Ürünü kaldır",
+    "activeLabel": "Aktif",
+    "save": "Kaydet",
+    "cancel": "Vazgeç",
+    "consume": "Tüket",
+    "consumeTitle": "Kiti tüket",
+    "consumeBody": "\"{{name}}\" kitindeki ürünler stoktan düşülsün mü?",
+    "kitQuantityLabel": "Kit adedi",
+    "consumeWarning": "Bu işlem gerçek stok çıkış hareketleri oluşturur ve buradan geri alınamaz.",
+    "consumeConfirm": "Tüketimi onayla",
+    "consumed": "{{quantity}} × \"{{name}}\" tüketildi.",
+    "errors": {
+      "generic": "İşlem başarısız oldu. Tekrar deneyin.",
+      "invalidForm": "Bir ad ve pozitif miktarlı en az bir ürün girin.",
+      "invalidQuantity": "Pozitif bir kit adedi girin.",
+      "duplicateItem": "Bir ürün kitte yalnızca bir kez yer alabilir.",
+      "itemNotFound": "Ürünlerden biri veya birkaçı bu sitede yok.",
+      "trackedItem": "Lot veya seri takipli ürünler kite eklenemez.",
+      "notFound": "Kit bulunamadı.",
+      "insufficientStock": "Bu kit için yeterli stok yok.",
+      "itemsLoad": "Ürünler yüklenemedi."
+    }
+  },
+  "reservations": {
+    "title": "Rezervasyonlar",
+    "subtitle": "Bu sitenin, entegre ürünlerce oluşturulan aktif stok rezervasyonları.",
+    "empty": "Aktif rezervasyon yok.",
+    "loadError": "Rezervasyonlar yüklenemedi.",
+    "release": "Serbest bırak",
+    "releaseTitle": "Rezervasyonu serbest bırak",
+    "releaseBody": "Bu rezervasyon serbest bırakılıp ayrılan stok açılsın mı?",
+    "releaseConfirm": "Serbest bırak",
+    "cancel": "Vazgeç",
+    "released": "Rezervasyon serbest bırakıldı.",
+    "createdAt": "Oluşturulma {{date}}",
+    "expiresAt": "bitiş {{date}}",
+    "errors": {
+      "generic": "Rezervasyon serbest bırakılamadı.",
+      "notFound": "Rezervasyon bulunamadı.",
+      "alreadyFulfilled": "Bu rezervasyon zaten kesinleştirilmiş."
     }
   }
 }

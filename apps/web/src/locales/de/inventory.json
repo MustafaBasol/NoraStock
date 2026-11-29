@@ -1,6 +1,6 @@
 {
   "title": "Bestandsverwaltung",
-  "subtitle": "Implantate, Prothetik und Verbrauchsmaterial verwalten",
+  "subtitle": "Produkte, Verbrauchsmaterial und Ausrüstung verwalten",
   "optional": "Optional",
   "tabs": {
     "list": "Bestandsliste",
@@ -326,7 +326,6 @@
     "custodyBoard": "Zimmerpuebersicht",
     "suppliers": "Lieferanten",
     "purchaseInvoices": "Einkaufsrechnungen",
-    "serviceCosting": "Leistungskosten",
     "pro": {
       "overview": "Uebersicht",
       "stock": "Bestandsverwaltung",
@@ -336,11 +335,12 @@
       "suppliers": "Lieferanten",
       "purchaseInvoices": "Einkauf",
       "purchaseSuggestions": "Einkaufsvorschlaege",
-      "serviceCosting": "Kosten & Rentabilitaet",
       "consumptionReport": "Verbrauchsbericht",
       "abcClassification": "ABC-Klassifizierung",
       "riskAnalysis": "Risikoanalyse",
-      "upsell": "Lager & Beschaffung Pro"
+      "upsell": "Lager & Beschaffung Pro",
+      "kits": "Verbrauchs-Kits",
+      "reservations": "Reservierungen"
     }
   },
   "scan": {
@@ -1016,54 +1016,6 @@
     },
     "inactiveLineHint": "Dieses Produkt ist inaktiv. Aktivieren Sie es oder löschen Sie die Position, bevor Sie die Rechnung freigeben."
   },
-  "serviceCosting": {
-    "title": "Kosten & Rentabilitaet",
-    "subtitle": "Material-, Arbeits- und Gemeinkosten je Leistung, mit Rentabilitaet.",
-    "empty": "Keine Kostendaten gefunden.",
-    "lossMakingCount": "{{count}} Leistung ist defizitaer.",
-    "lossMakingCount_plural": "{{count}} Leistungen sind defizitaer.",
-    "fields": {
-      "service": "Leistung",
-      "materialCost": "Material",
-      "laborCost": "Arbeit",
-      "overheadCost": "Gemeinkosten",
-      "totalCost": "Gesamtkosten",
-      "price": "Preis",
-      "margin": "Marge"
-    },
-    "errors": {
-      "loadFailed": "Beim Laden der Kostendaten ist ein Fehler aufgetreten."
-    },
-    "periodScopeHint": "Der Zeitraum wirkt nur auf die Kennzahlen und Diagramme oben; die Stückkostentabelle darunter ist zeitraumunabhängig.",
-    "currentTariffNotice": "Die Zeitraum-Rentabilität multipliziert die Anzahl abgeschlossener Leistungen mit dem HEUTIGEN Tarifpreis und -kosten. Der Preisstand wird zwar je Leistung gespeichert, dieser Bericht verwendet jedoch bewusst den AKTUELLEN Tarif statt des beim Abschluss erfassten Preises, daher erscheint eine später neu bepreiste Leistung mit dem neuen Preis über ihre gesamte Historie. Es werden nur Leistungen berücksichtigt, die in der Filialwährung bepreist sind.",
-    "nonComparableNotice": "{{count}} Leistung(en) haben keinen aktuellen Preis in der Filialwährung (fehlender Preis oder andere Währung) und sind in diesen Summen nicht enthalten — sie zählen nicht als Umsatz null. Es erfolgt keine Währungsumrechnung.",
-    "unitTableTitle": "Stückkosten und Rentabilität",
-    "unitTableHint": "Stückkostenrechnung je Leistung zum aktuellen Tarif — unabhängig vom gewählten Zeitraum.",
-    "kpis": {
-      "revenue": "Gesamtumsatz",
-      "cost": "Gesamtkosten",
-      "grossProfit": "Rohertrag",
-      "marginRate": "Rohertragsmarge",
-      "procedureCount": "{{count}} abgeschlossene Leistungen",
-      "marginUndefined": "Ohne Umsatz ist die Marge undefiniert"
-    },
-    "charts": {
-      "tooltipProfit": "Rohertrag ({{count}} Leistungen)",
-      "tooltipCost": "Gesamtkosten ({{count}} Leistungen)",
-      "trend": {
-        "title": "Umsatz / Kosten / Rohertrag im Verlauf"
-      },
-      "marginTrend": {
-        "title": "Rohertragsmarge im Verlauf"
-      },
-      "mostProfitable": {
-        "title": "Profitabelste Leistungen"
-      },
-      "highestCost": {
-        "title": "Leistungen mit den höchsten Kosten"
-      }
-    }
-  },
   "proDashboard": {
     "title": "Lager & Beschaffung Pro",
     "subtitle": "Operatives und finanzielles Kontrollzentrum fuer Lager und Beschaffung.",
@@ -1108,10 +1060,6 @@
         "title": "Meistverbrauchte Artikel",
         "quantity": "Menge",
         "viewAbcClassification": "ABC-Klassifizierung öffnen"
-      },
-      "profitability": {
-        "title": "Servicerentabilität (Top 5)",
-        "empty": "Keine abgeschlossenen Services mit Kostendaten in diesem Zeitraum."
       },
       "supplierPurchasing": {
         "title": "Lieferanteneinkaeufe",
@@ -1197,7 +1145,7 @@
       "dashboard": "Ein Live-Kontrollzentrum-Dashboard mit Warnungen zu kritischem Bestand und Ablauf",
       "lots": "Chargen-, Seriennummern- und Ablaufdatumsverfolgung",
       "custody": "Verwahrungskettenverfolgung — wer hat gerade was",
-      "procurement": "Lieferantenverwaltung, Einkaufsrechnungen sowie Servicekosten und -rentabilität"
+      "procurement": "Lieferantenverwaltung und Einkaufsrechnungen"
     },
     "activationNote": "Wenden Sie sich an Ihren Plattform-Administrator, um dieses Modul fuer Ihre Filiale zu aktivieren."
   },
@@ -1248,8 +1196,8 @@
     "subtitle": "Welches Material ging an welche externe Referenz und welchen Anwender — mit Zeitraum, Menge und den zum Bewegungszeitpunkt erfassten Kosten.",
     "axes": {
       "practitioner": "Nach Anwender",
-      "patient": "Nach Referenz",
-      "procedure": "Nach Gruppenreferenz"
+      "group": "Nach Gruppenreferenz",
+      "service": "Nach Leistungsreferenz"
     },
     "from": "Von",
     "to": "Bis",
@@ -1267,8 +1215,8 @@
     "unpricedTooltip": "{{lines}} Bewegung(en) ({{quantity}} Einheiten) ohne erfasste Kosten — nicht im Gesamtbetrag.",
     "columns": {
       "practitioner": "Anwender",
-      "patient": "Referenz",
-      "procedure": "Gruppenreferenz",
+      "group": "Gruppenreferenz",
+      "service": "Leistungsreferenz",
       "quantity": "Menge",
       "items": "Produkte",
       "lines": "Bewegungen",
@@ -1302,15 +1250,15 @@
       },
       "axis": {
         "practitioner": "{{measure}} nach Anwender",
-        "patient": "{{measure}} nach Referenz",
-        "procedure": "{{measure}} nach Gruppenreferenz"
+        "group": "{{measure}} nach Gruppenreferenz",
+        "service": "{{measure}} nach Leistungsreferenz"
       }
     },
     "filters": {
       "search": {
         "practitioner": "Anwender suchen…",
-        "patient": "Referenz suchen…",
-        "procedure": "Gruppenreferenz suchen…"
+        "group": "Gruppenreferenz suchen…",
+        "service": "Leistungsreferenz suchen…"
       },
       "costMin": "Min. Kosten",
       "costMax": "Max. Kosten",
@@ -1527,7 +1475,7 @@
     },
     "SERIALIZED": {
       "label": "Einzelstück / Seriennummer",
-      "help": "Jede physische Einheit wird einzeln verfolgt; 10 Stück Zugang erzeugen 10 getrennte Datensätze. Für Implantate, Abutments und andere Artikel mit Stück-Nachverfolgung."
+      "help": "Jede physische Einheit wird einzeln verfolgt; 10 Stück Zugang erzeugen 10 getrennte Datensätze. Für Artikel mit Stück-Nachverfolgung, z. B. Geräte oder Ausrüstung."
     }
   },
   "labels": {
@@ -1672,6 +1620,69 @@
     "confirmActivate": {
       "title": "Produkt aktivieren?",
       "body": "„{{item}}“ kann in neuen Vorgängen wieder ausgewählt werden."
+    }
+  },
+  "kits": {
+    "title": "Verbrauchs-Kits",
+    "subtitle": "Stücklisten, die gemeinsam als ein Bewegungssatz verbraucht werden.",
+    "add": "Neues Kit",
+    "edit": "Bearbeiten",
+    "editTitle": "Kit bearbeiten",
+    "deactivate": "Deaktivieren",
+    "inactive": "Inaktiv",
+    "empty": "Noch keine Kits.",
+    "loadError": "Kits konnten nicht geladen werden.",
+    "saved": "Kit gespeichert.",
+    "deleted": "Kit gelöscht.",
+    "deactivated": "Kit deaktiviert (es wird in der Bestandshistorie referenziert).",
+    "nameLabel": "Kit-Name",
+    "externalKeyLabel": "Externer Schlüssel (optional)",
+    "externalKeyHint": "Ermöglicht einem integrierten Produkt, seine eigene Leistung oder sein Paket diesem Kit zuzuordnen.",
+    "linesLabel": "Artikel",
+    "itemLabel": "Artikel",
+    "selectItem": "Artikel auswählen",
+    "quantityLabel": "Menge",
+    "addLine": "Artikel hinzufügen",
+    "removeLine": "Artikel entfernen",
+    "activeLabel": "Aktiv",
+    "save": "Speichern",
+    "cancel": "Abbrechen",
+    "consume": "Verbrauchen",
+    "consumeTitle": "Kit verbrauchen",
+    "consumeBody": "Die Artikel von „{{name}}“ aus dem Bestand verbrauchen?",
+    "kitQuantityLabel": "Anzahl Kits",
+    "consumeWarning": "Dies erzeugt echte Bestandsabgänge und kann hier nicht rückgängig gemacht werden.",
+    "consumeConfirm": "Verbrauch bestätigen",
+    "consumed": "{{quantity}} × „{{name}}“ verbraucht.",
+    "errors": {
+      "generic": "Der Vorgang ist fehlgeschlagen. Bitte erneut versuchen.",
+      "invalidForm": "Geben Sie einen Namen und mindestens einen Artikel mit positiver Menge ein.",
+      "invalidQuantity": "Geben Sie eine positive Kit-Anzahl ein.",
+      "duplicateItem": "Ein Artikel darf pro Kit nur einmal vorkommen.",
+      "itemNotFound": "Ein oder mehrere Artikel existieren an diesem Standort nicht.",
+      "trackedItem": "Chargen- oder seriennummernverfolgte Artikel können nicht Teil eines Kits sein.",
+      "notFound": "Kit nicht gefunden.",
+      "insufficientStock": "Nicht genügend Bestand für dieses Kit.",
+      "itemsLoad": "Artikel konnten nicht geladen werden."
+    }
+  },
+  "reservations": {
+    "title": "Reservierungen",
+    "subtitle": "Aktive Bestandsreservierungen dieses Standorts, erstellt von integrierten Produkten.",
+    "empty": "Keine aktiven Reservierungen.",
+    "loadError": "Reservierungen konnten nicht geladen werden.",
+    "release": "Freigeben",
+    "releaseTitle": "Reservierung freigeben",
+    "releaseBody": "Diese Reservierung freigeben und den reservierten Bestand wieder verfügbar machen?",
+    "releaseConfirm": "Freigeben",
+    "cancel": "Abbrechen",
+    "released": "Reservierung freigegeben.",
+    "createdAt": "Erstellt am {{date}}",
+    "expiresAt": "läuft ab am {{date}}",
+    "errors": {
+      "generic": "Die Reservierung konnte nicht freigegeben werden.",
+      "notFound": "Reservierung nicht gefunden.",
+      "alreadyFulfilled": "Diese Reservierung wurde bereits festgeschrieben."
     }
   }
 }

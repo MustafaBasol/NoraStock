@@ -31,8 +31,7 @@
  *                       + inventory.purchase.manage -> /inventory/suppliers,
  *                          /inventory/purchase-invoices,
  *                          /inventory/purchase-suggestions
- *   canViewCostReports  inventory.report.read    -> /inventory/service-costing,
- *                          /inventory/consumption-report,
+ *   canViewCostReports  inventory.report.read    -> /inventory/consumption-report,
  *                          /inventory/abc-classification (EPIC-05-INV-ABC-001),
  *                          /inventory/risk-analysis (EPIC-05-INV-RISK-001)
  */
@@ -40,13 +39,14 @@
 export type StockProNavItemKey =
   | 'overview'
   | 'stock'
+  | 'kits'
+  | 'reservations'
   | 'lots'
   | 'scan'
   | 'custody'
   | 'suppliers'
   | 'purchaseInvoices'
   | 'purchaseSuggestions'
-  | 'serviceCosting'
   | 'consumptionReport'
   | 'abcClassification'
   | 'riskAnalysis';
@@ -58,13 +58,14 @@ export interface StockProNavItem {
 
 const OVERVIEW: StockProNavItem = { key: 'overview', path: '/inventory/pro' };
 const STOCK: StockProNavItem = { key: 'stock', path: '/inventory' };
+const KITS: StockProNavItem = { key: 'kits', path: '/inventory/kits' };
+const RESERVATIONS: StockProNavItem = { key: 'reservations', path: '/inventory/reservations' };
 const LOTS: StockProNavItem = { key: 'lots', path: '/inventory/lot-alerts' };
 const SCAN: StockProNavItem = { key: 'scan', path: '/inventory/scan' };
 const CUSTODY: StockProNavItem = { key: 'custody', path: '/inventory/custody' };
 const SUPPLIERS: StockProNavItem = { key: 'suppliers', path: '/inventory/suppliers' };
 const PURCHASE_INVOICES: StockProNavItem = { key: 'purchaseInvoices', path: '/inventory/purchase-invoices' };
 const PURCHASE_SUGGESTIONS: StockProNavItem = { key: 'purchaseSuggestions', path: '/inventory/purchase-suggestions' };
-const SERVICE_COSTING: StockProNavItem = { key: 'serviceCosting', path: '/inventory/service-costing' };
 const CONSUMPTION_REPORT: StockProNavItem = { key: 'consumptionReport', path: '/inventory/consumption-report' };
 const ABC_CLASSIFICATION: StockProNavItem = { key: 'abcClassification', path: '/inventory/abc-classification' };
 const RISK_ANALYSIS: StockProNavItem = { key: 'riskAnalysis', path: '/inventory/risk-analysis' };
@@ -111,6 +112,10 @@ export function buildStockProNavItems(params: StockProNavParams): StockProNavIte
   if (params.canViewStock) {
     items.push(STOCK);
   }
+  if (params.canViewStock) {
+    // Core `inventory.read` surfaces (kits = bill of materials, reservations = promised stock).
+    items.push(KITS, RESERVATIONS);
+  }
   if (params.canViewLots) {
     items.push(LOTS);
   }
@@ -124,7 +129,7 @@ export function buildStockProNavItems(params: StockProNavParams): StockProNavIte
     items.push(SUPPLIERS, PURCHASE_INVOICES, PURCHASE_SUGGESTIONS);
   }
   if (params.canViewCostReports) {
-    items.push(SERVICE_COSTING, CONSUMPTION_REPORT, ABC_CLASSIFICATION, RISK_ANALYSIS);
+    items.push(CONSUMPTION_REPORT, ABC_CLASSIFICATION, RISK_ANALYSIS);
   }
   return items;
 }

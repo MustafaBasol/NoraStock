@@ -1,6 +1,6 @@
 {
   "title": "Stock Tracking",
-  "subtitle": "Manage implants, prosthetics and consumables",
+  "subtitle": "Manage products, consumables and equipment",
   "optional": "Optional",
   "tabs": {
     "list": "Stock List",
@@ -326,7 +326,6 @@
     "custodyBoard": "Custody Board",
     "suppliers": "Suppliers",
     "purchaseInvoices": "Purchase Invoices",
-    "serviceCosting": "Service Costing",
     "pro": {
       "overview": "Overview",
       "stock": "Stock Management",
@@ -336,11 +335,12 @@
       "suppliers": "Suppliers",
       "purchaseInvoices": "Purchasing",
       "purchaseSuggestions": "Purchase Suggestions",
-      "serviceCosting": "Cost & Profitability",
       "consumptionReport": "Consumption Report",
       "abcClassification": "ABC Classification",
       "riskAnalysis": "Risk Analysis",
-      "upsell": "Stock & Supply Pro"
+      "upsell": "Stock & Supply Pro",
+      "kits": "Consumption Kits",
+      "reservations": "Reservations"
     }
   },
   "scan": {
@@ -1016,54 +1016,6 @@
     },
     "inactiveLineHint": "This product is inactive. Reactivate it or delete the line before approving the invoice."
   },
-  "serviceCosting": {
-    "title": "Cost & Profitability",
-    "subtitle": "Material, labor and overhead cost per service, with profitability.",
-    "empty": "No cost data found.",
-    "lossMakingCount": "{{count}} service is loss-making.",
-    "lossMakingCount_plural": "{{count}} services are loss-making.",
-    "fields": {
-      "service": "Service",
-      "materialCost": "Material",
-      "laborCost": "Labor",
-      "overheadCost": "Overhead",
-      "totalCost": "Total Cost",
-      "price": "Price",
-      "margin": "Margin"
-    },
-    "errors": {
-      "loadFailed": "An error occurred while loading cost data."
-    },
-    "periodScopeHint": "The date range affects only the summary and charts above; the unit cost table below is period-independent.",
-    "currentTariffNotice": "Period profitability multiplies the number of completed services by TODAY's tariff price and cost. Price snapshots are stored on each service, but this report intentionally uses the CURRENT tariff instead of the price recorded at completion, so a service repriced later shows its whole history at the new price. Only services priced in the site currency are included.",
-    "nonComparableNotice": "{{count}} service(s) have no current price in the site currency (missing price or a different currency) and are excluded from these totals — they are not counted as zero revenue. No currency conversion is applied.",
-    "unitTableTitle": "Unit Cost and Profitability",
-    "unitTableHint": "Per-service unit economics at the current tariff — independent of the selected period.",
-    "kpis": {
-      "revenue": "Total Revenue",
-      "cost": "Total Cost",
-      "grossProfit": "Gross Profit",
-      "marginRate": "Gross Margin",
-      "procedureCount": "{{count}} completed services",
-      "marginUndefined": "Margin is undefined without revenue"
-    },
-    "charts": {
-      "tooltipProfit": "Gross profit ({{count}} services)",
-      "tooltipCost": "Total cost ({{count}} services)",
-      "trend": {
-        "title": "Revenue / Cost / Gross Profit Trend"
-      },
-      "marginTrend": {
-        "title": "Gross Margin Trend"
-      },
-      "mostProfitable": {
-        "title": "Most Profitable Services"
-      },
-      "highestCost": {
-        "title": "Highest-Cost Services"
-      }
-    }
-  },
   "proDashboard": {
     "title": "Stock & Supply Pro",
     "subtitle": "Operational and financial control center for inventory and procurement.",
@@ -1108,10 +1060,6 @@
         "title": "Top Consumed Items",
         "quantity": "Quantity",
         "viewAbcClassification": "Open ABC classification"
-      },
-      "profitability": {
-        "title": "Service Profitability (Top 5)",
-        "empty": "No completed services with cost data in this period."
       },
       "supplierPurchasing": {
         "title": "Supplier Purchasing",
@@ -1197,7 +1145,7 @@
       "dashboard": "A live control-center dashboard with critical-stock and expiry alerts",
       "lots": "Lot, serial number, and expiry-date tracking",
       "custody": "Custody chain tracking — who holds what, right now",
-      "procurement": "Supplier management, purchase invoices, and service cost & profitability"
+      "procurement": "Supplier management and purchase invoices"
     },
     "activationNote": "Contact your platform administrator to activate this module for your site."
   },
@@ -1248,8 +1196,8 @@
     "subtitle": "Which material went to which external reference and which practitioner — with period, quantity and the cost recorded at the time of the movement.",
     "axes": {
       "practitioner": "By practitioner",
-      "patient": "By reference",
-      "procedure": "By group reference"
+      "group": "By group reference",
+      "service": "By service reference"
     },
     "from": "From",
     "to": "To",
@@ -1267,8 +1215,8 @@
     "unpricedTooltip": "{{lines}} movement(s) ({{quantity}} units) have no cost on record — excluded from the total.",
     "columns": {
       "practitioner": "Practitioner",
-      "patient": "Reference",
-      "procedure": "Group reference",
+      "group": "Group reference",
+      "service": "Service reference",
       "quantity": "Quantity",
       "items": "Products",
       "lines": "Movements",
@@ -1302,15 +1250,15 @@
       },
       "axis": {
         "practitioner": "{{measure}} by Practitioner",
-        "patient": "{{measure}} by Reference",
-        "procedure": "{{measure}} by Group Reference"
+        "group": "{{measure}} by Group Reference",
+        "service": "{{measure}} by Service Reference"
       }
     },
     "filters": {
       "search": {
         "practitioner": "Search practitioner…",
-        "patient": "Search reference…",
-        "procedure": "Search group reference…"
+        "group": "Search group reference…",
+        "service": "Search service reference…"
       },
       "costMin": "Min cost",
       "costMax": "Max cost",
@@ -1527,7 +1475,7 @@
     },
     "SERIALIZED": {
       "label": "Individual unit / serial based",
-      "help": "Every physical unit is tracked separately; receiving 10 creates 10 distinct records. For items requiring unit-level traceability, such as implants and abutments."
+      "help": "Every physical unit is tracked separately; receiving 10 creates 10 distinct records. For items requiring unit-level traceability, such as devices or equipment."
     }
   },
   "labels": {
@@ -1672,6 +1620,69 @@
     "confirmActivate": {
       "title": "Activate this product?",
       "body": "“{{item}}” will be selectable in new operations again."
+    }
+  },
+  "kits": {
+    "title": "Consumption Kits",
+    "subtitle": "Bills of materials consumed together as one movement set.",
+    "add": "New kit",
+    "edit": "Edit",
+    "editTitle": "Edit kit",
+    "deactivate": "Deactivate",
+    "inactive": "Inactive",
+    "empty": "No kits yet.",
+    "loadError": "Kits could not be loaded.",
+    "saved": "Kit saved.",
+    "deleted": "Kit deleted.",
+    "deactivated": "Kit deactivated (it is referenced by stock history).",
+    "nameLabel": "Kit name",
+    "externalKeyLabel": "External key (optional)",
+    "externalKeyHint": "Lets an integrated product map its own service or package to this kit.",
+    "linesLabel": "Items",
+    "itemLabel": "Item",
+    "selectItem": "Select an item",
+    "quantityLabel": "Quantity",
+    "addLine": "Add item",
+    "removeLine": "Remove item",
+    "activeLabel": "Active",
+    "save": "Save",
+    "cancel": "Cancel",
+    "consume": "Consume",
+    "consumeTitle": "Consume kit",
+    "consumeBody": "Consume the items of \"{{name}}\" from stock?",
+    "kitQuantityLabel": "Number of kits",
+    "consumeWarning": "This records real stock-out movements and cannot be undone from here.",
+    "consumeConfirm": "Confirm consumption",
+    "consumed": "{{quantity}} × \"{{name}}\" consumed.",
+    "errors": {
+      "generic": "The operation failed. Try again.",
+      "invalidForm": "Enter a name and at least one item with a positive quantity.",
+      "invalidQuantity": "Enter a positive number of kits.",
+      "duplicateItem": "An item may appear only once per kit.",
+      "itemNotFound": "One or more items do not exist in this site.",
+      "trackedItem": "Lot or serial tracked items cannot be part of a kit.",
+      "notFound": "Kit not found.",
+      "insufficientStock": "Not enough stock for this kit.",
+      "itemsLoad": "Items could not be loaded."
+    }
+  },
+  "reservations": {
+    "title": "Reservations",
+    "subtitle": "Active stock reservations of this site, created by integrated products.",
+    "empty": "No active reservations.",
+    "loadError": "Reservations could not be loaded.",
+    "release": "Release",
+    "releaseTitle": "Release reservation",
+    "releaseBody": "Release this reservation and free the reserved stock?",
+    "releaseConfirm": "Release",
+    "cancel": "Cancel",
+    "released": "Reservation released.",
+    "createdAt": "Created {{date}}",
+    "expiresAt": "expires {{date}}",
+    "errors": {
+      "generic": "The reservation could not be released.",
+      "notFound": "Reservation not found.",
+      "alreadyFulfilled": "This reservation was already committed."
     }
   }
 }

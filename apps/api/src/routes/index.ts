@@ -22,6 +22,7 @@ import suppliersRoutes from './suppliers.js';
 import purchaseInvoicesRoutes from './purchaseInvoices.js';
 import inventoryConsumptionReportsRoutes from './inventoryConsumptionReports.js';
 import inventoryAnalyticsRoutes from './inventoryAnalytics.js';
+import siteDirectoryRoutes from './siteDirectory.js';
 
 export const INVENTORY_ROUTERS_IN_MOUNT_ORDER: ReadonlyArray<[name: string, router: Router]> = [
   ['inventoryBatches', inventoryBatchesRoutes],
@@ -41,4 +42,5 @@ export const INVENTORY_ROUTERS_IN_MOUNT_ORDER: ReadonlyArray<[name: string, rout
   ['purchaseInvoices', purchaseInvoicesRoutes],
   ['inventoryConsumptionReports', inventoryConsumptionReportsRoutes],
   ['inventoryAnalytics', inventoryAnalyticsRoutes],
+  ['siteDirectory', siteDirectoryRoutes],
 ];

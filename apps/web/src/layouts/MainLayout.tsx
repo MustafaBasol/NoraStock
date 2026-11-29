@@ -7,7 +7,7 @@ import { useEffect, useMemo, useState, type ReactNode } from 'react';
 import { Link, Outlet, useLocation } from 'react-router-dom';
 import { useTranslation } from 'react-i18next';
 import {
-  BarChart3, Bell, Building2, Calculator, ChevronDown, Layers, LayoutDashboard, Lock, LogOut, MapPin, Menu, Moon, Package,
+  BarChart3, Bell, Bookmark, Boxes, Building2, Calculator, ChevronDown, Layers, LayoutDashboard, Lock, LogOut, MapPin, Menu, Moon, Package,
   PieChart, Receipt, ScanLine, Settings, Shield, ShieldAlert, ShoppingCart, Sun, Truck, UserCircle, Users, X,
 } from 'lucide-react';
 import { useSession } from '../context/SessionContext';
@@ -20,6 +20,8 @@ const ICONS: Record<string, ReactNode> = {
   'layout-dashboard': <LayoutDashboard size={18} />,
   package: <Package size={18} />,
   layers: <Layers size={18} />,
+  boxes: <Boxes size={18} />,
+  bookmark: <Bookmark size={18} />,
   'scan-line': <ScanLine size={18} />,
   users: <Users size={18} />,
   truck: <Truck size={18} />,

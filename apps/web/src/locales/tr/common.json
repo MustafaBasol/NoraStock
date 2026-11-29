@@ -56,8 +56,7 @@
   },
   "listTruncated": {
     "notice": "Bu liste eksik: yalnızca ilk {{limit}} kayıt gösteriliyor. Geri kalanını görmek için filtreleri (durum, tarih, arama) daraltın. Bu sayfadaki sayılar ve toplamlar alt sınırdır.",
-    "noticeNoLimit": "Bu liste eksik: sistem güvenlik sınırında kesildi. Geri kalanını görmek için filtreleri (durum, tarih, arama) daraltın. Bu sayfadaki sayılar ve toplamlar alt sınırdır.",
-    "pickerNotice": "Hasta listesi eksik: burada yalnızca ilk {{limit}} hasta sunuluyor. İhtiyacınız olan hasta yoksa Hastalar sayfasından başlayın."
+    "noticeNoLimit": "Bu liste eksik: sistem güvenlik sınırında kesildi. Geri kalanını görmek için filtreleri (durum, tarih, arama) daraltın. Bu sayfadaki sayılar ve toplamlar alt sınırdır."
   },
   "credential": {
     "showPassword": "Şifreyi göster",

@@ -8,7 +8,7 @@ import { Alert, Badge, Button, Card, EmptyState, Modal, PageHeader, PageLoading,
 import { errorMessage } from '../../components/platform/errors';
 
 export type SiteRow = { id: string; name: string; code: string | null; address?: string | null; timezone?: string | null; isActive: boolean };
-type Draft = { id?: string; name: string; code: string; address: string; timezone: string; isActive: boolean };
+type Draft = { id?: string; name: string; code: string; address: string; timezone: string; isActive: boolean; wasActive?: boolean };
 const blank: Draft = { name: '', code: '', address: '', timezone: '', isActive: true };
 
 function SitesInner() {
@@ -24,10 +24,18 @@ function SitesInner() {
     e.preventDefault();
     if (!draft) return;
     setBusy(true); setFormError(null);
-    const body = { name: draft.name.trim(), code: draft.code.trim() || null, address: draft.address.trim() || null, timezone: draft.timezone.trim() || undefined, isActive: draft.isActive };
+    const body = { name: draft.name.trim(), code: draft.code.trim() || null, address: draft.address.trim() || null, timezone: draft.timezone.trim() || undefined };
     try {
-      if (draft.id) await api.patch(`/sites/${draft.id}`, body);
-      else await api.post(`/organizations/${orgId}/sites`, body);
+      if (draft.id) {
+        await api.patch(`/organizations/${orgId}/sites/${draft.id}`, body);
+        // Activation is a separate backend action, not a field of the update.
+        if (draft.isActive && !draft.wasActive) await api.post(`/organizations/${orgId}/sites/${draft.id}/activate`);
+        else if (!draft.isActive && draft.wasActive) await api.post(`/organizations/${orgId}/sites/${draft.id}/deactivate`);
+      } else {
+        const res = await api.post(`/organizations/${orgId}/sites`, body);
+        const createdId = (res.data as { id?: string } | undefined)?.id;
+        if (!draft.isActive && createdId) await api.post(`/organizations/${orgId}/sites/${createdId}/deactivate`);
+      }
       setDraft(null);
       await refetch();
       await reload();
@@ -51,7 +59,7 @@ function SitesInner() {
                   <td className={tdCls}>{s.code ?? '—'}</td>
                   <td className={tdCls}>{s.timezone ?? '—'}</td>
                   <td className={tdCls}><Badge tone={s.isActive ? 'green' : 'gray'}>{s.isActive ? t('settings:sites.active') : t('settings:sites.inactive')}</Badge></td>
-                  <td className={`${tdCls} text-right`}><Button variant="ghost" onClick={() => { setFormError(null); setDraft({ id: s.id, name: s.name, code: s.code ?? '', address: s.address ?? '', timezone: s.timezone ?? '', isActive: s.isActive }); }}>{t('settings:edit')}</Button></td>
+                  <td className={`${tdCls} text-right`}><Button variant="ghost" onClick={() => { setFormError(null); setDraft({ id: s.id, name: s.name, code: s.code ?? '', address: s.address ?? '', timezone: s.timezone ?? '', isActive: s.isActive, wasActive: s.isActive }); }}>{t('settings:edit')}</Button></td>
                 </tr>
               ))}
             </tbody>

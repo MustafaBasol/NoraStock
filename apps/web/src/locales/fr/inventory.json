@@ -1,6 +1,6 @@
 {
   "title": "Suivi du stock",
-  "subtitle": "Gérez les implants, prothèses et consommables",
+  "subtitle": "Gérez les produits, consommables et équipements",
   "optional": "Facultatif",
   "tabs": {
     "list": "Liste du stock",
@@ -326,7 +326,6 @@
     "custodyBoard": "Tableau des dépôts",
     "suppliers": "Fournisseurs",
     "purchaseInvoices": "Factures d'achat",
-    "serviceCosting": "Coût des prestations",
     "pro": {
       "overview": "Aperçu",
       "stock": "Gestion des stocks",
@@ -336,11 +335,12 @@
       "suppliers": "Fournisseurs",
       "purchaseInvoices": "Achats",
       "purchaseSuggestions": "Suggestions d'achat",
-      "serviceCosting": "Coût et rentabilité",
       "consumptionReport": "Rapport de consommation",
       "abcClassification": "Classification ABC",
       "riskAnalysis": "Analyse des risques",
-      "upsell": "Stock et Approvisionnement Pro"
+      "upsell": "Stock et Approvisionnement Pro",
+      "kits": "Kits de consommation",
+      "reservations": "Réservations"
     }
   },
   "scan": {
@@ -1016,54 +1016,6 @@
     },
     "inactiveLineHint": "Ce produit est inactif. Réactivez-le ou supprimez la ligne avant d’approuver la facture."
   },
-  "serviceCosting": {
-    "title": "Coût et rentabilité",
-    "subtitle": "Coût matériel, main-d'œuvre et frais généraux par prestation, avec rentabilité.",
-    "empty": "Aucune donnée de coût trouvée.",
-    "lossMakingCount": "{{count}} prestation est déficitaire.",
-    "lossMakingCount_plural": "{{count}} prestations sont déficitaires.",
-    "fields": {
-      "service": "Prestation",
-      "materialCost": "Matériel",
-      "laborCost": "Main-d'œuvre",
-      "overheadCost": "Frais généraux",
-      "totalCost": "Coût total",
-      "price": "Prix",
-      "margin": "Marge"
-    },
-    "errors": {
-      "loadFailed": "Une erreur est survenue lors du chargement des données de coût."
-    },
-    "periodScopeHint": "La période n'affecte que le résumé et les graphiques ci-dessus ; le tableau des coûts unitaires ci-dessous en est indépendant.",
-    "currentTariffNotice": "La rentabilité de la période multiplie le nombre d'prestations terminées par le prix et le coût du tarif ACTUEL. Le prix est enregistré sur chaque acte, mais ce rapport utilise volontairement le tarif ACTUEL plutôt que le prix enregistré à la réalisation ; un service dont le tarif a changé apparaît donc avec le nouveau prix sur tout son historique. Seuls les services tarifés dans la devise du site sont inclus.",
-    "nonComparableNotice": "{{count}} service(s) n'ont pas de prix actuel dans la devise du site (prix manquant ou autre devise) et sont exclus de ces totaux — ils ne sont pas comptés comme un revenu nul. Aucune conversion de devise n'est appliquée.",
-    "unitTableTitle": "Coût unitaire et rentabilité",
-    "unitTableHint": "Économie unitaire par service, au tarif actuel — indépendante de la période sélectionnée.",
-    "kpis": {
-      "revenue": "Chiffre d'affaires total",
-      "cost": "Coût total",
-      "grossProfit": "Marge brute",
-      "marginRate": "Taux de marge brute",
-      "procedureCount": "{{count}} prestations terminées",
-      "marginUndefined": "La marge est indéfinie sans chiffre d'affaires"
-    },
-    "charts": {
-      "tooltipProfit": "Marge brute ({{count}} prestations)",
-      "tooltipCost": "Coût total ({{count}} prestations)",
-      "trend": {
-        "title": "Tendance CA / Coût / Marge brute"
-      },
-      "marginTrend": {
-        "title": "Tendance du taux de marge brute"
-      },
-      "mostProfitable": {
-        "title": "Prestations les plus rentables"
-      },
-      "highestCost": {
-        "title": "Prestations les plus coûteux"
-      }
-    }
-  },
   "proDashboard": {
     "title": "Stock et Approvisionnement Pro",
     "subtitle": "Centre de contrôle opérationnel et financier pour le stock et les achats.",
@@ -1108,10 +1060,6 @@
         "title": "Articles les plus consommés",
         "quantity": "Quantité",
         "viewAbcClassification": "Ouvrir la classification ABC"
-      },
-      "profitability": {
-        "title": "Rentabilité des prestations (Top 5)",
-        "empty": "Aucune prestation terminée avec des données de coût sur cette période."
       },
       "supplierPurchasing": {
         "title": "Achats fournisseurs",
@@ -1197,7 +1145,7 @@
       "dashboard": "Un tableau de bord en temps réel avec alertes de stock critique et de péremption",
       "lots": "Suivi des lots, numéros de série et dates de péremption",
       "custody": "Suivi de la chaîne de garde — qui détient quoi, en ce moment",
-      "procurement": "Gestion des fournisseurs, factures d’achat, et coût et rentabilité des prestations"
+      "procurement": "Gestion des fournisseurs et factures d’achat"
     },
     "activationNote": "Contactez votre administrateur de plateforme pour activer ce module pour votre site."
   },
@@ -1248,8 +1196,8 @@
     "subtitle": "Quel matériel pour quelle référence externe et quel praticien — avec la période, la quantité et le coût enregistré au moment du mouvement.",
     "axes": {
       "practitioner": "Par praticien",
-      "patient": "Par référence",
-      "procedure": "Par référence de groupe"
+      "group": "Par référence de groupe",
+      "service": "Par référence de service"
     },
     "from": "Du",
     "to": "Au",
@@ -1267,8 +1215,8 @@
     "unpricedTooltip": "{{lines}} mouvement(s) ({{quantity}} unités) sans coût enregistré — exclus du total.",
     "columns": {
       "practitioner": "Praticien",
-      "patient": "Référence",
-      "procedure": "Référence de groupe",
+      "group": "Référence de groupe",
+      "service": "Référence de service",
       "quantity": "Quantité",
       "items": "Produits",
       "lines": "Mouvements",
@@ -1302,15 +1250,15 @@
       },
       "axis": {
         "practitioner": "{{measure}} par praticien",
-        "patient": "{{measure}} par référence",
-        "procedure": "{{measure}} par référence de groupe"
+        "group": "{{measure}} par référence de groupe",
+        "service": "{{measure}} par référence de service"
       }
     },
     "filters": {
       "search": {
         "practitioner": "Rechercher un praticien…",
-        "patient": "Rechercher une référence…",
-        "procedure": "Rechercher une référence de groupe…"
+        "group": "Rechercher une référence de groupe…",
+        "service": "Rechercher une référence de service…"
       },
       "costMin": "Coût min",
       "costMax": "Coût max",
@@ -1527,7 +1475,7 @@
     },
     "SERIALIZED": {
       "label": "Par unité / numéro de série",
-      "help": "Chaque unité physique est suivie séparément : recevoir 10 unités crée 10 enregistrements distincts. Pour les implants, piliers et autres articles à traçabilité unitaire."
+      "help": "Chaque unité physique est suivie séparément : recevoir 10 unités crée 10 enregistrements distincts. Pour les articles à traçabilité unitaire, comme les dispositifs ou équipements."
     }
   },
   "labels": {
@@ -1672,6 +1620,69 @@
     "confirmActivate": {
       "title": "Activer ce produit ?",
       "body": "« {{item}} » pourra de nouveau être sélectionné dans les nouvelles opérations."
+    }
+  },
+  "kits": {
+    "title": "Kits de consommation",
+    "subtitle": "Nomenclatures consommées ensemble comme un seul jeu de mouvements.",
+    "add": "Nouveau kit",
+    "edit": "Modifier",
+    "editTitle": "Modifier le kit",
+    "deactivate": "Désactiver",
+    "inactive": "Inactif",
+    "empty": "Aucun kit pour le moment.",
+    "loadError": "Impossible de charger les kits.",
+    "saved": "Kit enregistré.",
+    "deleted": "Kit supprimé.",
+    "deactivated": "Kit désactivé (il est référencé dans l’historique de stock).",
+    "nameLabel": "Nom du kit",
+    "externalKeyLabel": "Clé externe (facultatif)",
+    "externalKeyHint": "Permet à un produit intégré d’associer son propre service ou forfait à ce kit.",
+    "linesLabel": "Articles",
+    "itemLabel": "Article",
+    "selectItem": "Sélectionner un article",
+    "quantityLabel": "Quantité",
+    "addLine": "Ajouter un article",
+    "removeLine": "Retirer l’article",
+    "activeLabel": "Actif",
+    "save": "Enregistrer",
+    "cancel": "Annuler",
+    "consume": "Consommer",
+    "consumeTitle": "Consommer le kit",
+    "consumeBody": "Consommer les articles de « {{name}} » du stock ?",
+    "kitQuantityLabel": "Nombre de kits",
+    "consumeWarning": "Cette action enregistre de vrais mouvements de sortie de stock et ne peut pas être annulée d’ici.",
+    "consumeConfirm": "Confirmer la consommation",
+    "consumed": "{{quantity}} × « {{name}} » consommé.",
+    "errors": {
+      "generic": "L’opération a échoué. Réessayez.",
+      "invalidForm": "Saisissez un nom et au moins un article avec une quantité positive.",
+      "invalidQuantity": "Saisissez un nombre de kits positif.",
+      "duplicateItem": "Un article ne peut apparaître qu’une fois par kit.",
+      "itemNotFound": "Un ou plusieurs articles n’existent pas sur ce site.",
+      "trackedItem": "Les articles suivis par lot ou numéro de série ne peuvent pas faire partie d’un kit.",
+      "notFound": "Kit introuvable.",
+      "insufficientStock": "Stock insuffisant pour ce kit.",
+      "itemsLoad": "Impossible de charger les articles."
+    }
+  },
+  "reservations": {
+    "title": "Réservations",
+    "subtitle": "Réservations de stock actives de ce site, créées par les produits intégrés.",
+    "empty": "Aucune réservation active.",
+    "loadError": "Impossible de charger les réservations.",
+    "release": "Libérer",
+    "releaseTitle": "Libérer la réservation",
+    "releaseBody": "Libérer cette réservation et rendre le stock réservé disponible ?",
+    "releaseConfirm": "Libérer",
+    "cancel": "Annuler",
+    "released": "Réservation libérée.",
+    "createdAt": "Créée le {{date}}",
+    "expiresAt": "expire le {{date}}",
+    "errors": {
+      "generic": "La réservation n’a pas pu être libérée.",
+      "notFound": "Réservation introuvable.",
+      "alreadyFulfilled": "Cette réservation a déjà été validée."
     }
   }
 }

@@ -1,6 +1,6 @@
 /**
  * reportExportApi.ts — US-07.3-P1 dedicated client for the central report-export
- * foundation (GET /api/reports/export/:reportKey).
+ * foundation (GET /api/v1/inventory-reports/export/:reportKey).
  *
  * Deliberately NOT added to src/services/api.ts's reportService: this module
  * owns a single generic call usable by any future report's export button,
@@ -12,7 +12,17 @@
 import api from './api';
 import { getApiErrorMessage } from '../utils/errors';
 
-export type ReportExportFormat = 'xlsx' | 'pdf';
+export type ReportExportFormat = 'xlsx' | 'csv';
+
+/**
+ * Report keys the NoraStock backend can export (services/reportExport registry, served by
+ * GET /inventory-reports/export/:reportKey). Anything else has no export route, so callers hide their export controls.
+ */
+export const SUPPORTED_REPORT_EXPORT_KEYS = ['inventory-consumption', 'inventory-abc'] as const;
+
+export function isReportExportSupported(reportKey: string): boolean {
+  return (SUPPORTED_REPORT_EXPORT_KEYS as readonly string[]).includes(reportKey);
+}
 
 export type ReportExportFilters = Record<string, string | undefined>;
 
@@ -80,7 +90,7 @@ export async function downloadReportExport(
     if (value !== undefined && value !== '') params[key] = value;
   }
 
-  const response = await api.get(`/reports/export/${encodeURIComponent(reportKey)}`, {
+  const response = await api.get(`/inventory-reports/export/${encodeURIComponent(reportKey)}`, {
     params,
     responseType: 'blob',
   });

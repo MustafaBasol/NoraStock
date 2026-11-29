@@ -18,7 +18,6 @@ import {
 import { BarChart, Bar, XAxis, YAxis, Tooltip, ResponsiveContainer, ComposedChart, Line, Legend } from 'recharts';
 import {
   inventoryDashboardService,
-  treatmentCostingService,
   inventoryUnitService,
   inventoryService,
   supplierService,
@@ -52,7 +51,6 @@ import {
 import type { InventoryUnitLite } from '../inventoryUnitHelpers';
 import type {
   InventoryDashboardDto,
-  ProfitabilityReportDto,
 } from '../../components/inventory/inventoryApiTypes';
 import { getLocalizedErrorMessage } from '../../utils/errors';
 
@@ -243,7 +241,6 @@ export default function ProDashboard() {
   const { selectedClinicId } = useClinic();
   const { formatCurrency, formatDate } = useClinicPreferences();
   const [data, setData] = useState<InventoryDashboardDto | null>(null);
-  const [profitability, setProfitability] = useState<ProfitabilityReportDto | null>(null);
   const [loading, setLoading] = useState(false);
   const [moduleDisabled, setModuleDisabled] = useState(false);
   const [error, setError] = useState<string | null>(null);
@@ -275,9 +272,6 @@ export default function ProDashboard() {
   // for clinic A must never overwrite what clinic B's own (later) load put
   // in state.
   const requestEpochRef = useRef(0);
-  // RBAC-UX-01 — GET /treatment-costing/profitability needs inventory.report.read: other roles keep the "locked"
-  // card without ever issuing the (403) request.
-  const canCostReports = canViewInventoryCostReports(user);
   const load = useCallback(async () => {
     const epoch = ++requestEpochRef.current;
     setLoading(true);
@@ -286,28 +280,6 @@ export default function ProDashboard() {
       const res = await inventoryDashboardService.get();
       if (epoch !== requestEpochRef.current) return;
       setData(res.data);
-
-      // Profitability has its own real, tested, permission-gated endpoint
-      // (routes/treatmentCosting.ts) — reused directly rather than
-      // re-implemented inside the dashboard aggregate. A role without
-      // inventory.report.read gets a 403 here, handled as "section hidden",
-      // same as every other financial card on this page.
-      if (!canCostReports) {
-        setProfitability(null);
-        return;
-      }
-      const to = new Date();
-      const from = new Date(to.getFullYear(), to.getMonth() - (res.data.windowMonths - 1), 1);
-      try {
-        const profRes = await treatmentCostingService.getProfitability({
-          from: from.toISOString(),
-          to: to.toISOString(),
-        });
-        if (epoch !== requestEpochRef.current) return;
-        setProfitability(profRes.data);
-      } catch {
-        if (epoch === requestEpochRef.current) setProfitability(null);
-      }
     } catch (err: any) {
       if (epoch !== requestEpochRef.current) return;
       if (isModuleNotEntitledError(err)) {
@@ -318,7 +290,7 @@ export default function ProDashboard() {
     } finally {
       if (epoch === requestEpochRef.current) setLoading(false);
     }
-  }, [t, selectedClinicId, canCostReports]);
+  }, [t, selectedClinicId]);
 
   useEffect(() => {
     load();
@@ -433,7 +405,6 @@ export default function ProDashboard() {
   if (!data) return null;
 
   const { kpis, charts, actionCenter } = data;
-  const topProfitServices = (profitability?.services ?? []).slice(0, 5);
   const visibleActions = PRO_QUICK_ACTIONS.filter((action) => action.gate(user));
 
   return (
@@ -633,38 +604,6 @@ export default function ProDashboard() {
                 <Bar dataKey="quantity" fill={CHART_COLORS.quantity} name={String(t('inventory:proDashboard.charts.topConsumedItems.quantity'))} />
               </BarChart>
             </ResponsiveContainer>
-          )}
-        </div>
-
-        <div className="card p-4">
-          <h2 className="text-sm font-semibold text-gray-900 dark:text-white mb-3 flex items-center gap-1.5">
-            {t('inventory:proDashboard.charts.profitability.title')}
-            {/* F11-CLINIC-SVC-001 Phase 9C-C — this widget summarizes the SAME
-                current-tariff-times-completed-count figures the full
-                ServiceCosting.tsx report already discloses inline (see that
-                page's currentTariffNotice card); this compact card had no
-                equivalent disclosure at all, which risked reading as
-                historical realized profit. Reuses the SAME i18n string (no
-                new translation keys, no calculation change). */}
-            <span title={String(t('inventory:serviceCosting.currentTariffNotice'))} className="inline-flex shrink-0">
-              <Info size={13} className="text-gray-400 dark:text-gray-500" aria-hidden="true" />
-            </span>
-          </h2>
-          {profitability === null ? (
-            <p className="text-sm text-gray-400 py-8 text-center flex items-center justify-center gap-2"><LockedValue />{t('inventory:proDashboard.charts.locked')}</p>
-          ) : topProfitServices.length === 0 ? (
-            <p className="text-sm text-gray-400 py-8 text-center">{t('inventory:proDashboard.charts.profitability.empty')}</p>
-          ) : (
-            <ul className="divide-y divide-gray-100 dark:divide-gray-700">
-              {topProfitServices.map((s) => (
-                <li key={s.serviceId} className="flex items-center justify-between py-2 text-sm">
-                  <span className="text-gray-700 dark:text-gray-200 truncate">{s.name}</span>
-                  <span className={`font-semibold ${s.totalGrossProfit < 0 ? 'text-red-600 dark:text-red-400' : 'text-green-600 dark:text-green-400'}`}>
-                    {formatCurrency(s.totalGrossProfit)}
-                  </span>
-                </li>
-              ))}
-            </ul>
           )}
         </div>
 

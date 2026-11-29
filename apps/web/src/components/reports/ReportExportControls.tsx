@@ -1,7 +1,7 @@
 import React, { useState } from 'react';
 import { useTranslation } from 'react-i18next';
-import { Download, FileText, Printer, Loader2, AlertCircle } from 'lucide-react';
-import { downloadReportExport, getReportExportError, type ReportExportFilters } from '../../services/reportExportApi';
+import { Download, Printer, Loader2, AlertCircle } from 'lucide-react';
+import { downloadReportExport, getReportExportError, isReportExportSupported, type ReportExportFilters } from '../../services/reportExportApi';
 
 const SUPPORTED_LOCALES = ['tr', 'en', 'fr', 'de'] as const;
 
@@ -20,7 +20,7 @@ function triggerBlobDownload(blob: Blob, filename: string) {
 }
 
 export interface ReportExportControlsProps {
-  /** Server-owned, allow-listed report key (server/src/services/reportExport/registry.ts). */
+  /** Server-owned, allow-listed report key (apps/api/src/services/reportExport/registry.ts); unsupported keys render nothing. */
   reportKey: string;
   /**
    * The report's currently active, already-validated filters (date range,
@@ -31,8 +31,6 @@ export interface ReportExportControlsProps {
   filters: ReportExportFilters;
   /** True when there is no report data currently loaded (nothing to export/print yet). */
   disabled?: boolean;
-  /** Enables the "Export to PDF" button in addition to Excel. */
-  enablePdf?: boolean;
   /** Show the browser-print button. Defaults to true; the inventory report exports opt out (file export only). */
   showPrint?: boolean;
   /** Class applied to the printable DOM region; only it (and its children) remain visible on print. */
@@ -43,17 +41,18 @@ const ReportExportControls: React.FC<ReportExportControlsProps> = ({
   reportKey,
   filters,
   disabled = false,
-  enablePdf = false,
   showPrint = true,
   printTargetClassName = 'report-export-print-target',
 }) => {
   const { t, i18n } = useTranslation('reports');
-  const [pendingFormat, setPendingFormat] = useState<'xlsx' | 'pdf' | null>(null);
+  const [pendingFormat, setPendingFormat] = useState<'xlsx' | null>(null);
   const [error, setError] = useState<string | null>(null);
 
   const loading = pendingFormat !== null;
+  // No backend export route for this report kind: hide the controls instead of offering a dead button.
+  const supported = isReportExportSupported(reportKey);
 
-  const handleExport = async (format: 'xlsx' | 'pdf') => {
+  const handleExport = async (format: 'xlsx') => {
     if (loading || disabled) return;
     setError(null);
     setPendingFormat(format);
@@ -69,6 +68,8 @@ const ReportExportControls: React.FC<ReportExportControlsProps> = ({
       setPendingFormat(null);
     }
   };
+
+  if (!supported) return null;
 
   const handlePrint = () => {
     if (disabled) return;
@@ -104,17 +105,6 @@ const ReportExportControls: React.FC<ReportExportControlsProps> = ({
           {pendingFormat === 'xlsx' ? t('exportControls.preparing') : t('exportControls.exportExcel')}
         </button>
 
-        {enablePdf && (
-          <button
-            type="button"
-            onClick={() => handleExport('pdf')}
-            disabled={disabled || loading}
-            className="btn-secondary flex items-center gap-2 shrink-0"
-          >
-            {pendingFormat === 'pdf' ? <Loader2 size={16} className="animate-spin" /> : <FileText size={16} />}
-            {pendingFormat === 'pdf' ? t('exportControls.preparing') : t('exportControls.exportPdf')}
-          </button>
-        )}
 
         {showPrint && (
           <button

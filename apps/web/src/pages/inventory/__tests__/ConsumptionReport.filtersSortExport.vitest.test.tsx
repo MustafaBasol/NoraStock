@@ -34,18 +34,19 @@ vi.mock('recharts', () => {
   };
 });
 
-const byPatient = vi.fn();
+const byGroup = vi.fn();
 const byPractitioner = vi.fn();
-const byProcedure = vi.fn();
+const byService = vi.fn();
 vi.mock('../../../services/api', () => ({
   inventoryConsumptionReportService: {
-    byPatient: (...a: unknown[]) => byPatient(...a),
+    byGroup: (...a: unknown[]) => byGroup(...a),
     byPractitioner: (...a: unknown[]) => byPractitioner(...a),
-    byProcedure: (...a: unknown[]) => byProcedure(...a),
+    byService: (...a: unknown[]) => byService(...a),
   },
 }));
 const downloadReportExport = vi.fn();
-vi.mock('../../../services/reportExportApi', () => ({
+vi.mock('../../../services/reportExportApi', async (importActual) => ({
+  ...(await importActual<typeof import('../../../services/reportExportApi')>()),
   downloadReportExport: (...a: unknown[]) => downloadReportExport(...a),
   getReportExportError: async () => ({ code: null, message: 'x' }),
 }));
@@ -112,8 +113,8 @@ describe('ConsumptionReport — table filters, sorting, export', () => {
   beforeEach(() => {
     vi.clearAllMocks();
     byPractitioner.mockResolvedValue(response());
-    byPatient.mockResolvedValue(response({ groupBy: 'patient' }));
-    byProcedure.mockResolvedValue(response({ groupBy: 'procedure' }));
+    byGroup.mockResolvedValue(response({ groupBy: 'group' }));
+    byService.mockResolvedValue(response({ groupBy: 'service' }));
     downloadReportExport.mockResolvedValue({ blob: new Blob(['x']), filename: 'f.xlsx' });
     (URL as any).createObjectURL = vi.fn(() => 'blob:x');
     (URL as any).revokeObjectURL = vi.fn();
@@ -179,10 +180,10 @@ describe('ConsumptionReport — table filters, sorting, export', () => {
     fireEvent.click(screen.getByLabelText('inventory:consumptionReport.filters.weakOnly'));
     fireEvent.change(screen.getByLabelText('inventory:consumptionReport.filters.costMin'), { target: { value: '10' } });
 
-    fireEvent.click(screen.getByRole('button', { name: 'inventory:consumptionReport.axes.patient' }));
-    await waitFor(() => expect(byPatient).toHaveBeenCalled());
+    fireEvent.click(screen.getByRole('button', { name: 'inventory:consumptionReport.axes.group' }));
+    await waitFor(() => expect(byGroup).toHaveBeenCalled());
 
-    const search = screen.getByLabelText('inventory:consumptionReport.filters.search.patient') as HTMLInputElement;
+    const search = screen.getByLabelText('inventory:consumptionReport.filters.search.group') as HTMLInputElement;
     expect(search.value).toBe('');
     // the practitioner-only checkbox is gone; the cost lens survived
     expect(screen.queryByLabelText('inventory:consumptionReport.filters.weakOnly')).toBeNull();
@@ -214,8 +215,8 @@ describe('ConsumptionReport — table filters, sorting, export', () => {
     renderPage('/inventory/consumption-report?from=2026-02-01&to=2026-02-28');
     await screen.findByText('Zeynep');
     expect(byPractitioner).toHaveBeenLastCalledWith(expect.objectContaining({ from: '2026-02-01', to: '2026-02-28' }));
-    fireEvent.click(screen.getByRole('button', { name: 'inventory:consumptionReport.axes.procedure' }));
-    await waitFor(() => expect(byProcedure).toHaveBeenLastCalledWith(expect.objectContaining({ from: '2026-02-01', to: '2026-02-28' })));
+    fireEvent.click(screen.getByRole('button', { name: 'inventory:consumptionReport.axes.service' }));
+    await waitFor(() => expect(byService).toHaveBeenLastCalledWith(expect.objectContaining({ from: '2026-02-01', to: '2026-02-28' })));
   });
 
   it('export carries the active breakdown, date window, drill filters, table filters and sort', async () => {
@@ -243,17 +244,17 @@ describe('ConsumptionReport — table filters, sorting, export', () => {
     });
   });
 
-  it('export follows the breakdown: switching to patient sends groupBy=patient and drops the practitioner-only lens', async () => {
+  it('export follows the breakdown: switching to the group reference axis sends groupBy=group and drops the practitioner-only lens', async () => {
     renderPage();
     await screen.findByText('Zeynep');
     fireEvent.click(screen.getByLabelText('inventory:consumptionReport.filters.weakOnly'));
-    fireEvent.click(screen.getByRole('button', { name: 'inventory:consumptionReport.axes.patient' }));
-    await waitFor(() => expect(byPatient).toHaveBeenCalled());
+    fireEvent.click(screen.getByRole('button', { name: 'inventory:consumptionReport.axes.group' }));
+    await waitFor(() => expect(byGroup).toHaveBeenCalled());
     await screen.findByText('Zeynep');
     fireEvent.click(screen.getByRole('button', { name: /exportControls\.exportExcel/ }));
     await waitFor(() => expect(downloadReportExport).toHaveBeenCalled());
     const filters = downloadReportExport.mock.calls[0][2];
-    expect(filters.groupBy).toBe('patient');
+    expect(filters.groupBy).toBe('group');
     expect(filters.weakAttributionOnly).toBeUndefined();
   });
 
@@ -276,11 +277,19 @@ describe('ConsumptionReport — table filters, sorting, export', () => {
     expect(screen.getByText('inventory:consumptionReport.noCostPermission')).toBeInTheDocument();
   });
 
-  it('patient-linkage refusal unchanged: a 403 from the patient axis renders the denied state, not a table', async () => {
-    byPatient.mockRejectedValue({ response: { status: 403, data: { code: 'INVENTORY_PATIENT_LINKAGE_DENIED' } } });
+  it('patient-linkage refusal: a 403 from the group-reference axis hides that tab and falls back to practitioners', async () => {
+    byGroup.mockRejectedValue({ response: { status: 403, data: { code: 'INVENTORY_PATIENT_LINKAGE_DENIED' } } });
     renderPage();
     await screen.findByText('Zeynep');
-    fireEvent.click(screen.getByRole('button', { name: 'inventory:consumptionReport.axes.patient' }));
+    fireEvent.click(screen.getByRole('button', { name: 'inventory:consumptionReport.axes.group' }));
+    await waitFor(() => expect(screen.queryByRole('button', { name: 'inventory:consumptionReport.axes.group' })).toBeNull());
+    await screen.findByText('Zeynep');
+    expect(screen.getByRole('button', { name: 'inventory:consumptionReport.axes.service' })).toBeInTheDocument();
+  });
+
+  it('patient-linkage refusal on a subject-linked drill filter renders the denied state, not a table', async () => {
+    byPractitioner.mockRejectedValue({ response: { status: 403, data: { code: 'INVENTORY_PATIENT_LINKAGE_DENIED' } } });
+    renderPage('/inventory/consumption-report?externalGroupRef=g-1');
     await screen.findByText('inventory:consumptionReport.patientDeniedTitle');
     expect(screen.queryByRole('table')).toBeNull();
   });

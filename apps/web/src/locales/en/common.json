@@ -56,8 +56,7 @@
   },
   "listTruncated": {
     "notice": "This list is incomplete: only the first {{limit}} records are shown. Narrow the filters (status, date, search) to see the rest. Counts and totals on this page are lower bounds.",
-    "noticeNoLimit": "This list is incomplete: it was cut at the system safety limit. Narrow the filters (status, date, search) to see the rest. Counts and totals on this page are lower bounds.",
-    "pickerNotice": "The patient list is incomplete: only the first {{limit}} patients are offered here. If the patient you need is missing, start from the Patients page instead."
+    "noticeNoLimit": "This list is incomplete: it was cut at the system safety limit. Narrow the filters (status, date, search) to see the rest. Counts and totals on this page are lower bounds."
   },
   "credential": {
     "showPassword": "Show password",

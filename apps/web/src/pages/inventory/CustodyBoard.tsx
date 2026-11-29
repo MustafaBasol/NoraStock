@@ -607,7 +607,7 @@ export default function CustodyBoard() {
                 <BarChart
                   data={[
                     ...custodianRanking.top.map((c) => ({
-                      name: [c.firstName, c.lastName].filter(Boolean).join(' ') || t('inventory:custody.analytics.custodians.unknown'),
+                      name: c.name || t('inventory:custody.analytics.custodians.unknown'),
                       count: c.count,
                     })),
                     ...(custodianRanking.otherCustodianCount > 0
@@ -784,7 +784,7 @@ export default function CustodyBoard() {
                   {row.custodians.length > 0 && (
                     <p className="mt-1 text-xs text-gray-500 dark:text-gray-400 break-words">
                       {row.custodians
-                        .map((c) => `${[c.firstName, c.lastName].filter(Boolean).join(' ') || '—'} (${c.quantity})`)
+                        .map((c) => `${c.name || '—'} (${c.quantity})`)
                         .join(' · ')}
                     </p>
                   )}

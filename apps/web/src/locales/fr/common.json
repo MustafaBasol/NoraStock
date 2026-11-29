@@ -56,8 +56,7 @@
   },
   "listTruncated": {
     "notice": "Cette liste est incomplète : seuls les {{limit}} premiers enregistrements sont affichés. Affinez les filtres (statut, date, recherche) pour voir le reste. Les nombres et totaux de cette page sont des minimums.",
-    "noticeNoLimit": "Cette liste est incomplète : elle a été coupée à la limite de sécurité du système. Affinez les filtres (statut, date, recherche) pour voir le reste. Les nombres et totaux de cette page sont des minimums.",
-    "pickerNotice": "La liste des patients est incomplète : seuls les {{limit}} premiers patients sont proposés ici. Si le patient recherché est absent, commencez plutôt depuis la page Patients."
+    "noticeNoLimit": "Cette liste est incomplète : elle a été coupée à la limite de sécurité du système. Affinez les filtres (statut, date, recherche) pour voir le reste. Les nombres et totaux de cette page sont des minimums."
   },
   "credential": {
     "showPassword": "Afficher le mot de passe",

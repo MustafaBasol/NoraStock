@@ -81,7 +81,8 @@
   },
   "memberStatus": {
     "ACTIVE": "Aktif",
-    "SUSPENDED": "Askıda"
+    "SUSPENDED": "Askıda",
+    "DISABLED": "Askıda"
   },
   "profile": {
     "title": "Profiliniz",

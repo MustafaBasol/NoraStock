@@ -26,13 +26,46 @@ function cleanCfg(cfg: Cfg): Cfg {
   return cfg.params ? { ...cfg, params: stripTenant(cfg.params) } : cfg;
 }
 
+/**
+ * NoraStock users have ONE display `name` (NoraMedi: firstName/lastName). The API returns `{ id, name }` for every user
+ * reference; the ported screens render `${firstName} ${lastName}`. Normalise those references once, here, so each
+ * screen resolves the name (firstName = display name, lastName = '').
+ */
+const USER_REF_KEYS = new Set(['performedBy', 'custodian', 'fromCustodian', 'toCustodian', 'actor', 'startedBy', 'approvedBy', 'pendingAcceptanceFor', 'createdBy']);
+
+export function normalizeUserRefs<T>(data: T, depth = 0): T {
+  if (!data || typeof data !== 'object' || depth > 6) return data;
+  if (typeof Blob !== 'undefined' && data instanceof Blob) return data;
+  if (Array.isArray(data)) {
+    for (const entry of data) normalizeUserRefs(entry, depth + 1);
+    return data;
+  }
+  const obj = data as Record<string, unknown>;
+  for (const [key, value] of Object.entries(obj)) {
+    if (!value || typeof value !== 'object') continue;
+    const ref = value as Record<string, unknown>;
+    if (USER_REF_KEYS.has(key) && !Array.isArray(value) && typeof ref.name === 'string' && !('firstName' in ref)) {
+      ref.firstName = ref.name;
+      ref.lastName = '';
+    } else {
+      normalizeUserRefs(value, depth + 1);
+    }
+  }
+  return data;
+}
+
+const norm = <R extends { data?: unknown }>(res: R): R => {
+  normalizeUserRefs(res?.data);
+  return res;
+};
+
 /** Thin wrapper over the shared client that drops `clinicId` params/bodies. */
 const api = {
-  get: (url: string, cfg?: Cfg) => client.get(url, cleanCfg(cfg)),
-  delete: (url: string, cfg?: Cfg) => client.delete(url, cleanCfg(cfg)),
-  post: (url: string, data?: any, cfg?: Cfg) => client.post(url, stripTenant(data), cleanCfg(cfg)),
-  put: (url: string, data?: any, cfg?: Cfg) => client.put(url, stripTenant(data), cleanCfg(cfg)),
-  patch: (url: string, data?: any, cfg?: Cfg) => client.patch(url, stripTenant(data), cleanCfg(cfg)),
+  get: (url: string, cfg?: Cfg) => client.get(url, cleanCfg(cfg)).then(norm),
+  delete: (url: string, cfg?: Cfg) => client.delete(url, cleanCfg(cfg)).then(norm),
+  post: (url: string, data?: any, cfg?: Cfg) => client.post(url, stripTenant(data), cleanCfg(cfg)).then(norm),
+  put: (url: string, data?: any, cfg?: Cfg) => client.put(url, stripTenant(data), cleanCfg(cfg)).then(norm),
+  patch: (url: string, data?: any, cfg?: Cfg) => client.patch(url, stripTenant(data), cleanCfg(cfg)).then(norm),
 };
 
 export default api;
@@ -50,7 +83,8 @@ export const inventoryService = {
   getById: (id: string) => api.get(`/inventory/${id}`),
   create: (data: any) => api.post('/inventory', data),
   update: (id: string, data: any) => api.put(`/inventory/${id}`, data),
-  remove: (id: string) => api.delete(`/inventory/${id}`),
+  /** Products are never hard-deleted: the API deactivates via PUT { isActive: false } (reactivate with true). */
+  setActive: (id: string, isActive: boolean) => api.put(`/inventory/${id}`, { isActive }),
   getAlerts: () => api.get('/inventory/alerts'),
   /**
    * EPIC-05-UX-CONV-002 — distinct free-text `InventoryItem.supplier` values
@@ -479,21 +513,25 @@ export const purchaseSuggestionService = {
 export type ConsumptionReportParams = {
   from?: string;
   to?: string;
-  patientId?: string;
   practitionerId?: string;
   itemId?: string;
   batchId?: string;
-  treatmentCaseId?: string;
-  treatmentPlanProcedureId?: string;
+  /** Opaque group reference (NoraMedi treatment case); subject-linkage roles only. */
+  externalGroupRef?: string;
+  externalServiceRef?: string;
+  externalRefType?: string;
+  /** Opaque reference id (NoraMedi procedure); subject-linkage roles only. */
+  externalRefId?: string;
 };
 
 export const inventoryConsumptionReportService = {
-  byPatient: (params?: ConsumptionReportParams) =>
-    api.get('/inventory-reports/consumption/by-patient', { params }),
+  /** Subject-linkage roles only: other roles get 403 INVENTORY_PATIENT_LINKAGE_DENIED. */
+  byGroup: (params?: ConsumptionReportParams) =>
+    api.get('/inventory-reports/consumption/by-group', { params }),
   byPractitioner: (params?: ConsumptionReportParams) =>
     api.get('/inventory-reports/consumption/by-practitioner', { params }),
-  byProcedure: (params?: ConsumptionReportParams) =>
-    api.get('/inventory-reports/consumption/by-procedure', { params }),
+  byService: (params?: ConsumptionReportParams) =>
+    api.get('/inventory-reports/consumption/by-service', { params }),
   detail: (params?: ConsumptionReportParams) =>
     api.get('/inventory-reports/consumption/detail', { params }),
 };
@@ -561,9 +599,24 @@ export const purchaseInvoiceService = {
   cancel: (id: string, reason: string) => api.post(`/purchase-invoices/${id}/cancel`, { reason }),
 };
 
-export const treatmentCostingService = {
-  /** Raw array, per server/src/routes/treatmentCosting.ts — not wrapped in `{ services: [...] }`. */
-  getServices: () => api.get('/treatment-costing/services'),
-  getProfitability: (params?: { from?: string; to?: string; practitionerId?: string }) =>
-    api.get('/treatment-costing/profitability', { params }),
+
+/** Consumption kits (bill of materials) — apps/api/src/routes/consumptionKits.ts. */
+export type ConsumptionKitLineInput = { itemId: string; quantity: number };
+export type ConsumptionKitInput = { name: string; externalKey?: string | null; isActive?: boolean; lines: ConsumptionKitLineInput[] };
+export const consumptionKitService = {
+  getAll: () => api.get('/inventory/kits'),
+  getById: (id: string) => api.get(`/inventory/kits/${id}`),
+  create: (data: ConsumptionKitInput) => api.post('/inventory/kits', data),
+  update: (id: string, data: ConsumptionKitInput) => api.put(`/inventory/kits/${id}`, data),
+  /** Unused kit -> deleted; a kit referenced by the ledger -> deactivated (response says which). */
+  remove: (id: string) => api.delete(`/inventory/kits/${id}`),
+  /** The Idempotency-Key makes a double click / retry consume once. */
+  consume: (id: string, data: { kitQuantity: number; insufficientStockMode?: 'block' | 'warn'; notes?: string }, idempotencyKey: string) =>
+    api.post(`/inventory/kits/${id}/consume`, data, { headers: { 'Idempotency-Key': idempotencyKey } }),
+};
+
+/** Stock reservations — apps/api/src/routes/reservations.ts (created by integrations; users inspect / release). */
+export const reservationService = {
+  getAll: (params?: { status?: string; itemId?: string; limit?: number }) => api.get('/inventory/reservations', { params }),
+  release: (groupId: string) => api.post(`/inventory/reservations/${encodeURIComponent(groupId)}/release`),
 };

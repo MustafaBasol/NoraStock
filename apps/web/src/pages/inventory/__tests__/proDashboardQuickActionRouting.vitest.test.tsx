@@ -55,11 +55,9 @@ vi.mock('../../../context/AuthContext', () => ({
 }));
 
 const getDashboard = vi.fn();
-const getProfitability = vi.fn();
 const getUnits = vi.fn();
 vi.mock('../../../services/api', () => ({
   inventoryDashboardService: { get: (...a: unknown[]) => getDashboard(...a) },
-  treatmentCostingService: { getProfitability: (...a: unknown[]) => getProfitability(...a) },
   inventoryUnitService: { getAll: (...a: unknown[]) => getUnits(...a) },
   inventoryService: { create: vi.fn(), getAll: vi.fn().mockResolvedValue({ data: [] }), getById: vi.fn() },
   supplierService: { create: vi.fn(), getAll: vi.fn().mockResolvedValue({ data: [] }), getById: vi.fn() },
@@ -120,7 +118,6 @@ describe('ProDashboard quick actions — a click never both opens a dialog and n
     vi.clearAllMocks();
     currentUser = { role: 'OWNER' };
     getDashboard.mockResolvedValue({ data: dashboardPayload() });
-    getProfitability.mockResolvedValue({ data: { services: [], totals: {} } });
     getUnits.mockResolvedValue({ data: [] });
   });
 
@@ -209,7 +206,6 @@ describe('ProDashboard KPI cards drill down into the list they counted', () => {
   beforeEach(() => {
     vi.clearAllMocks();
     currentUser = { role: 'OWNER' };
-    getProfitability.mockResolvedValue({ data: { services: [], totals: {} } });
     getUnits.mockResolvedValue({ data: [] });
   });
 

@@ -138,7 +138,6 @@ vi.mock('../../../context/AuthContext', () => ({
 }));
 
 const getDashboard = vi.fn();
-const getProfitability = vi.fn();
 const getUnits = vi.fn();
 const getCustody = vi.fn();
 const getLabelGroups = vi.fn();
@@ -147,7 +146,6 @@ const generateGroupLabels = vi.fn();
 const getItems = vi.fn();
 vi.mock('../../../services/api', () => ({
   inventoryDashboardService: { get: (...a: unknown[]) => getDashboard(...a) },
-  treatmentCostingService: { getProfitability: (...a: unknown[]) => getProfitability(...a) },
   inventoryUnitService: { getAll: (...a: unknown[]) => getUnits(...a) },
   inventoryService: { create: vi.fn(), getAll: (...a: unknown[]) => getItems(...a), getById: vi.fn() },
   supplierService: { create: vi.fn(), getAll: vi.fn().mockResolvedValue({ data: [] }), getById: vi.fn() },
@@ -279,7 +277,6 @@ beforeEach(() => {
   mockT = defaultMockT;
   currentUser = authMeUser('OWNER');
   getDashboard.mockResolvedValue({ data: dashboardPayload() });
-  getProfitability.mockResolvedValue({ data: { services: [], totals: {} } });
   getUnits.mockResolvedValue({ data: [] });
   getItems.mockResolvedValue({ data: [{ id: ITEM_ID, name: 'Katalog — Bonding' }] });
   getCustody.mockResolvedValue({ data: [] });

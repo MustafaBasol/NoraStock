@@ -49,11 +49,9 @@ vi.mock('../../../context/AuthContext', () => ({
 }));
 
 const getDashboard = vi.fn();
-const getProfitability = vi.fn();
 const getUnits = vi.fn();
 vi.mock('../../../services/api', () => ({
   inventoryDashboardService: { get: (...a: unknown[]) => getDashboard(...a) },
-  treatmentCostingService: { getProfitability: (...a: unknown[]) => getProfitability(...a) },
   inventoryUnitService: { getAll: (...a: unknown[]) => getUnits(...a) },
   inventoryService: { create: vi.fn(), getAll: vi.fn().mockResolvedValue({ data: [] }), getById: vi.fn() },
   supplierService: { create: vi.fn(), getAll: vi.fn().mockResolvedValue({ data: [] }), getById: vi.fn() },
@@ -105,7 +103,6 @@ beforeEach(() => {
   vi.clearAllMocks();
   mockSelectedClinicId = 'clinic-1';
   currentUser = { role: 'OWNER' };
-  getProfitability.mockResolvedValue({ data: { services: [], totals: {} } });
   getUnits.mockResolvedValue({ data: [] });
 });
 
@@ -171,21 +168,3 @@ describe('ProDashboard — live refresh on clinic switch (EPIC-05-UX-MOBILE-CLIN
     expect(getDashboard).toHaveBeenCalledTimes(1);
   });
 });
-
-describe('ProDashboard — profitability request follows canViewInventoryCostReports (RBAC-UX-01)', () => {
-  it.each(['OWNER', 'SITE_MANAGER', 'WAREHOUSE_MANAGER', 'FINANCE'])('%s: requests the profitability report', async (role) => {
-    currentUser = { role };
-    getDashboard.mockResolvedValue({ data: dashboardPayload(4) });
-    renderDashboard();
-    await waitFor(() => expect(getProfitability).toHaveBeenCalledTimes(1));
-  });
-
-  it.each(['PRACTITIONER', 'WAREHOUSE_STAFF', 'FRONT_DESK', 'ASSISTANT'])('%s: never requests it and keeps the locked card', async (role) => {
-    currentUser = { role };
-    getDashboard.mockResolvedValue({ data: dashboardPayload(4) });
-    renderDashboard();
-    await waitFor(() => expect(screen.getAllByText('4').length).toBeGreaterThan(0));
-    expect(getProfitability).not.toHaveBeenCalled();
-  });
-});
-

@@ -152,3 +152,16 @@ export function canRecordInventoryTransaction(user: U, siteId?: string): boolean
 export function canViewInventoryDashboard(user: U): boolean {
   return has(user, 'inventory.read');
 }
+
+/** Consumption kits: create / edit / deactivate (server: `inventory.product.manage`). */
+export function canManageConsumptionKits(user: U): boolean {
+  return has(user, 'inventory.product.manage');
+}
+/** Consume a kit (server: `inventory.consume` — the practitioner/manager verb, not the warehouse roles). */
+export function canConsumeKit(user: U): boolean {
+  return has(user, 'inventory.consume');
+}
+/** Release a stock reservation (server: `inventory.adjust`). */
+export function canReleaseReservations(user: U): boolean {
+  return has(user, 'inventory.adjust');
+}

@@ -10,7 +10,7 @@ import { ORG_WIDE_ROLES, canManageMember, grantableRoles } from '../../component
 import type { SiteRow } from './Sites';
 
 export type Member = {
-  membershipId: string; userId: string; name: string; email: string; role: StockRoleName; allSites: boolean;
+  id: string; userId: string; name: string; email: string; role: StockRoleName; allSites: boolean;
   status: string; sites: Array<{ siteId: string; role: StockRoleName }>; federated: boolean;
 };
 
@@ -43,7 +43,7 @@ function MembersInner() {
     const body: Record<string, unknown> = { role: draft.role, allSites, status: draft.status };
     if (!allSites) body.sites = Object.entries(draft.siteRoles).filter(([, r]) => r).map(([siteId, role]) => ({ siteId, role }));
     try {
-      await api.patch(`/organizations/${orgId}/members/${draft.member.membershipId}`, body);
+      await api.patch(`/organizations/${orgId}/members/${draft.member.id}`, body);
       setDraft(null);
       await members.reload();
     } catch (err) { setFormError(errorMessage(t, err)); } finally { setBusy(false); }
@@ -53,7 +53,7 @@ function MembersInner() {
     if (!removing) return;
     setBusy(true); setFormError(null);
     try {
-      await api.delete(`/organizations/${orgId}/members/${removing.membershipId}`);
+      await api.delete(`/organizations/${orgId}/members/${removing.id}`);
       setRemoving(null);
       await members.reload();
     } catch (err) { setFormError(errorMessage(t, err)); } finally { setBusy(false); }
@@ -80,7 +80,7 @@ function MembersInner() {
               {list.map((m) => {
                 const manageable = canManageMember(membershipRole, m.role, m.federated) && m.userId !== user?.id;
                 return (
-                  <tr key={m.membershipId}>
+                  <tr key={m.id}>
                     <td className={tdCls}>
                       <div className="font-medium text-gray-900">{m.name} {m.userId === user?.id && <span className="font-normal text-gray-400">({t('settings:members.you')})</span>}</div>
                       <div className="text-xs text-gray-500">{m.email}</div>
@@ -117,7 +117,7 @@ function MembersInner() {
             </SelectField>
             <SelectField label={t('settings:status')} value={draft.status} onChange={(e) => setDraft({ ...draft, status: e.target.value })}>
               <option value="ACTIVE">{t('settings:memberStatus.ACTIVE')}</option>
-              <option value="SUSPENDED">{t('settings:memberStatus.SUSPENDED')}</option>
+              <option value="DISABLED">{t('settings:memberStatus.DISABLED')}</option>
             </SelectField>
             {orgWide ? (
               <p className="text-sm text-gray-500">{t('settings:members.orgWideNote')}</p>
