@@ -44,5 +44,18 @@ backup must be reconciled — see runbook).
 | `CORS_EXTRA_ORIGINS` | normally empty (NoraMedi integration is server-to-server) |
 | `ALLOW_SELF_SIGNUP` | `false` until commercial launch, if desired |
 | `METRICS_TOKEN` | required in production; protects `/metrics` |
+| `OUTBOUND_WEBHOOK_ALLOWED_PORTS`, `OUTBOUND_WEBHOOK_CONNECT_TIMEOUT_MS`, `OUTBOUND_WEBHOOK_TIMEOUT_MS`, `OUTBOUND_WEBHOOK_REGISTRATION_DNS_CHECK` | optional webhook egress tuning (defaults: 443 only, 5 s, 10 s, check on); `OUTBOUND_WEBHOOK_ALLOW_HTTP=true` is refused in production |
+
+### Outbound webhook egress (defence in depth)
+
+The application refuses non-public webhook destinations (see `docs/security/review-2026-11.md`), but the worker/api
+containers should ALSO be restricted at the network level, because an application filter is one layer only:
+
+- Apply a container network policy / security group / host firewall to the `worker` (and `api`) workload that denies egress to
+  RFC 1918, 100.64.0.0/10, 169.254.0.0/16 (cloud metadata, also block it at the hypervisor with IMDSv2 hop-limit 1 where available),
+  127.0.0.0/8, link-local and ULA IPv6 ranges, and the database/admin networks except the explicit PostgreSQL target.
+- Allow outbound 443 (plus any ports listed in `OUTBOUND_WEBHOOK_ALLOWED_PORTS`) to the internet; prefer an egress proxy/allowlist of known integration hosts.
+- `OUTBOUND_WEBHOOK_ALLOW_HTTP` must stay unset/`false` in production (startup refuses `true`). There is no setting that permits private destinations.
+- Alert on `webhook_ssrf_blocked` log entries and on outbox rows with `lastError LIKE 'ssrf_blocked:%'`.
 
 Never copy NoraMedi production configuration into NoraStock.

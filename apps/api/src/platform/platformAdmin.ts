@@ -14,6 +14,7 @@ import { PLAN_FEATURES, isFeatureKey } from '../entitlements/plans.js';
 import { encryptSecret, randomToken } from '../lib/crypto.js';
 import { badRequest, HttpError, notFound } from '../http/errors.js';
 import { getParam, parse, queryString } from '../http/validate.js';
+import { assertWebhookUrlAllowed } from '../lib/ssrf/egressPolicy.js';
 import { revokeIntegrationSessions } from '../integration/linkLifecycle.js';
 import { clampLimit, decodeCursor, encodeCursor, validatePublicKeyPem } from './helpers.js';
 
@@ -160,10 +161,9 @@ const clientView = (c: {
 });
 
 function webhookUrlSchema() {
-  return z
-    .url()
-    .max(500)
-    .refine((u) => u.startsWith('https://') || (config.NODE_ENV !== 'production' && u.startsWith('http://')), { message: 'webhookUrl must use https' });
+  // Shape only; scheme / userinfo / port / literal-IP / DNS policy is enforced by assertWebhookUrlAllowed
+  // (clear 400 codes) and, authoritatively, again on every delivery.
+  return z.string().max(500);
 }
 
 router.get('/platform/integrations', async (_req, res) => {
@@ -181,6 +181,7 @@ const createClientSchema = z.object({
 
 router.post('/platform/integrations', async (req: AuthRequest, res) => {
   const body = parse(createClientSchema, req.body);
+  if (body.webhookUrl) await assertWebhookUrlAllowed(body.webhookUrl);
   const webhookSecret = `whsec_${randomToken(32)}`;
   const client = await prisma.$transaction(async (tx) => {
     const c = await tx.integrationClient.create({
@@ -216,6 +217,7 @@ async function clientOrThrow(id: string) {
 
 router.patch('/platform/integrations/:id', async (req: AuthRequest, res) => {
   const body = parse(patchClientSchema, req.body);
+  if (body.webhookUrl) await assertWebhookUrlAllowed(body.webhookUrl);
   const c = await clientOrThrow(getParam(req, 'id'));
   const updated = await prisma.$transaction(async (tx) => {
     const u = await tx.integrationClient.update({

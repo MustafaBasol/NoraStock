@@ -20,7 +20,7 @@ export default defineConfig({
           fileParallelism: false,
           testTimeout: 30_000,
           hookTimeout: 60_000,
-          env: { NODE_ENV: 'test' },
+          env: { NODE_ENV: 'test', OUTBOUND_WEBHOOK_ALLOW_HTTP: 'true', OUTBOUND_WEBHOOK_REGISTRATION_DNS_CHECK: 'false' },
         },
       },
     ],

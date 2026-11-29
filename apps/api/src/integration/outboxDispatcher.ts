@@ -13,9 +13,10 @@ import { signWebhook } from '@norastock/contracts/webhook-signature';
 import prisma from '../db.js';
 import { decryptSecret } from '../lib/crypto.js';
 import { logger } from '../logger.js';
+import { egressPolicyFromConfig } from '../lib/ssrf/egressPolicy.js';
+import { safePost, type EgressPolicy, type Resolver } from '../lib/ssrf/safeOutbound.js';
 
 export const OUTBOX_MAX_ATTEMPTS = 12;
-export const OUTBOX_DELIVERY_TIMEOUT_MS = 10_000;
 export const OUTBOX_LEASE_MS = 60_000;
 const BACKOFF_BASE_MS = 5_000;
 const BACKOFF_CAP_MS = 6 * 3_600_000;
@@ -28,7 +29,8 @@ export function computeBackoffMs(attempts: number, random: () => number = Math.r
 
 export type DispatchResult = { claimed: number; delivered: number; retried: number; dead: number };
 
-type Fetch = typeof fetch;
+/** Test seams: a policy override (loopback allowed only through code, never config) and a resolver. */
+export type EgressOverrides = { policy?: EgressPolicy; resolver?: Resolver };
 
 async function claim(limit: number, now: Date) {
   return prisma.$transaction(async (tx) => {
@@ -46,7 +48,7 @@ async function claim(limit: number, now: Date) {
 
 type Row = Awaited<ReturnType<typeof claim>>[number];
 
-async function deliver(row: Row, fetchImpl: Fetch): Promise<{ ok: true } | { ok: false; error: string; permanent?: boolean }> {
+async function deliver(row: Row, egress: EgressOverrides): Promise<{ ok: true } | { ok: false; error: string; permanent?: boolean }> {
   if (!row.integrationId) return { ok: false, error: 'no_integration', permanent: true };
   const client = await prisma.integrationClient.findUnique({ where: { id: row.integrationId } });
   if (!client || client.status !== 'ACTIVE' || !client.webhookUrl || !client.webhookSecretEnc) {
@@ -74,31 +76,32 @@ async function deliver(row: Row, fetchImpl: Fetch): Promise<{ ok: true } | { ok:
   } catch {
     return { ok: false, error: 'secret_undecryptable', permanent: true };
   }
-  const ctrl = new AbortController();
-  const timer = setTimeout(() => ctrl.abort(), OUTBOX_DELIVERY_TIMEOUT_MS);
-  try {
-    const res = await fetchImpl(client.webhookUrl, {
-      method: 'POST',
-      headers: { 'content-type': 'application/json', [WEBHOOK_EVENT_ID_HEADER]: row.id, [WEBHOOK_SIGNATURE_HEADER]: signWebhook(secret, body), 'user-agent': 'NoraStock-Webhook/1' },
-      body,
-      signal: ctrl.signal,
-      redirect: 'manual', // a redirect is never followed (SSRF / signature-forwarding hardening)
-    });
-    if (res.status >= 200 && res.status < 300) return { ok: true };
-    return { ok: false, error: `http_${res.status}` };
-  } catch (e) {
-    return { ok: false, error: (e as Error).name === 'AbortError' ? 'timeout' : `network_${(e as { code?: string }).code ?? 'error'}` };
-  } finally {
-    clearTimeout(timer);
+  // Every delivery re-validates the destination (syntax, DNS, address class) and connects to the vetted IP.
+  const r = await safePost({
+    url: client.webhookUrl,
+    headers: { 'content-type': 'application/json', [WEBHOOK_EVENT_ID_HEADER]: row.id, [WEBHOOK_SIGNATURE_HEADER]: signWebhook(secret, body), 'user-agent': 'NoraStock-Webhook/1' },
+    body,
+    policy: egress.policy ?? egressPolicyFromConfig(),
+    ...(egress.resolver ? { resolver: egress.resolver } : {}),
+  });
+  if (r.ok) {
+    // Redirects are never followed: any non-2xx (incl. 3xx) is a failed, retryable delivery.
+    return r.status >= 200 && r.status < 300 ? { ok: true } : { ok: false, error: `http_${r.status}` };
   }
+  if (r.kind === 'blocked') {
+    // Permanent: retrying cannot make a non-public destination acceptable. No URL in the log (may carry tokens).
+    logger.warn({ code: 'webhook_ssrf_blocked', outboxId: row.id, integrationId: client.id, reason: r.code, detail: r.detail }, 'webhook destination refused by egress policy');
+    return { ok: false, error: `ssrf_blocked:${r.code}${r.detail ? `:${r.detail}` : ''}`, permanent: true };
+  }
+  return { ok: false, error: r.code === 'timeout' || r.code === 'connect_timeout' ? r.code : `network_${r.code}` };
 }
 
-export async function dispatchOutboxBatch(opts: { batchSize?: number; now?: Date; fetchImpl?: Fetch; random?: () => number } = {}): Promise<DispatchResult> {
+export async function dispatchOutboxBatch(opts: { batchSize?: number; now?: Date; egress?: EgressOverrides; random?: () => number } = {}): Promise<DispatchResult> {
   const now = opts.now ?? new Date();
   const rows = await claim(opts.batchSize ?? 25, now);
   const result: DispatchResult = { claimed: rows.length, delivered: 0, retried: 0, dead: 0 };
   for (const row of rows) {
-    const r = await deliver(row, opts.fetchImpl ?? fetch);
+    const r = await deliver(row, opts.egress ?? {});
     if (r.ok) {
       await prisma.outboxEvent.update({ where: { id: row.id }, data: { status: 'DISPATCHED', dispatchedAt: new Date(), attempts: row.attempts + 1, lastError: null } });
       result.delivered++;

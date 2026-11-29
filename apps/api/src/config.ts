@@ -23,6 +23,14 @@ const schema = z.object({
   OUTBOX_POLL_MS: z.coerce.number().int().positive().default(2000),
   /** Optional bearer token protecting /metrics (recommended in production). */
   METRICS_TOKEN: z.string().min(16).optional(),
+  /** Outbound webhook egress (SSRF) policy. Plain http is a non-production convenience only. */
+  OUTBOUND_WEBHOOK_ALLOW_HTTP: z.enum(['true', 'false']).default('false'),
+  /** Comma-separated extra destination ports besides 443 (https). */
+  OUTBOUND_WEBHOOK_ALLOWED_PORTS: z.string().default(''),
+  OUTBOUND_WEBHOOK_CONNECT_TIMEOUT_MS: z.coerce.number().int().min(100).max(60_000).default(5_000),
+  OUTBOUND_WEBHOOK_TIMEOUT_MS: z.coerce.number().int().min(500).max(120_000).default(10_000),
+  /** Resolve webhook hostnames when a platform admin registers a URL (delivery-time checks stay authoritative). */
+  OUTBOUND_WEBHOOK_REGISTRATION_DNS_CHECK: z.enum(['true', 'false']).default('true'),
 });
 
 const DEV_JWT_PREFIX = 'dev-only';
@@ -37,11 +45,16 @@ export function loadConfig(env: NodeJS.ProcessEnv) {
     throw new Error(`Invalid NoraStock configuration: ${keys}`);
   }
   const c = parsed.data;
+  for (const p of c.OUTBOUND_WEBHOOK_ALLOWED_PORTS.split(',').map((x) => x.trim()).filter(Boolean)) {
+    if (!/^\d{1,5}$/.test(p) || Number(p) < 1 || Number(p) > 65535) throw new Error('Invalid NoraStock configuration: OUTBOUND_WEBHOOK_ALLOWED_PORTS');
+  }
+  if (c.OUTBOUND_WEBHOOK_CONNECT_TIMEOUT_MS > c.OUTBOUND_WEBHOOK_TIMEOUT_MS) throw new Error('Invalid NoraStock configuration: OUTBOUND_WEBHOOK_CONNECT_TIMEOUT_MS');
   // The development secrets are only ever acceptable in an explicit development/test environment.
   if (c.NODE_ENV === 'production') {
     if (c.NORASTOCK_JWT_SECRET.startsWith(DEV_JWT_PREFIX) || c.NORASTOCK_SECRETS_KEY.startsWith(DEV_SECRETS_KEY_PREFIX)) {
       throw new Error('Refusing to start in production with development secrets');
     }
+    if (c.OUTBOUND_WEBHOOK_ALLOW_HTTP === 'true') throw new Error('Refusing to start in production with OUTBOUND_WEBHOOK_ALLOW_HTTP=true');
     if (!c.METRICS_TOKEN) throw new Error('Refusing to start in production without METRICS_TOKEN');
     for (const key of ['WEB_ORIGIN', 'PUBLIC_BASE_URL'] as const) {
       let host = '';

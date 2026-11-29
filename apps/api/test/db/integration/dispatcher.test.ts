@@ -7,13 +7,17 @@ import { verifyWebhookSignature } from '@norastock/contracts/webhook-signature';
 import { prisma, resetDatabase } from '../../support/db.js';
 import { api } from '../../support/http.js';
 import { createMember } from '../../support/factories.js';
-import { dispatchOutboxBatch, OUTBOX_MAX_ATTEMPTS } from '../../../src/integration/outboxDispatcher.js';
+import { dispatchOutboxBatch as dispatchRaw, OUTBOX_MAX_ATTEMPTS } from '../../../src/integration/outboxDispatcher.js';
 import { enqueueOutboxEvent } from '../../../src/integration/outbox.js';
 import { pruneExpired } from '../../../src/integration/maintenance.js';
 import { hashSubjectRef, loadErasedSubjectHashes, redactSubjectRef } from '../../../src/integration/subjectErasure.js';
+import { DEFAULT_EGRESS_POLICY } from '../../../src/lib/ssrf/safeOutbound.js';
 import { createIntegration, createItem, federatedToken, mintProvision, provisionTenant, type TestIntegration } from './helpers.js';
 
 const SECRET = 'whsec_dispatch_test';
+/** Test-only loopback seam (a code option; no environment variable can enable it). */
+const LOOPBACK_POLICY = { ...DEFAULT_EGRESS_POLICY, allowHttp: true, allowedPorts: 'any' as const, allowPrivateNetworks: true };
+const dispatchOutboxBatch = (o: Parameters<typeof dispatchRaw>[0] = {}) => dispatchRaw({ egress: { policy: LOOPBACK_POLICY }, ...o });
 let server: Server;
 let url: string;
 let received: Array<{ headers: IncomingMessage['headers']; body: string }> = [];
@@ -130,6 +134,36 @@ describe('outbox dispatcher', () => {
     const r = await dispatchOutboxBatch();
     expect(r.retried).toBe(1);
     expect((await prisma.outboxEvent.findFirstOrThrow()).lastError).toMatch(/^network_/);
+  });
+});
+
+describe('outbox dispatcher egress policy (SSRF)', () => {
+  it.each([
+    ['loopback literal on a non-allowlisted port', 'http://127.0.0.1:%PORT%/hook', 'url_port_not_allowed'],
+    ['loopback literal on the default port', 'http://127.0.0.1/hook', 'url_ip_not_public'],
+    ['metadata endpoint', 'https://169.254.169.254/latest/meta-data/', 'url_ip_not_public'],
+    ['decimal-encoded loopback', 'https://2130706433/hook', 'url_ip_not_public'],
+    ['IPv4-mapped IPv6 loopback', 'https://[::ffff:127.0.0.1]/hook', 'url_ip_not_public'],
+    ['userinfo', 'https://user:pw@example.test/hook', 'url_userinfo_not_allowed'],
+    ['file scheme', 'file:///etc/passwd', 'url_scheme_not_allowed'],
+  ])('blocked destination (%s) goes DEAD at once with an ssrf_blocked code, never contacted', async (_n, target, reason) => {
+    await enqueue();
+    await prisma.integrationClient.update({ where: { id: integ.id }, data: { webhookUrl: target.replace('%PORT%', new URL(url).port) } });
+    const r = await dispatchRaw(); // production-default policy: no loopback seam
+    expect(r).toMatchObject({ claimed: 1, delivered: 0, retried: 0, dead: 1 });
+    const row = await prisma.outboxEvent.findFirstOrThrow();
+    expect(row.status).toBe('DEAD');
+    expect(row.attempts).toBe(1);
+    expect(row.lastError).toContain(`ssrf_blocked:${reason}`);
+    expect(received).toHaveLength(0);
+  });
+
+  it('a hostname resolving to a private address (injected resolver) is permanent', async () => {
+    await enqueue();
+    await prisma.integrationClient.update({ where: { id: integ.id }, data: { webhookUrl: 'https://rebind.example.test/hook' } });
+    const r = await dispatchRaw({ egress: { resolver: async () => [{ address: '10.0.0.5', family: 4 }] } });
+    expect(r.dead).toBe(1);
+    expect((await prisma.outboxEvent.findFirstOrThrow()).lastError).toBe('ssrf_blocked:dns_resolves_non_public:private_10');
   });
 });
 

@@ -101,3 +101,34 @@ describe('platform admin', () => {
     expect(await prisma.auditLog.count({ where: { actorType: 'PLATFORM_ADMIN', action: { startsWith: 'platform.integration' } } })).toBeGreaterThanOrEqual(5);
   });
 });
+
+describe('webhook URL registration policy (SSRF)', () => {
+  beforeEach(resetDatabase);
+  async function admin() {
+    const org = await createOrganization({ name: 'Platform Ops' });
+    const m = await createMember(org.id, { role: 'OWNER' });
+    await prisma.user.update({ where: { id: m.user.id }, data: { isPlatformAdmin: true } });
+    return m.token;
+  }
+  it.each([
+    ['https://169.254.169.254/latest', 'WEBHOOK_URL_BLOCKED'],
+    ['https://127.0.0.1/hook', 'WEBHOOK_URL_BLOCKED'],
+    ['https://0x7f.1/hook', 'WEBHOOK_URL_BLOCKED'],
+    ['https://[::1]/hook', 'WEBHOOK_URL_BLOCKED'],
+    ['https://u:p@example.com/hook', 'WEBHOOK_URL_BLOCKED'],
+    ['ftp://example.com/hook', 'WEBHOOK_URL_BLOCKED'],
+    ['https://example.com:8443/hook', 'WEBHOOK_URL_BLOCKED'],
+    ['https://example.com/hook#frag', 'WEBHOOK_URL_BLOCKED'],
+    ['not a url', 'WEBHOOK_URL_INVALID'],
+  ])('rejects %s with %s on create and patch', async (webhookUrl, code) => {
+    const a = await admin();
+    const r = await api(a).post('/api/v1/platform/integrations').send({ kind: 'PARTNER', name: 'ssrf', issuer: `https://ssrf-${Math.random()}.example`, webhookUrl });
+    expect(r.status).toBe(400);
+    expect(r.body.code).toBe(code);
+    const ok = await api(a).post('/api/v1/platform/integrations').send({ kind: 'PARTNER', name: 'ssrf-ok', issuer: `https://ssrf-ok-${Math.random()}.example` });
+    expect(ok.status).toBe(201);
+    const p = await api(a).patch(`/api/v1/platform/integrations/${ok.body.id}`).send({ webhookUrl });
+    expect(p.status).toBe(400);
+    expect(p.body.code).toBe(code);
+  });
+});
