@@ -1,0 +1,12 @@
+{"id":"20158b9b-7a74-4d6d-8d81-db8be92bb386","userId":"3c8b26eb-38cc-4ac6-8b00-fa33de53756c","clinicId":"718d3473-1bad-4e1e-8c20-4b1f5c003817","role":"DENTIST","isActive":true}
+{"id":"2db2e36e-dd78-40d6-8dda-e9af5b957d5c","userId":"8cd74285-7575-487d-8d92-9c7dc94a4bda","clinicId":"b433cb80-e9e2-4f06-8e65-45b74a80016e","role":"ASSISTANT","isActive":true}
+{"id":"3d09f5eb-d2f0-4121-8c05-34afbbaea076","userId":"59ec9de3-bd41-444e-8857-77f05862849d","clinicId":"b433cb80-e9e2-4f06-8e65-45b74a80016e","role":"DENTIST","isActive":true}
+{"id":"4440ddd5-5520-4bd9-8688-a71ee2b54302","userId":"93909198-10cb-44f1-808a-414f89c421e6","clinicId":"718d3473-1bad-4e1e-8c20-4b1f5c003817","role":"DENTIST","isActive":true}
+{"id":"4db6d79e-1e68-444a-877d-2befc6de2423","userId":"8934e6b0-6f3f-4a6a-8697-bcb72d7cd173","clinicId":"b433cb80-e9e2-4f06-8e65-45b74a80016e","role":"DENTIST","isActive":true}
+{"id":"5b156314-8620-4c94-8820-bdc84c9eaa23","userId":"7e069cbf-6699-49fb-892f-c4323d01465e","clinicId":"b433cb80-e9e2-4f06-8e65-45b74a80016e","role":"ASSISTANT","isActive":true}
+{"id":"70581aef-4551-48e6-87e7-520de8194656","userId":"89ada1ca-9d11-40f7-8a6b-e2fee493c00b","clinicId":"718d3473-1bad-4e1e-8c20-4b1f5c003817","role":"OWNER","isActive":true}
+{"id":"75f4191c-400d-43a8-8f95-437981f53af8","userId":"ae8ebcdf-4ab1-4108-8d33-da9c3914d541","clinicId":"718d3473-1bad-4e1e-8c20-4b1f5c003817","role":"DENTIST","isActive":true}
+{"id":"7fbd8348-b139-4db8-8bcf-4dc1ec1e8f33","userId":"ddd562d5-ebdd-4dfa-8586-301b4d6a696f","clinicId":"718d3473-1bad-4e1e-8c20-4b1f5c003817","role":"ASSISTANT","isActive":true}
+{"id":"8a3124d2-aba8-477d-8510-658cd39b24ee","userId":"abf6af9e-6989-4688-854c-233d6a6f2cf1","clinicId":"b433cb80-e9e2-4f06-8e65-45b74a80016e","role":"DENTIST","isActive":true}
+{"id":"ace63a50-d3e8-44a6-85d6-c4eb9148e014","userId":"363698d1-66d7-49ab-8b4c-44ad2f11bf83","clinicId":"718d3473-1bad-4e1e-8c20-4b1f5c003817","role":"ASSISTANT","isActive":true}
+{"id":"bea193af-309d-4e57-8fd7-eceabe7e8dcf","userId":"89ada1ca-9d11-40f7-8a6b-e2fee493c00b","clinicId":"b433cb80-e9e2-4f06-8e65-45b74a80016e","role":"OWNER","isActive":true}

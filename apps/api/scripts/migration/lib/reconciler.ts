@@ -106,13 +106,28 @@ const USER_COLUMNS: Array<[string, string]> = [
   ['InventoryCountSession', 'startedById'], ['InventoryCountSession', 'approvedById'],
 ];
 
+/** Content signature of a movement without its id (used to detect unexpected duplicate postings). */
+function contentKey(clinicId: string, r: Rec): string {
+  return [clinicId, r.itemId, r.type, r.quantity, r.batchId ?? '', r.createdAt, r.referenceType ?? '', r.referenceId ?? '', r.treatmentPlanProcedureId ?? '', r.idempotencyKey ?? ''].join('|');
+}
+
 interface BundleScan {
   items: Map<string, { clinicId: string; currentStock: number }>;
   batchSumByItem: Map<string, number>;
   custodyByItem: Map<string, Map<string, number>>;
   custodyRecords: Rec[];
   batches: Rec[];
-  txCountByClinic: Map<string, { count: number; byType: Map<string, number> }>;
+  txCountByClinic: Map<string, { count: number; byType: Map<string, number>; countByType: Map<string, number> }>;
+  /** supplierId -> { clinicId, debit, credit } from the bundle's supplier ledger. */
+  supplierBalance: Map<string, { clinicId: string; debit: number; credit: number; other: number }>;
+  /** `${clinicId}|${status}` -> invoice count and sums. */
+  invoiceTotals: Map<string, { count: number; subtotal: number; vat: number; total: number }>;
+  /** `${source custodian user id}|${location}` -> active custody quantity (source user ids). */
+  holderBalance: Map<string, number>;
+  /** Ids that appear more than once inside one bundle file (a corrupt bundle), per entity. */
+  duplicateIds: string[];
+  /** Number of movement groups with identical content apart from the id (source-side baseline for the target comparison). */
+  movementContentDuplicates: number;
 }
 
 async function scanBundle(bundle: Bundle): Promise<BundleScan> {
@@ -132,14 +147,50 @@ async function scanBundle(bundle: Bundle): Promise<BundleScan> {
     m.set(r.location, (m.get(r.location) ?? 0) + r.quantity);
     custodyRecords.push({ id: r.id, itemId: r.itemId, location: r.location, isActive: r.isActive, quantity: r.quantity, clinicId: r.clinicId });
   }
-  const txCountByClinic = new Map<string, { count: number; byType: Map<string, number> }>();
+  const txCountByClinic = new Map<string, { count: number; byType: Map<string, number>; countByType: Map<string, number> }>();
+  const duplicateIds: string[] = [];
+  const seenTx = new Set<string>();
+  const contentGroups = new Map<string, number>();
   for await (const r of readEntity(bundle, 'transactions')) {
     let c = txCountByClinic.get(r.clinicId);
-    if (!c) txCountByClinic.set(r.clinicId, (c = { count: 0, byType: new Map() }));
+    if (!c) txCountByClinic.set(r.clinicId, (c = { count: 0, byType: new Map(), countByType: new Map() }));
     c.count++;
     c.byType.set(r.type, (c.byType.get(r.type) ?? 0) + r.quantity);
+    c.countByType.set(r.type, (c.countByType.get(r.type) ?? 0) + 1);
+    if (seenTx.has(r.id)) duplicateIds.push(`transactions:${r.id}`);
+    seenTx.add(r.id);
+    const key = contentKey(r.clinicId, r);
+    contentGroups.set(key, (contentGroups.get(key) ?? 0) + 1);
   }
-  return { items, batchSumByItem, custodyByItem, custodyRecords, batches, txCountByClinic };
+  let movementContentDuplicates = 0;
+  for (const n of contentGroups.values()) if (n > 1) movementContentDuplicates += n - 1;
+  for (const entity of ['items', 'batches', 'custodyRecords', 'custodyEvents', 'purchaseInvoices', 'supplierTransactions'] as const) {
+    const seen = new Set<string>();
+    for await (const r of readEntity(bundle, entity)) {
+      if (seen.has(r.id)) duplicateIds.push(`${entity}:${r.id}`);
+      seen.add(r.id);
+    }
+  }
+  const supplierBalance = new Map<string, { clinicId: string; debit: number; credit: number; other: number }>();
+  for await (const r of readEntity(bundle, 'supplierTransactions')) {
+    const b = supplierBalance.get(r.supplierId) ?? { clinicId: r.clinicId, debit: 0, credit: 0, other: 0 };
+    if (r.type === 'debit') b.debit += r.amount; else if (r.type === 'credit') b.credit += r.amount; else b.other += r.amount;
+    supplierBalance.set(r.supplierId, b);
+  }
+  const invoiceTotals = new Map<string, { count: number; subtotal: number; vat: number; total: number }>();
+  for await (const r of readEntity(bundle, 'purchaseInvoices')) {
+    const k = `${r.clinicId}|${r.status}`;
+    const t = invoiceTotals.get(k) ?? { count: 0, subtotal: 0, vat: 0, total: 0 };
+    t.count++; t.subtotal += r.subtotal ?? 0; t.vat += r.vatAmount ?? 0; t.total += r.total ?? 0;
+    invoiceTotals.set(k, t);
+  }
+  const holderBalance = new Map<string, number>();
+  for await (const r of readEntity(bundle, 'custodyRecords')) {
+    if (!r.isActive) continue;
+    const k = `${r.custodianUserId ?? '-'}|${r.location}`;
+    holderBalance.set(k, (holderBalance.get(k) ?? 0) + r.quantity);
+  }
+  return { items, batchSumByItem, custodyByItem, custodyRecords, batches, txCountByClinic, supplierBalance, invoiceTotals, holderBalance, duplicateIds, movementContentDuplicates };
 }
 
 export async function runReconcile(db: Queryable, bundle: Bundle, opts: ReconcileOptions): Promise<ReconcileReport> {
@@ -372,6 +423,116 @@ export async function runReconcile(db: Queryable, bundle: Bundle, opts: Reconcil
     if (n) refProblems.push(`${child}.${colName} -> User: ${n} reference(s) to a user without membership in the organization`);
   }
   checks.add('refs.integrity', 'all references resolve inside the same site/organization', refProblems);
+
+  // 8b. explicit financial / balance / duplicate / tenant checks (independent re-aggregation in SQL vs the bundle) ----------
+  {
+    const dupProblems = [...scan.duplicateIds.map((d) => `bundle file lists ${d} more than once`)];
+    // target: unexpected duplicate movement postings (same content, different id) beyond what the source already had
+    const tDup = (await db.query(
+      `SELECT COALESCE(SUM(n - 1), 0)::int AS dup FROM (
+         SELECT count(*)::int AS n FROM "InventoryTransaction" WHERE "siteId" = ANY($1)
+          GROUP BY "siteId", "itemId", type, quantity, COALESCE("batchId", ''), "createdAt", COALESCE("referenceType", ''), COALESCE("referenceId", ''), COALESCE("externalRefId", ''), COALESCE("idempotencyKey", '')
+         HAVING count(*) > 1) g`,
+      [target.siteIds],
+    )).rows[0]!.dup as number;
+    if (tDup > scan.movementContentDuplicates) dupProblems.push(`${tDup - scan.movementContentDuplicates} unexpected duplicate movement posting(s) in the target (source baseline ${scan.movementContentDuplicates})`);
+    checks.add('duplicates.none', 'no unexpected duplicates: unique ids in the bundle, no extra duplicate movement postings in the target', dupProblems);
+
+    // tenant isolation: bundle ids exist only in the target organization's sites; no row of the target sites is owned by another org
+    const isoProblems: string[] = [];
+    for (const def of ENTITY_DEFS) {
+      const wrongSite = (await db.query(
+        `SELECT count(*)::int AS n FROM "${def.table}" t WHERE t."siteId" = ANY($1) AND NOT EXISTS (SELECT 1 FROM "Site" s WHERE s.id = t."siteId" AND s."organizationId" = $2)`,
+        [target.siteIds, target.organizationId],
+      )).rows[0]!.n as number;
+      if (wrongSite) isoProblems.push(`${def.table}: ${wrongSite} row(s) in a linked site that is not owned by the target organization`);
+      let foreign = 0;
+      for await (const batch of readBatches(bundle, def.entity, 2000)) {
+        foreign += (await db.query(`SELECT count(*)::int AS n FROM "${def.table}" WHERE id = ANY($1) AND "siteId" <> ALL($2)`, [batch.map((r) => String(r.id)), target.siteIds])).rows[0]!.n as number;
+      }
+      if (foreign) isoProblems.push(`${def.table}: ${foreign} bundle id(s) exist under a site outside this organization's linked sites (cross-tenant association)`);
+    }
+    const foreignItems = (await db.query(`SELECT count(*)::int AS n FROM "InventoryItem" WHERE "siteId" = ANY($1) AND "organizationId" <> $2`, [target.siteIds, target.organizationId])).rows[0]!.n as number;
+    if (foreignItems) isoProblems.push(`InventoryItem: ${foreignItems} item(s) carry another organizationId`);
+    const foreignMembers = (await db.query(
+      `SELECT count(*)::int AS n FROM "ExternalIdentity" WHERE "integrationId" = $1 AND "externalSubject" = ANY($2) AND "organizationId" <> $3`,
+      [target.integrationId, bundleUsers.map((u) => u.id), target.organizationId],
+    )).rows[0]!.n as number;
+    if (foreignMembers) isoProblems.push(`ExternalIdentity: ${foreignMembers} exported user(s) are mapped into another organization`);
+    checks.add('tenant.isolation', 'no cross-tenant association: every migrated row is owned by the target organization and no bundle id lives in a foreign site', isoProblems);
+
+    if (pre) {
+      // no invalid balance (negative stock / batch / custody) beyond the source
+      const srcNeg = [...scan.items.values()].filter((i) => i.currentStock < 0).length;
+      const negItems = (await db.query('SELECT count(*)::int AS n FROM "InventoryItem" WHERE "siteId" = ANY($1) AND "currentStock" < 0', [target.siteIds])).rows[0]!.n as number;
+      const negBatches = (await db.query('SELECT count(*)::int AS n FROM "InventoryBatch" WHERE "siteId" = ANY($1) AND quantity < 0', [target.siteIds])).rows[0]!.n as number;
+      const negCustody = (await db.query('SELECT count(*)::int AS n FROM "InventoryCustodyRecord" WHERE "siteId" = ANY($1) AND quantity < 0', [target.siteIds])).rows[0]!.n as number;
+      const balProblems: string[] = [];
+      if (negItems > srcNeg) balProblems.push(`${negItems - srcNeg} item(s) with negative stock that the source does not have`);
+      if (negBatches) balProblems.push(`${negBatches} batch(es) with negative quantity`);
+      if (negCustody) balProblems.push(`${negCustody} custody record(s) with negative quantity`);
+      checks.add('balances.valid', 'no invalid balance: no negative stock / batch / custody quantity introduced by the migration', balProblems);
+
+      // supplier ledger balances (debit - credit per supplier)
+      const sb = (await db.query(
+        `SELECT "supplierId", COALESCE(SUM(amount) FILTER (WHERE type = 'debit'), 0)::float8 AS debit, COALESCE(SUM(amount) FILTER (WHERE type = 'credit'), 0)::float8 AS credit
+           FROM "SupplierTransaction" WHERE "siteId" = ANY($1) GROUP BY 1`,
+        [target.siteIds],
+      )).rows;
+      const tSb = new Map(sb.map((r) => [r.supplierId as string, r]));
+      const supProblems: string[] = [];
+      for (const [sid, b] of scan.supplierBalance) {
+        const t = tSb.get(sid) ?? { debit: 0, credit: 0 };
+        if (!sameQty(round6(t.debit), round6(b.debit)) || !sameQty(round6(t.credit), round6(b.credit))) supProblems.push(`supplier ${sid}: balance ${round6(t.debit - t.credit)} (debit ${round6(t.debit)}, credit ${round6(t.credit)}) vs bundle ${round6(b.debit - b.credit)} (debit ${round6(b.debit)}, credit ${round6(b.credit)})`);
+      }
+      for (const sid of tSb.keys()) if (!scan.supplierBalance.has(sid)) supProblems.push(`supplier ${sid}: ledger rows in the target that are not in the bundle`);
+      checks.add('suppliers.balance', 'supplier ledger balances (debit, credit, net) per supplier equal the bundle', supProblems);
+
+      // purchase invoice totals per clinic and status
+      const invRows = (await db.query(
+        `SELECT "siteId", status, count(*)::int AS n, COALESCE(SUM(subtotal),0)::float8 AS subtotal, COALESCE(SUM("vatAmount"),0)::float8 AS vat, COALESCE(SUM(total),0)::float8 AS total
+           FROM "PurchaseInvoice" WHERE "siteId" = ANY($1) GROUP BY 1, 2`,
+        [target.siteIds],
+      )).rows;
+      const clinicBySite = new Map([...target.siteIdByClinic].map(([c, s]) => [s, c]));
+      const tInv = new Map(invRows.map((r) => [`${clinicBySite.get(r.siteId as string)}|${r.status}`, r]));
+      const invProblems: string[] = [];
+      for (const [k, b] of scan.invoiceTotals) {
+        const t = tInv.get(k) ?? { n: 0, subtotal: 0, vat: 0, total: 0 };
+        if (t.n !== b.count || !sameQty(round6(t.subtotal), round6(b.subtotal)) || !sameQty(round6(t.vat), round6(b.vat)) || !sameQty(round6(t.total), round6(b.total))) {
+          invProblems.push(`${k}: count ${t.n}/${b.count}, subtotal ${round6(t.subtotal)}/${round6(b.subtotal)}, vat ${round6(t.vat)}/${round6(b.vat)}, total ${round6(t.total)}/${round6(b.total)} (target/bundle)`);
+        }
+      }
+      for (const k of tInv.keys()) if (!scan.invoiceTotals.has(k)) invProblems.push(`${k}: invoices in the target that are not in the bundle`);
+      checks.add('invoices.totals', 'purchase invoice counts and subtotal / VAT / total per clinic and status equal the bundle', invProblems);
+
+      // custody holder balances (active quantity per holder and location)
+      const hb = (await db.query(
+        `SELECT "custodianUserId", location, SUM(quantity)::float8 AS s FROM "InventoryCustodyRecord" WHERE "siteId" = ANY($1) AND "isActive" GROUP BY 1, 2`,
+        [target.siteIds],
+      )).rows;
+      const tHb = new Map(hb.map((r) => [`${r.custodianUserId ?? '-'}|${r.location}`, r.s as number]));
+      const wantHb = new Map<string, number>();
+      for (const [k, v] of scan.holderBalance) {
+        const [src, loc] = k.split('|') as [string, string];
+        wantHb.set(`${src === '-' ? '-' : userIdBySource.get(src) ?? `unmapped:${src}`}|${loc}`, v);
+      }
+      const holderProblems: string[] = [];
+      for (const k of new Set([...tHb.keys(), ...wantHb.keys()])) {
+        if (!sameQty(round6(tHb.get(k) ?? 0), round6(wantHb.get(k) ?? 0))) holderProblems.push(`holder|location ${k}: ${round6(tHb.get(k) ?? 0)} in the target vs ${round6(wantHb.get(k) ?? 0)} in the bundle`);
+      }
+      checks.add('custody.holders', 'active custody quantity per holder and location equals the bundle', holderProblems);
+
+      // movement counts per clinic and type
+      const mv = (await db.query('SELECT "siteId", type, count(*)::int AS n FROM "InventoryTransaction" WHERE "siteId" = ANY($1) GROUP BY 1, 2', [target.siteIds])).rows;
+      const tMv = new Map(mv.map((r) => [`${clinicBySite.get(r.siteId as string)}|${r.type}`, r.n as number]));
+      const mvProblems: string[] = [];
+      const wantMv = new Map<string, number>();
+      for (const [clinicId, t] of scan.txCountByClinic) for (const [type, n] of t.countByType) wantMv.set(`${clinicId}|${type}`, n);
+      for (const k of new Set([...tMv.keys(), ...wantMv.keys()])) if ((tMv.get(k) ?? 0) !== (wantMv.get(k) ?? 0)) mvProblems.push(`${k}: ${tMv.get(k) ?? 0} movements in the target vs ${wantMv.get(k) ?? 0} in the bundle`);
+      checks.add('movements.counts', 'movement counts per clinic and type equal the bundle', mvProblems);
+    }
+  }
 
   // 9. privacy -----------------------------------------------------------------------------------------------------
   const badRefs = (await db.query(

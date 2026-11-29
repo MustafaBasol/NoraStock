@@ -1,0 +1,491 @@
+{
+  "format": "norastock-migration-bundle",
+  "formatVersion": 1,
+  "exporter": {
+    "name": "norastock-export",
+    "version": "1.0.0"
+  },
+  "source": {
+    "system": "noramedi",
+    "databaseNameSha256": "313f4d9fdb5bdf89b6e9d06759f7d0d3e59c26bf2bbab1dd77290780097930b8",
+    "serverVersion": "PostgreSQL 16.15",
+    "snapshot": "184409:184409:"
+  },
+  "exportedAt": "2026-11-29T09:48:54.485Z",
+  "organizationId": "96b95534-70fb-4039-84b8-893667d0a2a8",
+  "clinicIds": [
+    "718d3473-1bad-4e1e-8c20-4b1f5c003817",
+    "b433cb80-e9e2-4f06-8e65-45b74a80016e"
+  ],
+  "clinics": [
+    {
+      "id": "718d3473-1bad-4e1e-8c20-4b1f5c003817",
+      "name": "Synthetic Dental Group Alpha Clinic 2"
+    },
+    {
+      "id": "b433cb80-e9e2-4f06-8e65-45b74a80016e",
+      "name": "Synthetic Dental Group Alpha Clinic 1"
+    }
+  ],
+  "privacy": {
+    "subjectRefScheme": "nm1",
+    "subjectRefKeyCheck": "6b1a0d52cba5721b",
+    "rawPatientIdsExported": 0,
+    "distinctSubjects": 12
+  },
+  "files": {
+    "clinics": {
+      "file": "clinics.ndjson",
+      "rows": 2,
+      "bytes": 392,
+      "sha256": "98acde27e3977121d9cbc5df5030d859c81190fae224920187638d40390853d4"
+    },
+    "users": {
+      "file": "users.ndjson",
+      "rows": 11,
+      "bytes": 1283,
+      "sha256": "368ac24beb2d555e64d38a5368a7771815cfe704fcdcbde751992bbbc2e9986f"
+    },
+    "userClinicRoles": {
+      "file": "userClinicRoles.ndjson",
+      "rows": 12,
+      "bytes": 2128,
+      "sha256": "97dd875b551bfe7ef68dc98d7d4de1c0ba13d5ea84ad6f8f80cbff4b49e66402"
+    },
+    "units": {
+      "file": "units.ndjson",
+      "rows": 10,
+      "bytes": 2578,
+      "sha256": "e0500bc8ebc81deb99a0cfed63af62d78ca9f48ab75a643e3884fea28ba4792a"
+    },
+    "locations": {
+      "file": "locations.ndjson",
+      "rows": 8,
+      "bytes": 2098,
+      "sha256": "4606be82e6dbda64064c38e2014857c8d11307889a75c16b01796ffaee49385c"
+    },
+    "suppliers": {
+      "file": "suppliers.ndjson",
+      "rows": 10,
+      "bytes": 4618,
+      "sha256": "2152d190de53cfee850f50bbe20fa4ba63d55925c403e779a7770e7aef7b15e9"
+    },
+    "items": {
+      "file": "items.ndjson",
+      "rows": 36,
+      "bytes": 21307,
+      "sha256": "eb84956db5d1a51f9605e5ae62304fe29360873d005a39dc005af46c36637cbd"
+    },
+    "batches": {
+      "file": "batches.ndjson",
+      "rows": 58,
+      "bytes": 35087,
+      "sha256": "a083a70f989635967e714afe81216f16b65786983cb070af9315244077774f29"
+    },
+    "purchaseInvoices": {
+      "file": "purchaseInvoices.ndjson",
+      "rows": 16,
+      "bytes": 12446,
+      "sha256": "17662bb41aff337ba8f62baff9224d36d6c2c78691896c51d1e38eb4c490e301"
+    },
+    "purchaseInvoiceItems": {
+      "file": "purchaseInvoiceItems.ndjson",
+      "rows": 105,
+      "bytes": 60949,
+      "sha256": "9911daaf1abb0bb628f92aabcfa80f5348cee6a3d8d73e8db01f44a63aa789cc"
+    },
+    "transactions": {
+      "file": "transactions.ndjson",
+      "rows": 399,
+      "bytes": 320829,
+      "sha256": "958996eabe0fd8bcd41aefb7c5f92fa0f7183eff4046dcd1fd4c042c84ccb584"
+    },
+    "custodyRecords": {
+      "file": "custodyRecords.ndjson",
+      "rows": 80,
+      "bytes": 39770,
+      "sha256": "b1fd63c8ae45de9814bb2638b9622b346329967f15be1d1c0987b81c6e825dba"
+    },
+    "custodyEvents": {
+      "file": "custodyEvents.ndjson",
+      "rows": 197,
+      "bytes": 160383,
+      "sha256": "06a58f8ad2552266d3870e0949b630324a4bf2ce673a4e73f29f70d06c915712"
+    },
+    "countSessions": {
+      "file": "countSessions.ndjson",
+      "rows": 16,
+      "bytes": 7628,
+      "sha256": "8d295b4a0607e4d76aef2d2f5bcd17a81b70045aa986385c5ec78916b1e71a88"
+    },
+    "countLines": {
+      "file": "countLines.ndjson",
+      "rows": 160,
+      "bytes": 61332,
+      "sha256": "b5bb62b9f92eb2e00e56a442c40cd7ff68a8618a76ba17127148143eb89f59b3"
+    },
+    "supplierTransactions": {
+      "file": "supplierTransactions.ndjson",
+      "rows": 22,
+      "bytes": 9003,
+      "sha256": "77422142e49080d7c555cba058004cbdf1160c9ba6a97ad64c334405d3a51c0e"
+    },
+    "recipes": {
+      "file": "recipes.ndjson",
+      "rows": 52,
+      "bytes": 20722,
+      "sha256": "0f2f957a2471c067fc72a3b1579a070baa30852b869a8bed8a54824505dfbdc7"
+    }
+  },
+  "rowCounts": {
+    "clinics": 2,
+    "users": 11,
+    "userClinicRoles": 12,
+    "units": 10,
+    "locations": 8,
+    "suppliers": 10,
+    "items": 36,
+    "batches": 58,
+    "purchaseInvoices": 16,
+    "purchaseInvoiceItems": 105,
+    "transactions": 399,
+    "custodyRecords": 80,
+    "custodyEvents": 197,
+    "countSessions": 16,
+    "countLines": 160,
+    "supplierTransactions": 22,
+    "recipes": 52
+  },
+  "schemaCheck": {
+    "unmappedSourceColumns": {}
+  },
+  "reconciliation": {
+    "perSite": {
+      "718d3473-1bad-4e1e-8c20-4b1f5c003817": {
+        "itemCount": 18,
+        "currentStockSum": 4229.25,
+        "batchQuantitySum": 149,
+        "custodyQuantityByLocation": {
+          "IN_TRANSIT": 18,
+          "LOST": 8,
+          "STAFF": 16,
+          "WAREHOUSE": 68,
+          "PRACTITIONER": 31,
+          "DAMAGED": 1,
+          "CONSUMED": 2
+        },
+        "transactionCount": 196,
+        "transactionQuantityByType": {
+          "in": 4872.75,
+          "adjustment": -30.75,
+          "out": 612.75
+        }
+      },
+      "b433cb80-e9e2-4f06-8e65-45b74a80016e": {
+        "itemCount": 18,
+        "currentStockSum": 5790.75,
+        "batchQuantitySum": 160,
+        "custodyQuantityByLocation": {
+          "WAREHOUSE": 70,
+          "EXPIRED": 22,
+          "CONSUMED": 6,
+          "IN_TRANSIT": 12,
+          "PRACTITIONER": 30,
+          "STAFF": 19,
+          "RETURN_PENDING": 6,
+          "DAMAGED": 2
+        },
+        "transactionCount": 203,
+        "transactionQuantityByType": {
+          "adjustment": -52.75,
+          "out": 632.75,
+          "in": 6476.25
+        }
+      }
+    },
+    "perItem": {
+      "77802657-20f6-4ae7-864d-33c73a27ba28": {
+        "clinicId": "b433cb80-e9e2-4f06-8e65-45b74a80016e",
+        "currentStock": 489.25,
+        "batchQuantitySum": 0,
+        "custodyQuantityByLocation": {}
+      },
+      "6d9c36cd-2f32-40ee-80c1-62d3092874c3": {
+        "clinicId": "b433cb80-e9e2-4f06-8e65-45b74a80016e",
+        "currentStock": 27,
+        "batchQuantitySum": 27,
+        "custodyQuantityByLocation": {
+          "WAREHOUSE": 7,
+          "EXPIRED": 7,
+          "IN_TRANSIT": 6,
+          "PRACTITIONER": 8
+        }
+      },
+      "7430942b-f111-4dd3-8052-df3e1abe669b": {
+        "clinicId": "b433cb80-e9e2-4f06-8e65-45b74a80016e",
+        "currentStock": 35,
+        "batchQuantitySum": 35,
+        "custodyQuantityByLocation": {
+          "PRACTITIONER": 14,
+          "WAREHOUSE": 14,
+          "EXPIRED": 5
+        }
+      },
+      "3df99512-f683-4ad4-802e-060b730df318": {
+        "clinicId": "b433cb80-e9e2-4f06-8e65-45b74a80016e",
+        "currentStock": 849,
+        "batchQuantitySum": 0,
+        "custodyQuantityByLocation": {}
+      },
+      "91ba3562-b113-437c-8d66-1c8f358ac892": {
+        "clinicId": "b433cb80-e9e2-4f06-8e65-45b74a80016e",
+        "currentStock": 16,
+        "batchQuantitySum": 16,
+        "custodyQuantityByLocation": {
+          "EXPIRED": 9,
+          "WAREHOUSE": 5,
+          "RETURN_PENDING": 5,
+          "PRACTITIONER": 3
+        }
+      },
+      "517110da-5879-4647-87b8-5e67e4a8d743": {
+        "clinicId": "b433cb80-e9e2-4f06-8e65-45b74a80016e",
+        "currentStock": 13,
+        "batchQuantitySum": 13,
+        "custodyQuantityByLocation": {
+          "IN_TRANSIT": 6,
+          "WAREHOUSE": 5
+        }
+      },
+      "a70c2b60-7e5f-48e9-8401-ab7292de8b1a": {
+        "clinicId": "b433cb80-e9e2-4f06-8e65-45b74a80016e",
+        "currentStock": 55,
+        "batchQuantitySum": 55,
+        "custodyQuantityByLocation": {
+          "WAREHOUSE": 33,
+          "STAFF": 17
+        }
+      },
+      "fc9f7d30-75c2-44ba-895a-7d6fa95aa5e3": {
+        "clinicId": "b433cb80-e9e2-4f06-8e65-45b74a80016e",
+        "currentStock": 24,
+        "batchQuantitySum": 0,
+        "custodyQuantityByLocation": {}
+      },
+      "e7366f11-86fc-4aac-82a5-0deea0f52183": {
+        "clinicId": "b433cb80-e9e2-4f06-8e65-45b74a80016e",
+        "currentStock": 1889,
+        "batchQuantitySum": 0,
+        "custodyQuantityByLocation": {}
+      },
+      "0e07a8a1-ab4c-4c1c-8d7b-b03a701177be": {
+        "clinicId": "b433cb80-e9e2-4f06-8e65-45b74a80016e",
+        "currentStock": 1773,
+        "batchQuantitySum": 0,
+        "custodyQuantityByLocation": {}
+      },
+      "aba48956-784e-4a86-89ee-fcefc0fd06a0": {
+        "clinicId": "b433cb80-e9e2-4f06-8e65-45b74a80016e",
+        "currentStock": 7,
+        "batchQuantitySum": 7,
+        "custodyQuantityByLocation": {
+          "WAREHOUSE": 4,
+          "PRACTITIONER": 1,
+          "STAFF": 2,
+          "DAMAGED": 1,
+          "CONSUMED": 2
+        }
+      },
+      "39144811-724d-4be5-8011-649247554a60": {
+        "clinicId": "b433cb80-e9e2-4f06-8e65-45b74a80016e",
+        "currentStock": 4,
+        "batchQuantitySum": 4,
+        "custodyQuantityByLocation": {
+          "CONSUMED": 1,
+          "RETURN_PENDING": 1,
+          "WAREHOUSE": 2,
+          "PRACTITIONER": 1,
+          "DAMAGED": 1
+        }
+      },
+      "2f80835d-cc11-47e3-80ed-93fb67a6e019": {
+        "clinicId": "b433cb80-e9e2-4f06-8e65-45b74a80016e",
+        "currentStock": 3,
+        "batchQuantitySum": 3,
+        "custodyQuantityByLocation": {
+          "CONSUMED": 3,
+          "PRACTITIONER": 3,
+          "EXPIRED": 1
+        }
+      },
+      "a1c854a0-58b8-48d7-8e5b-a006e12005c0": {
+        "clinicId": "718d3473-1bad-4e1e-8c20-4b1f5c003817",
+        "currentStock": 727,
+        "batchQuantitySum": 0,
+        "custodyQuantityByLocation": {}
+      },
+      "fd4ddf6e-06a0-4586-8675-f510604b50f3": {
+        "clinicId": "718d3473-1bad-4e1e-8c20-4b1f5c003817",
+        "currentStock": 858,
+        "batchQuantitySum": 0,
+        "custodyQuantityByLocation": {}
+      },
+      "9ea76cb7-e705-4963-8934-b9d75e5d2587": {
+        "clinicId": "b433cb80-e9e2-4f06-8e65-45b74a80016e",
+        "currentStock": 33,
+        "batchQuantitySum": 0,
+        "custodyQuantityByLocation": {}
+      },
+      "5b6881b3-68a7-40bd-8129-da4299c742b0": {
+        "clinicId": "b433cb80-e9e2-4f06-8e65-45b74a80016e",
+        "currentStock": 135,
+        "batchQuantitySum": 0,
+        "custodyQuantityByLocation": {}
+      },
+      "c02dd699-49e7-433f-8ef2-3d14fc7a03fe": {
+        "clinicId": "b433cb80-e9e2-4f06-8e65-45b74a80016e",
+        "currentStock": 77,
+        "batchQuantitySum": 0,
+        "custodyQuantityByLocation": {}
+      },
+      "2c047a1e-b7e1-41bd-89bb-0df06d531335": {
+        "clinicId": "b433cb80-e9e2-4f06-8e65-45b74a80016e",
+        "currentStock": 109.5,
+        "batchQuantitySum": 0,
+        "custodyQuantityByLocation": {}
+      },
+      "a87e3bd8-2b16-43bf-8f42-9c959879f068": {
+        "clinicId": "718d3473-1bad-4e1e-8c20-4b1f5c003817",
+        "currentStock": 1165,
+        "batchQuantitySum": 0,
+        "custodyQuantityByLocation": {}
+      },
+      "49f9bb42-508d-4b09-8093-575afa6de403": {
+        "clinicId": "b433cb80-e9e2-4f06-8e65-45b74a80016e",
+        "currentStock": 252,
+        "batchQuantitySum": 0,
+        "custodyQuantityByLocation": {}
+      },
+      "e3d91f40-ae58-4841-8304-6a6a8504cb24": {
+        "clinicId": "718d3473-1bad-4e1e-8c20-4b1f5c003817",
+        "currentStock": 56,
+        "batchQuantitySum": 0,
+        "custodyQuantityByLocation": {}
+      },
+      "6cc6de92-414d-40dd-8e87-0226ed700642": {
+        "clinicId": "718d3473-1bad-4e1e-8c20-4b1f5c003817",
+        "currentStock": 167,
+        "batchQuantitySum": 0,
+        "custodyQuantityByLocation": {}
+      },
+      "7fc845e9-9b8b-486d-8af6-5b5da7b91225": {
+        "clinicId": "718d3473-1bad-4e1e-8c20-4b1f5c003817",
+        "currentStock": 734,
+        "batchQuantitySum": 0,
+        "custodyQuantityByLocation": {}
+      },
+      "f298cfef-b736-494f-8b9e-8cf93cf8b384": {
+        "clinicId": "718d3473-1bad-4e1e-8c20-4b1f5c003817",
+        "currentStock": 0,
+        "batchQuantitySum": 0,
+        "custodyQuantityByLocation": {}
+      },
+      "73bdeec8-de08-4577-8d8c-6d72c5175453": {
+        "clinicId": "718d3473-1bad-4e1e-8c20-4b1f5c003817",
+        "currentStock": 71.25,
+        "batchQuantitySum": 0,
+        "custodyQuantityByLocation": {}
+      },
+      "cc96dd00-a973-4c8c-8edd-574ad1e2b382": {
+        "clinicId": "718d3473-1bad-4e1e-8c20-4b1f5c003817",
+        "currentStock": 121.5,
+        "batchQuantitySum": 0,
+        "custodyQuantityByLocation": {}
+      },
+      "c07e248e-c52f-4b4c-8895-96777da798b6": {
+        "clinicId": "718d3473-1bad-4e1e-8c20-4b1f5c003817",
+        "currentStock": 180.5,
+        "batchQuantitySum": 0,
+        "custodyQuantityByLocation": {}
+      },
+      "ce8f1b9c-7725-4766-8840-9feb56351f24": {
+        "clinicId": "718d3473-1bad-4e1e-8c20-4b1f5c003817",
+        "currentStock": 38,
+        "batchQuantitySum": 38,
+        "custodyQuantityByLocation": {
+          "IN_TRANSIT": 8,
+          "PRACTITIONER": 13,
+          "WAREHOUSE": 14
+        }
+      },
+      "9f7d1edb-c3c2-47a2-8bfd-dc22e1b4f975": {
+        "clinicId": "718d3473-1bad-4e1e-8c20-4b1f5c003817",
+        "currentStock": 41,
+        "batchQuantitySum": 41,
+        "custodyQuantityByLocation": {
+          "WAREHOUSE": 27,
+          "IN_TRANSIT": 2,
+          "PRACTITIONER": 8
+        }
+      },
+      "3f095227-2718-4746-8411-911da99ef0c2": {
+        "clinicId": "718d3473-1bad-4e1e-8c20-4b1f5c003817",
+        "currentStock": 25,
+        "batchQuantitySum": 25,
+        "custodyQuantityByLocation": {
+          "STAFF": 6,
+          "IN_TRANSIT": 8,
+          "WAREHOUSE": 8
+        }
+      },
+      "6bbab4cb-ec3d-4e4c-83f2-b9df1ba1427e": {
+        "clinicId": "718d3473-1bad-4e1e-8c20-4b1f5c003817",
+        "currentStock": 8,
+        "batchQuantitySum": 8,
+        "custodyQuantityByLocation": {
+          "WAREHOUSE": 7
+        }
+      },
+      "97cf950c-64fc-452b-8e2c-89b0bec8f2c6": {
+        "clinicId": "718d3473-1bad-4e1e-8c20-4b1f5c003817",
+        "currentStock": 30,
+        "batchQuantitySum": 30,
+        "custodyQuantityByLocation": {
+          "LOST": 7,
+          "PRACTITIONER": 9,
+          "STAFF": 7,
+          "WAREHOUSE": 9
+        }
+      },
+      "e2972473-4216-4291-805e-64a96fa9d3df": {
+        "clinicId": "718d3473-1bad-4e1e-8c20-4b1f5c003817",
+        "currentStock": 2,
+        "batchQuantitySum": 2,
+        "custodyQuantityByLocation": {
+          "WAREHOUSE": 2
+        }
+      },
+      "8113a175-3f70-4341-8dd2-91c5ae97413a": {
+        "clinicId": "718d3473-1bad-4e1e-8c20-4b1f5c003817",
+        "currentStock": 3,
+        "batchQuantitySum": 3,
+        "custodyQuantityByLocation": {
+          "STAFF": 3,
+          "LOST": 1,
+          "CONSUMED": 2
+        }
+      },
+      "d198918a-4ace-4345-8ddf-b3c7767e495c": {
+        "clinicId": "718d3473-1bad-4e1e-8c20-4b1f5c003817",
+        "currentStock": 2,
+        "batchQuantitySum": 2,
+        "custodyQuantityByLocation": {
+          "WAREHOUSE": 1,
+          "DAMAGED": 1,
+          "PRACTITIONER": 1
+        }
+      }
+    }
+  },
+  "warnings": []
+}

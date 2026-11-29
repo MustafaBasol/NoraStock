@@ -1,0 +1,6 @@
+{"id":"0543e8e6-fe97-41d3-8613-d1ba4a3768c0","userId":"55c3b505-ae8a-442a-8807-9ea1148b5491","clinicId":"222a9f94-cc22-4f3f-87cc-fe39819451f3","role":"OWNER","isActive":true}
+{"id":"2d0223ad-6ae4-41fd-88dc-896fb2aeed72","userId":"81f99c20-3914-430e-8474-6363d1a8c80e","clinicId":"222a9f94-cc22-4f3f-87cc-fe39819451f3","role":"DENTIST","isActive":true}
+{"id":"40705ac2-a459-4053-8ff5-0939a92004d6","userId":"65c3678f-2b90-4b24-826d-da20b89d5899","clinicId":"222a9f94-cc22-4f3f-87cc-fe39819451f3","role":"DENTIST","isActive":true}
+{"id":"92a90498-7f7b-4232-8dc5-d2acc2a8495c","userId":"75009676-44c9-4d0b-871c-be864e0c0866","clinicId":"222a9f94-cc22-4f3f-87cc-fe39819451f3","role":"ASSISTANT","isActive":true}
+{"id":"adaf8a26-1d20-4e72-8d80-c3566497bf3e","userId":"c491ed8d-9ea5-43f7-8f64-bd1146a76510","clinicId":"222a9f94-cc22-4f3f-87cc-fe39819451f3","role":"DENTIST","isActive":true}
+{"id":"cea30e31-1de5-4866-8ae8-eeaf56c4286e","userId":"d9a4b1fc-c140-4301-8e93-95a7334a24ad","clinicId":"222a9f94-cc22-4f3f-87cc-fe39819451f3","role":"ASSISTANT","isActive":true}

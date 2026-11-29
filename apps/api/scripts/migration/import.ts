@@ -6,7 +6,7 @@
  *   NORASTOCK_IMPORT_DATABASE_URL=postgresql://... \
  *   ../../node_modules/.bin/tsx scripts/migration/import.ts \
  *     --bundle <dir> --integration-issuer <iss> [--dry-run | --apply] [--confirm-database <name>] \
- *     [--expect-manifest-sha256 <hex>] [--post-live] [--strict] [--recipes-as-kits] [--json-out <file>] [--allow-remote-target]
+ *     [--expect-manifest-sha256 <hex>] [--inject-failure-after-chunks <n> (drill)] [--post-live] [--strict] [--recipes-as-kits] [--json-out <file>] [--allow-remote-target]
  *
  * Default is --dry-run: the whole import runs in one transaction (triggers enabled) and is ROLLED BACK after the plan and the
  * reconciliation are printed. --apply commits only when there are no conflicts/failures and the reconciliation is clean.
@@ -22,7 +22,7 @@ import { databaseTarget, isLoopbackHost } from './lib/pgutil.js';
 async function main(): Promise<number> {
   const { flags, values } = parseCli(process.argv.slice(2), {
     booleans: ['--dry-run', '--apply', '--post-live', '--strict', '--recipes-as-kits', '--allow-remote-target'],
-    strings: ['--bundle', '--integration-issuer', '--confirm-database', '--expect-manifest-sha256', '--json-out'],
+    strings: ['--bundle', '--integration-issuer', '--confirm-database', '--expect-manifest-sha256', '--json-out', '--inject-failure-after-chunks'],
   });
   if (flags.has('--apply') && flags.has('--dry-run')) throw new Error('--apply and --dry-run are mutually exclusive');
   const bundleDir = values.get('--bundle');
@@ -41,7 +41,15 @@ async function main(): Promise<number> {
     throw new Error(`--apply requires --confirm-database ${t.database} (typed target database name)`);
   }
 
+  const injectRaw = values.get('--inject-failure-after-chunks');
+  const injectFailureAfterChunks = injectRaw === undefined ? undefined : Number(injectRaw);
+  if (injectRaw !== undefined) {
+    if (!Number.isInteger(injectFailureAfterChunks) || (injectFailureAfterChunks as number) < 1) throw new Error('--inject-failure-after-chunks must be a positive integer');
+    if (flags.has('--allow-remote-target') || !isLoopbackHost(t.host)) throw new Error('--inject-failure-after-chunks is a failure-drill hook: loopback (disposable) targets only');
+  }
+
   const result = await runImport({
+    injectFailureAfterChunks,
     bundleDir,
     databaseUrl,
     issuer,

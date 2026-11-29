@@ -1,8 +1,12 @@
 # NoraMedi → NoraStock inventory cutover runbook
 
 > **Status: nothing in this document has been run against production.** The tooling was built and verified only against
-> disposable local databases with synthetic data (`noramedi_fixture_test` → `norastock_test_i`). Every step marked
-> **[AUTH]** needs explicit production authorization from the people who own that system (see section 11).
+> disposable local databases with synthetic data. The complete chain (export → privacy validation → checksum validation → dry-run →
+> failure drills → apply → reconciliation → activation → post-activation operations → projection sync → rollback) has been rehearsed
+> end to end on a 3-organization / 6-clinic synthetic dataset (about 12.6 k migrated rows per run): see **section 13** for the verified
+> procedure, the evidence table and the drill results, and for how to reproduce it (one driver command; a committed synthetic fixture
+> re-runs the NoraStock part in NoraStock CI). Every step marked **[AUTH]** needs explicit production authorization from the people who
+> own that system (see section 11).
 
 Scope: moving a NoraMedi organization's inventory (items, units, locations, lots/serials, movement ledger, custody chain,
 counts, suppliers, supplier ledger, purchase invoices) into an already provisioned NoraStock organization, per clinic →
@@ -15,8 +19,10 @@ site, **preserving every id 1:1** (DHBS 302, VEM and e-invoice source links refe
 | Exporter (read-only) | `DisKlinikCRM/scripts/norastock-export/export.ts` | NoraMedi DB (read-only role) |
 | Importer (dry-run default) | `norastock/apps/api/scripts/migration/import.ts` | NoraStock DB |
 | Reconciler (also runs inside the import) | `norastock/apps/api/scripts/migration/reconcile.ts` | NoraStock DB (read-only) |
-| Libraries | `apps/api/scripts/migration/lib/{bundle,mapping,target,importer,reconciler,pgutil,args}.ts` | – |
-| Tests | `apps/api/test/db/migration/`, `apps/api/test/unit/migration/` | disposable DBs only |
+| Independent privacy scan (read-only) | `norastock/apps/api/scripts/migration/privacy-scan.ts` (+ `lib/privacy.ts`) | the bundle (+ optionally the NoraMedi source DB, read-only) |
+| Libraries | `apps/api/scripts/migration/lib/{bundle,mapping,target,importer,reconciler,privacy,pgutil,args}.ts` | – |
+| Cross-repo E2E driver | `apps/api/scripts/migration/e2e/runCrossRepoE2E.ts` (+ `e2e/lib/support.ts`); NoraMedi side: `scripts/norastock-export/synthetic/{generate,adapterSteps}.ts` | disposable DBs only |
+| Tests | `apps/api/test/db/migration/` (incl. `syntheticExport.test.ts` on the committed fixture `apps/api/test/fixtures/migration/synthetic-export/`), `apps/api/test/unit/migration/` | disposable DBs only |
 
 Safety properties (each covered by a test): the exporter refuses to start without `--i-understand-this-is-read-only`, uses one
 `READ ONLY, REPEATABLE READ` transaction and never writes to NoraMedi; it refuses without `NORASTOCK_SUBJECT_REF_KEY`; no raw
@@ -120,6 +126,21 @@ server/node_modules/.bin/tsx scripts/norastock-export/export.ts \
   --out /secure/bundles/<org>-<yyyymmdd> --i-understand-this-is-read-only
 ```
 Record the printed `manifestSha256` and the `rowCounts`. Check `manifest.warnings` is empty and the key fingerprint (section 2).
+
+**6.1b Independent privacy validation** (read-only; the exporter's own leak guard only knows patient ids, this scan works from the other
+direction and also needs no trust in the exporter's redaction):
+```bash
+cd <norastock>/apps/api
+NORASTOCK_SUBJECT_REF_KEY='<same key>' NORAMEDI_SCAN_SOURCE_DATABASE_URL='<read-only DSN of the NoraMedi DB>' \
+../../node_modules/.bin/tsx scripts/migration/privacy-scan.ts --bundle /secure/bundles/<org>-<yyyymmdd> --source-from-database \
+  --json-out /secure/reports/<org>-privacy.json
+```
+It loads the organization's patient ids / names / phones / e-mails, appointment ids and password hashes from the source DB (read-only
+transaction) and scans every byte of every bundle file for them, plus shape detectors (11-digit identity numbers, phones, e-mails, JWT, PEM,
+Bearer tokens outside the intentionally exported staff/supplier contact fields), plus structural rules (redacted free-text columns are null,
+no `patientId`/name/hash keys, every `subjectRef` is an `nm1_` token derivable from a real patient with the HMAC key, distinct subject count
+equals the manifest). Exit 0 = `PRIVACY: CLEAN`; findings never print the matched value (entity, line, 10-hex fingerprint only). Do not
+proceed to 6.3 on anything but CLEAN.
 To prove nothing was written during the freeze, export a second time into another directory just before step 6.8 and compare
 `jq .files <dirA>/manifest.json` with `jq .files <dirB>/manifest.json`: identical hashes = identical data.
 
@@ -256,10 +277,109 @@ match by id (balances are expected to move). Keep the bundle, the manifest hash,
 
 ## 12. Known limitations and risks
 
-* One organization = one transaction. Very large ledgers (millions of rows) need a measured rehearsal (memory/time); there is no resume — a failed apply restarts from zero.
+* One organization = one transaction. Very large ledgers (millions of rows) need a measured rehearsal (memory/time); there is no resume — a failed or killed apply leaves nothing behind (verified, section 13.3) and is simply re-run from zero.
 * Float quantities are copied bit-for-bit (`double precision`); comparisons use the same values (reconcile tolerance 1e-6 only for aggregate sums).
 * Balances equal the source snapshot at export time: any NoraMedi write after the export is not in NoraStock. The freeze (and the two-export hash comparison) guards that.
 * `--clinic-ids` exports a subset; rows referencing an item/batch of a non-exported clinic are impossible in NoraMedi (clinic-scoped FKs), but users are exported by reference and mapped across the whole organization.
 * A user referenced by an export row but outside the organization aborts the export (cross-tenant staff data is never exported).
 * Federated users start as `VIEWER`; operational custody/purchasing roles appear only after their first launch from NoraMedi. Pending custody handovers refer to the user, not to a role, so they survive.
 * Re-running after go-live requires `--post-live`; it can still add missing historical rows but it never touches balances.
+
+## 13. Verified rehearsal on synthetic data (evidence)
+
+Everything below ran against disposable loopback databases (`noramedi_migration_src`: the NoraMedi schema at its migration head, 436
+migrations, filled by the deterministic generator; `norastock_test_migration`: NoraStock at its migration head) with **fake data only**.
+Nothing was run against production, a Ministry endpoint or a real mailbox.
+
+### 13.1 Reproduce
+
+```bash
+# NoraMedi checkout: disposable DB with the NoraMedi schema (prisma migrate deploy); NoraStock: disposable DB with its migrations.
+cd <norastock>/apps/api
+NORASTOCK_SUBJECT_REF_KEY=synthetic-e2e-subject-ref-key-0123456789 \
+../../node_modules/.bin/tsx scripts/migration/e2e/runCrossRepoE2E.ts \
+  --noramedi-repo <DisKlinikCRM checkout> \
+  --noramedi-db-url postgresql://<user>:<pw>@127.0.0.1:5432/noramedi_migration_src \
+  --norastock-db-url postgresql://<user>:<pw>@127.0.0.1:5432/norastock_test_migration \
+  --api-port 4430 --evidence-out evidence.json          # add --skip-adapter for the NoraStock-only phases
+```
+33 recorded phases, about 2.5 minutes, exit code 1 if any phase fails; the evidence JSON holds counts/timings only (no connection strings, no
+personal data). The hosted variant is `.github/workflows/norastock-integration-validation.yml` in the (private) NoraMedi repository; the
+NoraStock repository itself is public and cannot check NoraMedi out, so its CI instead runs `test/db/migration/syntheticExport.test.ts` on a
+**committed synthetic export** (`test/fixtures/migration/synthetic-export/`: 3 bundles + the fake "must never appear" list, produced by the
+generator and the exporter; see its README). That test (19 cases, about 11 s) covers privacy (+ negative controls), checksum/tamper refusal,
+dry-run purity, interrupted-import and per-organization isolation drills, apply, full reconciliation, idempotent re-run and reconciler
+negative controls. The older `noramediMigration.test.ts` (32 cases) needs a NoraMedi checkout and is skipped without one.
+
+### 13.2 Evidence (one run; counts are exact, timings are on a shared 4-CPU machine)
+
+| | org 1 (2 clinics) | org 2 (3 clinics) | org 3 (1 clinic) |
+|---|---|---|---|
+| Items (QUANTITY/LOT/SERIALIZED, conversions, fractional units) | 72 | 108 | 36 |
+| Batches (lots/serials, expiry, GS1/HIBC) | 237 | 283 | 108 |
+| Movements (4 years of history; in/out/adjustment, reversals, count corrections) | 2 292 | 2 799 | 1 476 |
+| Custody records / events (warehouse → staff → practitioner → consumed, returns, in transit, splits) | 338 / 846 | 393 / 1 004 | 150 / 373 |
+| Purchase invoices (draft, approved, cancelled) / lines | 52 / 322 | 63 / 426 | 31 / 177 |
+| Supplier ledger rows, count sessions / lines | 89, 16 / 192 | 96, 24 / 288 | 46, 8 / 96 |
+| Distinct pseudonymous subjects (`subjectRef`) | 57 | 74 | 34 |
+| Rows inserted by the import (the 13 inventory entities; users / identities / memberships are counted separately) | 4 484 | 5 526 | 2 515 |
+| Export time | 0.39 s | 0.53 s | 0.42 s |
+| Privacy scan (3.4 / 4.1 / 1.9 MB scanned, 11 081 known values, 0 findings) | 8.0 s | 9.9 s | 5.0 s |
+| Dry-run import incl. in-transaction reconciliation (58 checks) | 1.2 s | 1.6 s | 1.1 s |
+| Standalone reconciliation: checks passed / failed, missing / extra / differing rows | 58 / 0, 0 / 0 / 0 | 58 / 0, 0 / 0 / 0 | 58 / 0, 0 / 0 / 0 |
+| Source anomalies / mapping anomalies | 0 / 0 | 0 / 0 | 0 / 0 |
+| Users → federated identities + VIEWER memberships | 11 | 16 | 6 |
+
+Whole dataset: 6 567 movements, 2 223 custody events, 881 custody records, 628 batches, 216 items, 146 invoices, 231 supplier ledger rows;
+about 12.6 k migrated rows (excluding recipes and clinics). Reconciliation checks that must pass (zero tolerance, all pre-live): per-item
+`currentStock`, per-batch quantity, per-custody-record quantity/location/active flag, per-site totals vs the exporter's independent SQL
+aggregates, no negative balance, supplier ledger debit/credit/net per supplier, invoice count and subtotal/VAT/total per clinic and status,
+active custody per holder and location, movement count and quantity per clinic and type, lot/serial set equality, serial uniqueness, same-site
+referential integrity, users → identity → membership, `subjectRef` shape, **no unexpected duplicates** (unique ids in the bundle, no extra
+duplicate movement postings in the target) and **no cross-tenant association** (every migrated row sits in a site of the target organization;
+no bundle id exists in a site outside it; no imported user is mapped into another organization).
+
+### 13.3 Drills (all passed; each asserts the exact row counts of 24 tables before and after)
+
+| Drill | Result |
+|---|---|
+| Dry-run of all 3 organizations | exit 0, plan + 58 reconciliation checks printed, **0 rows written** |
+| Privacy negative controls (10 injected leaks: patient id, name, phone, identity number, appointment id, free-text marker, password hash, raw `patientId` key, unlisted 11-digit number, unlisted e-mail) | every injection detected (exit 1) |
+| Checksum tamper (flipped byte, deleted line, appended line, removed file, extra file, edited manifest, wrong pinned `--expect-manifest-sha256`) | importer refuses (exit 2) with the specific reason; `reconcile.ts` refuses too; nothing written |
+| Interrupted import (`--inject-failure-after-chunks 1 / 5 / 14`, a hook that is only honoured for loopback targets) | exit 2 `INJECTED_FAILURE`, **0 rows left behind** each time |
+| Import killed with `SIGKILL` while its transaction is open | PostgreSQL rolls back, 0 backends left, **0 rows left behind**; re-running succeeds |
+| Partial failure in one organization (org 2 aborts mid-way while org 1 is applied) | org 2 has 0 rows, org 1's 4 506 rows unchanged and its reconciliation still clean; org 2 then applies normally |
+| Repeating a completed apply | every entity `inserted 0`, 0 conflicts, note `NO-OP: ... already imported`, row counts identical |
+| NoraMedi source untouched | md5 of movements / balances / custody records identical before the export and after import + reconciliation |
+| Reconciler negative controls (DB test) | +5 on an item balance, +3 on a batch, +2 on a custody record, +10 on an invoice total, an extra supplier ledger row: each makes the reconciliation FAIL with the expected check, and reverting restores CLEAN |
+
+### 13.4 Activation and post-activation (real NoraMedi adapter modules against the running NoraStock API)
+
+1. The NoraMedi issuer key is registered (`IntegrationClient` + `IntegrationKey`; production: a NoraStock platform operator) and every
+   organization is **provisioned through the signed provision API** (tenant link + one site link per clinic; replay is idempotent); the
+   importer then ran against exactly those links.
+2. Activation = `NorastockClinicLink(active)` + inventory module entitlement per clinic in NoraMedi.
+3. Per organization, on **migrated** data: the API lookup returns the migrated balance; a consume (−3) decreases stock by exactly 3 and its
+   replay does nothing; a reversal restores the balance and its replay is a no-op; a reversal of a **migrated movement id** restores that
+   movement's quantity and a second reversal is refused (`ALREADY_REVERSED`); a custody **handover (manager override) + acceptance** moves a
+   migrated STAFF parcel to IN_TRANSIT and then PRACTITIONER with exactly two new custody events and the migrated history untouched; the
+   movement feed serves migrated and new movements without duplicates.
+4. Projection sync (`norastockProjectionSync.ts`, unchanged): first run projected 6 576 feed rows (6 567 migrated + 9 new), the second run only the
+   overlap (9 movements, 6 items): no duplicates. Verified: all pre-sync NoraMedi movements still exist with identical item/type/quantity/
+   timestamp/batch/reason/procedure link, the 9 new movement ids are projected under their NoraStock ids, the regulatory references
+   (e-invoice source links → movement ids, 12 per clinic) still resolve identically in NoraMedi and exist in NoraStock, and every
+   projected item balance equals NoraStock.
+5. **FINDING (not fixed here; the projection is being hardened elsewhere):** the first sync rewrites `referenceType`/`referenceId` of
+   already-present migrated movements that have a procedure link (`CUSTODY_EVENT` + custody-event id → `PROCEDURE` + procedure id): 155 / 189 / 89
+   movements in the three organizations. Quantities, types, timestamps and clinical links are unaffected, but the local reference to the custody
+   event is lost. The driver prints it as a FINDING (`verify-sync --strict-projection` turns it into a failure).
+
+### 13.5 Recovery / rollback behaviour (section 9) as exercised
+
+* **9A** — a `pg_dump` taken after provisioning and before the first apply was restored into a scratch database: its footprint equals the
+  pre-import state (24 rows of provisioning), `reconcile.ts` reports every bundle row missing (exit 1), and `import.ts --apply` into the restored
+  database succeeds again (rollback → re-import works); the live database holds 12 699 rows. Cost here: pg_dump 0.2 s; restore, reconcile and re-import together 2.6 s.
+* **9B** — with the real NoraMedi guard (`assertLocalInventoryWritable`) active links refuse legacy local inventory writes; setting
+  `NorastockClinicLink.status='unlinked'` allows them again; re-linking refuses them again.
+* Not exercised (needs a deployed NoraMedi server / production-like operations): `POST /api/norastock/provision` itself, the outbox consumer
+  `norastock-operation`, the webhook worker, and the tenant purge CLI.

@@ -24,6 +24,11 @@ export interface ImportOptions {
   strict?: boolean;
   recipesAsKits?: boolean;
   expectManifestSha256?: string;
+  /**
+   * FAILURE-DRILL HOOK (disposable databases only; the CLI refuses it with --allow-remote-target): abort with an error after this
+   * many INSERT chunks, inside the open transaction, to prove an interrupted import leaves nothing behind.
+   */
+  injectFailureAfterChunks?: number;
 }
 
 export interface EntityStats {
@@ -175,6 +180,8 @@ async function importUsers(db: Queryable, bundle: Bundle, target: TargetInfo, co
   return { map, stats };
 }
 
+const chunkCounter = { n: 0 };
+
 async function importEntity(db: Queryable, def: EntityDef, bundle: Bundle, ctx: TargetCtx, opts: ImportOptions, col: Collector): Promise<EntityStats> {
   const stats: EntityStats = { bundle: 0, inserted: 0, identical: 0, conflicts: 0, failed: 0 };
   const compareCols = def.ledger || opts.strict ? def.columns.filter((c) => c !== 'id') : def.stable;
@@ -214,6 +221,10 @@ async function importEntity(db: Queryable, def: EntityDef, bundle: Bundle, ctx: 
     }
     for (const part of chunk(fresh, Math.max(1, Math.min(500, Math.floor(60000 / def.columns.length))))) {
       const res = await insertRows(db, def.table, def.columns, part);
+      chunkCounter.n++;
+      if (opts.injectFailureAfterChunks !== undefined && chunkCounter.n >= opts.injectFailureAfterChunks) {
+        throw new Error(`INJECTED_FAILURE: aborted after ${chunkCounter.n} insert chunk(s) (failure drill; the transaction is rolled back)`);
+      }
       stats.inserted += res.inserted;
       for (const f of res.failures) {
         stats.failed++;
@@ -259,6 +270,7 @@ async function importKits(db: Queryable, bundle: Bundle, ctx: TargetCtx, itemIds
 
 export async function runImport(opts: ImportOptions): Promise<ImportResult> {
   const bundle = await loadBundle(opts.bundleDir, { expectManifestSha256: opts.expectManifestSha256 });
+  chunkCounter.n = 0;
   const col = new Collector();
   const notes: string[] = [];
   const client = newClient(opts.databaseUrl, 'norastock-migration-import');
@@ -289,6 +301,9 @@ export async function runImport(opts: ImportOptions): Promise<ImportResult> {
       const itemIds = new Set<string>((await readAll(bundle, 'items')).map((i) => i.id as string));
       kits = await importKits(client, bundle, ctx, itemIds);
     }
+
+    const everythingPresent = col.problemsTotal === 0 && Object.values(entities).every((e) => e.inserted === 0 && e.failed === 0 && e.conflicts === 0) && userStats.created === 0 && userStats.identitiesCreated === 0;
+    if (everythingPresent) notes.push('NO-OP: every bundle row is already present and identical in the target (this bundle was already imported); nothing was written.');
 
     const inserted = Object.values(entities).reduce((n, s) => n + s.inserted, 0) + userStats.created + userStats.identitiesCreated + userStats.membershipsCreated;
 
