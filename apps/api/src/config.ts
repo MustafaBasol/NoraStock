@@ -2,7 +2,8 @@ import 'dotenv/config';
 import { z } from 'zod';
 
 const schema = z.object({
-  NODE_ENV: z.enum(['development', 'test', 'production']).default('development'),
+  /** REQUIRED (no default): an unset NODE_ENV must never silently select development secrets. */
+  NODE_ENV: z.enum(['development', 'test', 'production']),
   PORT: z.coerce.number().int().positive().default(4100),
   DATABASE_URL: z.string().min(1),
   /** HS256 signing secret for NoraStock access tokens (>= 32 chars). */
@@ -24,19 +25,42 @@ const schema = z.object({
   METRICS_TOKEN: z.string().min(16).optional(),
 });
 
-const parsed = schema.safeParse(process.env);
-if (!parsed.success) {
-  // Never print values — only which keys are invalid.
-  const keys = parsed.error.issues.map((i) => i.path.join('.')).join(', ');
-  throw new Error(`Invalid NoraStock configuration: ${keys}`);
-}
+const DEV_JWT_PREFIX = 'dev-only';
+const DEV_SECRETS_KEY_PREFIX = 'ZGV2LW9ubHkt';
 
-export const config = parsed.data;
-
-if (config.NODE_ENV === 'production') {
-  if (config.NORASTOCK_JWT_SECRET.startsWith('dev-only') || config.NORASTOCK_SECRETS_KEY.startsWith('ZGV2LW9ubHkt')) {
-    throw new Error('Refusing to start in production with development secrets');
+/** Parse + cross-validate the environment. Throws without ever printing values. Exported for tests. */
+export function loadConfig(env: NodeJS.ProcessEnv) {
+  const parsed = schema.safeParse(env);
+  if (!parsed.success) {
+    // Never print values — only which keys are invalid.
+    const keys = parsed.error.issues.map((i) => i.path.join('.')).join(', ');
+    throw new Error(`Invalid NoraStock configuration: ${keys}`);
   }
+  const c = parsed.data;
+  // The development secrets are only ever acceptable in an explicit development/test environment.
+  if (c.NODE_ENV === 'production') {
+    if (c.NORASTOCK_JWT_SECRET.startsWith(DEV_JWT_PREFIX) || c.NORASTOCK_SECRETS_KEY.startsWith(DEV_SECRETS_KEY_PREFIX)) {
+      throw new Error('Refusing to start in production with development secrets');
+    }
+    if (!c.METRICS_TOKEN) throw new Error('Refusing to start in production without METRICS_TOKEN');
+    for (const key of ['WEB_ORIGIN', 'PUBLIC_BASE_URL'] as const) {
+      let host = '';
+      let protocol = '';
+      try {
+        const u = new URL(c[key]);
+        host = u.hostname;
+        protocol = u.protocol;
+      } catch {
+        throw new Error(`Invalid NoraStock configuration: ${key}`);
+      }
+      if (['localhost', '127.0.0.1', '[::1]', '::1', '0.0.0.0'].includes(host) || protocol !== 'https:') {
+        throw new Error(`Refusing to start in production with a non-public or non-https ${key}`);
+      }
+    }
+  }
+  return c;
 }
+
+export const config = loadConfig(process.env);
 
 export const isTest = config.NODE_ENV === 'test';

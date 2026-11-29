@@ -27,7 +27,7 @@ import { consumeStock } from '../services/consumption/consume.js';
 
 const router = Router();
 
-const KitLine = z.object({ itemId: z.string().uuid(), quantity: z.number().positive().finite() });
+const KitLine = z.object({ itemId: z.string().uuid(), quantity: z.number().positive().finite().max(1_000_000) });
 const KitBody = z.object({
   name: z.string().trim().min(1).max(200),
   externalKey: z.string().trim().min(1).max(200).nullish(),
@@ -35,7 +35,7 @@ const KitBody = z.object({
   lines: z.array(KitLine).min(1).max(200),
 });
 const ConsumeBody = z.object({
-  kitQuantity: z.number().positive().finite().default(1),
+  kitQuantity: z.number().positive().finite().max(1000).default(1),
   insufficientStockMode: z.enum(['block', 'warn']).default('block'),
   reason: z.string().max(60).default('kit_consumption'),
   notes: z.string().max(1000).optional(),
@@ -154,6 +154,11 @@ router.post(
   h(async (req, res) => {
     const ctx = inventoryContext(req);
     const body = ConsumeBody.parse(req.body ?? {});
+    // SEC: 'warn' lets a consume drive stock negative / draw reserved stock; that is a managerial override (inventory.adjust).
+    if (body.insufficientStockMode === 'warn' && !ctx.permissions.has('inventory.adjust')) {
+      res.status(403).json({ error: "insufficientStockMode 'warn' requires inventory.adjust", code: 'INVENTORY_PERMISSION_DENIED' });
+      return;
+    }
     const hdr = req.headers['idempotency-key'];
     const idempotencyKey = typeof hdr === 'string' && hdr.length >= 8 && hdr.length <= 200 ? hdr : `native:${randomUUID()}`;
     const a = auditFromRequest(req);
@@ -162,7 +167,8 @@ router.post(
       siteId: ctx.siteId,
       actor: { userId: ctx.userId, actorType: a.actorType === 'API_KEY' ? 'API_KEY' : a.actorType === 'INTEGRATION' ? 'INTEGRATION' : 'USER', integrationId: a.integrationId ?? null },
       idempotencyKey,
-      scope: 'consume',
+      // SEC: native keys live in their own idempotency namespace so a user can never pre-claim an integration key.
+      scope: 'native-consume',
       kitId: getParam(req, 'id'),
       kitQuantity: body.kitQuantity,
       external: null,

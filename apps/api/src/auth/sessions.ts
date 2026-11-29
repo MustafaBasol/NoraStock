@@ -47,7 +47,12 @@ export async function issueSession(
 export async function rotateRefreshToken(refreshToken: string): Promise<(IssuedSession & { userId: string }) | null> {
   const hash = sha256(refreshToken);
   const session = await prisma.authSession.findUnique({ where: { refreshTokenHash: hash }, include: { user: true } });
-  if (!session) return null;
+  if (!session) {
+    // A hash we rotated away earlier = the old token is being replayed (theft): revoke every session of that user.
+    const stale = await prisma.refreshTokenTombstone.findUnique({ where: { hash } });
+    if (stale) await revokeAllSessions(stale.userId);
+    return null;
+  }
   if (session.revokedAt) {
     await prisma.authSession.updateMany({ where: { userId: session.userId, revokedAt: null }, data: { revokedAt: new Date() } });
     return null;
@@ -55,17 +60,29 @@ export async function rotateRefreshToken(refreshToken: string): Promise<(IssuedS
   if (session.kind === 'DELEGATED') return null; // never refreshable
   if (session.expiresAt < new Date() || !session.user.isActive) return null;
   const next = randomToken(48);
-  const updated = await prisma.authSession.updateMany({
-    where: { id: session.id, refreshTokenHash: hash, revokedAt: null },
-    data: { refreshTokenHash: sha256(next), lastUsedAt: new Date() },
+  const rotatedOk = await prisma.$transaction(async (tx) => {
+    const updated = await tx.authSession.updateMany({
+      where: { id: session.id, refreshTokenHash: hash, revokedAt: null },
+      data: { refreshTokenHash: sha256(next), lastUsedAt: new Date() },
+    });
+    if (updated.count !== 1) return false; // concurrent rotation lost the race
+    // Retire the old hash so a later replay is detectable (pruned after the refresh TTL by the worker).
+    await tx.refreshTokenTombstone.create({ data: { hash, sessionId: session.id, userId: session.userId } });
+    return true;
   });
-  if (updated.count !== 1) return null; // concurrent rotation lost the race
+  if (!rotatedOk) return null;
   const accessToken = signAccessToken({ sub: session.userId, sid: session.id, amr: session.kind === 'PASSWORD' ? 'pwd' : 'fed' });
   return { accessToken, refreshToken: next, expiresIn: config.ACCESS_TOKEN_TTL_SECONDS, sessionId: session.id, refreshExpiresAt: session.expiresAt, userId: session.userId };
 }
 
 export async function revokeSession(sessionId: string): Promise<void> {
   await prisma.authSession.updateMany({ where: { id: sessionId, revokedAt: null }, data: { revokedAt: new Date() } });
+}
+
+/** Tombstones older than the longest refresh lifetime can no longer match a live token. */
+export async function pruneRefreshTombstones(now: Date = new Date()): Promise<number> {
+  const cutoff = new Date(now.getTime() - config.REFRESH_TOKEN_TTL_DAYS * 86_400_000);
+  return (await prisma.refreshTokenTombstone.deleteMany({ where: { createdAt: { lt: cutoff } } })).count;
 }
 
 export async function revokeAllSessions(userId: string): Promise<void> {

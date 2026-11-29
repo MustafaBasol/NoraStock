@@ -9,21 +9,22 @@ import { z } from 'zod';
 import { StockRole as StockRoleEnum } from '@prisma/client';
 import prisma from '../db.js';
 import type { AuthRequest } from '../auth/types.js';
-import { API_KEY_PREFIX } from '../auth/authenticate.js';
+import { API_KEY_PREFIX, API_KEY_SCOPES } from '../auth/authenticate.js';
 import { auditFromRequest, writeAuditLogInTx } from '../audit/auditLog.js';
 import { hasFeature } from '../entitlements/entitlements.js';
 import { randomToken, sha256 } from '../lib/crypto.js';
 import { badRequest, forbidden, HttpError, notFound } from '../http/errors.js';
 import { getParam, parse } from '../http/validate.js';
 import { canGrantRole } from '../permissions/roles.js';
-import { ADMIN_ROLES, requireOrgAccess, sessionPrincipal } from './common.js';
+import { ADMIN_ROLES, requireNativeSession, requireOrgAccess, sessionPrincipal } from './common.js';
 import { SERVICE_EMAIL_DOMAIN } from './helpers.js';
 import { assertSitesInOrganization, isOrgWideRole } from './membershipOps.js';
 
 const router = Router();
 
-async function requireApiAccess(req: AuthRequest) {
-  sessionPrincipal(req);
+async function requireApiAccess(req: AuthRequest, opts: { mutate?: boolean } = {}) {
+  if (opts.mutate) requireNativeSession(req);
+  else sessionPrincipal(req);
   const ctx = await requireOrgAccess(req, ADMIN_ROLES);
   if (!(await hasFeature(ctx.organizationId, 'api.access'))) {
     throw new HttpError(403, 'MODULE_NOT_ENTITLED', "The 'api.access' module is not enabled for this organization", { moduleKey: 'api.access' });
@@ -35,7 +36,8 @@ const createSchema = z.object({
   name: z.string().trim().min(1).max(100),
   role: z.enum(StockRoleEnum),
   siteIds: z.array(z.string().min(1)).max(500).default([]),
-  scopes: z.array(z.string().trim().min(1).max(64)).max(50).default([]),
+  /** [] = full role permissions; 'read' = GET/HEAD only (enforced in authenticate). Unknown scopes are rejected. */
+  scopes: z.array(z.enum(API_KEY_SCOPES)).max(API_KEY_SCOPES.length).default([]),
   expiresAt: z.coerce.date().optional(),
 });
 
@@ -56,7 +58,7 @@ router.get('/organizations/:id/api-keys', async (req: AuthRequest, res) => {
 });
 
 router.post('/organizations/:id/api-keys', async (req: AuthRequest, res) => {
-  const ctx = await requireApiAccess(req);
+  const ctx = await requireApiAccess(req, { mutate: true });
   const body = parse(createSchema, req.body);
   if (isOrgWideRole(body.role)) throw badRequest('API_KEY_ROLE_NOT_ALLOWED', 'API keys cannot hold OWNER or ORG_ADMIN');
   if (!canGrantRole(ctx.role, body.role)) throw forbidden('ROLE_NOT_GRANTABLE', 'You cannot grant this role');
@@ -79,7 +81,7 @@ router.post('/organizations/:id/api-keys', async (req: AuthRequest, res) => {
         keyHash: sha256(plaintext),
         role: body.role,
         serviceUserId: serviceUser.id,
-        scopes: body.scopes,
+        scopes: [...new Set(body.scopes)],
         siteIds,
         createdById: req.user!.id,
         expiresAt: body.expiresAt ?? null,
@@ -99,7 +101,7 @@ router.post('/organizations/:id/api-keys', async (req: AuthRequest, res) => {
 });
 
 router.delete('/organizations/:id/api-keys/:keyId', async (req: AuthRequest, res) => {
-  const ctx = await requireApiAccess(req);
+  const ctx = await requireApiAccess(req, { mutate: true });
   const keyId = getParam(req, 'keyId');
   await prisma.$transaction(async (tx) => {
     const k = await tx.apiKey.findFirst({ where: { id: keyId, organizationId: ctx.organizationId } });

@@ -51,6 +51,12 @@ export function errorHandler(err: unknown, req: Request, res: Response, _next: N
     res.status(400).json({ error: 'Referenced record is outside the current site', code: 'CROSS_SITE_REFERENCE' });
     return;
   }
-  logger.error({ err: { name: e?.name, message: e?.message, code: (e as { code?: string })?.code }, path: req.path }, 'unhandled error');
+  // Prisma messages embed query arguments (emails, tokens, ids): log name/code only, never the raw message.
+  const ctorName = (e as { constructor?: { name?: string } })?.constructor?.name ?? '';
+  const isPrisma = String(e?.name).startsWith('PrismaClient') || ctorName.startsWith('PrismaClient') || typeof (e as { clientVersion?: unknown })?.clientVersion === 'string';
+  const errInfo = isPrisma
+    ? { name: ctorName.startsWith('PrismaClient') ? ctorName : e?.name, code: (e as { code?: string }).code }
+    : { name: e?.name, message: e?.message, code: (e as { code?: string })?.code };
+  logger.error({ err: errInfo, path: req.path }, 'unhandled error');
   res.status(500).json({ error: 'Internal server error', code: 'INTERNAL_ERROR' });
 }

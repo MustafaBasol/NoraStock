@@ -154,7 +154,7 @@ describe.skipIf(!prerequisitesPresent())('NoraMedi -> NoraStock migration (synth
       const consume = events.find((e) => e.id === IDS.evConsume)!;
       const expected = 'nm1_' + createHmac('sha256', SUBJECT_KEY).update(`${IDS.org}:${IDS.patient1}`).digest('hex').slice(0, 40);
       expect(consume.subjectRef).toBe(expected);
-      expect(consume.appointmentId).toBe(IDS.appt1); // opaque ids stay
+      expect(consume.appointmentId).toBeNull(); // data minimisation: the exporter never reads appointmentId (NoraMedi security review M6)
       expect(events.filter((e) => e.subjectRef).length).toBe(1);
     });
 
@@ -170,16 +170,23 @@ describe.skipIf(!prerequisitesPresent())('NoraMedi -> NoraStock migration (synth
       expect(a).toEqual(b);
     }, 60_000);
 
-    it('aborts (and leaves no usable bundle) when a raw patient id leaks into free text', async () => {
+    it('free-text notes are never exported; a raw patient id in an exported column aborts the export', async () => {
       const c = await connect(SOURCE_URL);
       try {
+        // (1) notes are redacted at source (NoraMedi security review M6): a patient id there never reaches the bundle.
         await c.query(`UPDATE "InventoryTransaction" SET notes = $1 WHERE id = $2`, [`patient ${IDS.patient1} was here`, IDS.txManual]);
+        const okOut = path.join(tmp, 'notes-redacted');
+        const ok = runExport(['--organization-id', IDS.org, '--out', okOut, ACK]);
+        expect(ok.status).toBe(0);
+        for (const f of readdirSync(okOut)) expect(readFileSync(path.join(okOut, f), 'utf8')).not.toContain(IDS.patient1);
+        // (2) the leak guard still aborts when a raw patient id appears in a column that IS exported.
+        await c.query(`UPDATE "InventoryTransaction" SET reason = $1 WHERE id = $2`, [`patient ${IDS.patient1}`, IDS.txManual]);
         const r = runExport(['--organization-id', IDS.org, '--out', path.join(tmp, 'leak'), ACK]);
         expect(r.status).not.toBe(0);
         expect(r.stderr).toMatch(/PATIENT LEAK GUARD/);
         expect(existsSync(path.join(tmp, 'leak/manifest.json'))).toBe(false);
       } finally {
-        await c.query(`UPDATE "InventoryTransaction" SET notes = 'extra gloves' WHERE id = $1`, [IDS.txManual]);
+        await c.query(`UPDATE "InventoryTransaction" SET notes = 'extra gloves', reason = 'treatment_use' WHERE id = $1`, [IDS.txManual]);
         await c.end();
       }
     }, 60_000);
@@ -337,7 +344,7 @@ describe.skipIf(!prerequisitesPresent())('NoraMedi -> NoraStock migration (synth
       expect(t[IDS.c2Tx]!.siteId).toBe(prov.siteIdByClinic[IDS.c2]); // same idempotency key as clinic 1, other site
       expect(t[IDS.txRecipe]!.performedById).toBe(IDS.uPractitioner); // user ids are preserved when created
       const ev = (await tgt(`SELECT * FROM "InventoryCustodyEvent" WHERE id = $1`, [IDS.evConsume]))[0]!;
-      expect(ev).toMatchObject({ externalSource: 'noramedi', externalRefType: 'treatment_procedure', externalRefId: IDS.proc1, externalGroupRef: IDS.case1, externalVisitRef: IDS.appt1 });
+      expect(ev).toMatchObject({ externalSource: 'noramedi', externalRefType: 'treatment_procedure', externalRefId: IDS.proc1, externalGroupRef: IDS.case1, externalVisitRef: null });
       expect(ev.subjectRef).toMatch(/^nm1_[0-9a-f]{40}$/);
       const session = (await tgt(`SELECT "scopeType" FROM "InventoryCountSession"`))[0]!;
       expect(session.scopeType).toBe('SITE');

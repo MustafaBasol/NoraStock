@@ -114,6 +114,11 @@ async function provisionOnce(client: IntegrationClient, req: ProvisionRequest): 
         sites.push({ externalSiteId: s.externalSiteId, siteId: existing.siteId });
         continue;
       }
+      // A natively created organization (plan != 'noramedi') is only extended by an owner-issued link code, never by a
+      // bare provision call: otherwise the integration could add sites to a tenant it does not own.
+      if (!viaLinkCode && !integrationOwned) {
+        throw conflict('NATIVE_ORGANIZATION_REQUIRES_LINK_CODE', 'This organization was created in NoraStock; adding sites requires a link code issued by its owner');
+      }
       let siteId: string | null = null;
       if (viaLinkCode && !created) {
         // Linking an existing organization: adopt an existing, not-yet-linked site of the SAME organization with the same name.

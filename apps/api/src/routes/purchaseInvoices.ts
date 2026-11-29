@@ -133,9 +133,9 @@ export function parseLines(raw: unknown): LineInput[] {
     const inventoryItemId = line.inventoryItemId != null ? String(line.inventoryItemId) : '';
     if (!inventoryItemId) throw new LineValidationError(`items[${idx}].inventoryItemId is required`);
     const quantity = Number(line.quantity);
-    if (!Number.isFinite(quantity) || quantity <= 0) throw new LineValidationError(`items[${idx}].quantity must be a positive number`);
+    if (!Number.isFinite(quantity) || quantity <= 0 || quantity > 1e9) throw new LineValidationError(`items[${idx}].quantity must be a positive number of at most 1e9`);
     const unitPrice = Number(line.unitPrice);
-    if (!Number.isFinite(unitPrice) || unitPrice < 0) throw new LineValidationError(`items[${idx}].unitPrice must be a non-negative number`);
+    if (!Number.isFinite(unitPrice) || unitPrice < 0 || unitPrice > 1e9) throw new LineValidationError(`items[${idx}].unitPrice must be a non-negative number of at most 1e9`);
     const vatRate = line.vatRate != null ? Number(line.vatRate) : 0;
     // vatRate is a FRACTION (0.20 = 20%), matching schema.prisma's comment-free
     // but consistently-used convention across this file. 1 (100%) is the
@@ -290,9 +290,26 @@ const PURCHASE_INVOICE_SORTS: ReadonlyArray<SortSpec<Prisma.PurchaseInvoiceOrder
   { key: 'invoiceDate', build: (o) => [{ invoiceDate: o }] },
   { key: 'dueDate', build: (o) => [{ dueDate: o }] },
   { key: 'supplier', build: (o) => [{ supplier: { name: o } }, { invoiceDate: 'desc' }] },
-  { key: 'total', build: (o) => [{ total: o }] },
+  { key: 'total', build: (o) => [{ total: o }], requiresCapability: 'inventory.cost.read' },
   { key: 'status', build: (o) => [{ status: o }, { invoiceDate: 'desc' }] },
 ];
+
+// SEC (NoraStock hardening; NoraMedi serves these to every inventory.read role): money fields only for inventory.cost.read,
+// consistent with /purchase-invoices/last-prices and projectInventoryCost.
+const INVOICE_COST_FIELDS = ['subtotal', 'vatAmount', 'total'] as const;
+const INVOICE_LINE_COST_FIELDS = ['unitPrice', 'lineTotal'] as const;
+function stripFields<T extends Record<string, unknown>>(row: T, fields: readonly string[], allowed: boolean): T {
+  if (allowed) return row;
+  const out: Record<string, unknown> = { ...row };
+  for (const f of fields) delete out[f];
+  return out as T;
+}
+function stripInvoiceCost<T extends Record<string, unknown>>(row: T, allowed: boolean): T {
+  return stripFields(row, INVOICE_COST_FIELDS, allowed);
+}
+function stripInvoiceLineCost<T extends Record<string, unknown>>(row: T, allowed: boolean): T {
+  return stripFields(row, INVOICE_LINE_COST_FIELDS, allowed);
+}
 
 const PURCHASE_INVOICE_LIST_DEFAULT_LIMIT = 50;
 const PURCHASE_INVOICE_LIST_MAX_LIMIT = 500;
@@ -307,7 +324,8 @@ const PURCHASE_INVOICE_LIST_MAX_LIMIT = 500;
 // Unlike GET /inventory, this list DOES default to a page: an invoice list
 // grows monotonically forever, so "everything" is never the right default.
 router.get('/purchase-invoices', requireProcurementPermission('inventory.read'), async (req: AuthRequest, res: Response) => {
-  const { siteId } = inventoryContext(req);
+  const { siteId, permissions } = inventoryContext(req);
+  const canReadCost = permissions.has('inventory.cost.read');
   const { supplierId, status, from, to } = req.query;
 
   const where: any = { siteId };
@@ -327,7 +345,8 @@ router.get('/purchase-invoices', requireProcurementPermission('inventory.read'),
     ];
   }
 
-  const amountRange = numericRangeWhere(req.query.amountMin, req.query.amountMax);
+  // SEC: the amount range and the `total` sort are cost oracles; without inventory.cost.read they are ignored.
+  const amountRange = canReadCost ? numericRangeWhere(req.query.amountMin, req.query.amountMax) : null;
   if (amountRange) where.total = amountRange;
 
   const { orderBy, appliedSort, appliedOrder } = resolveSort<Prisma.PurchaseInvoiceOrderByWithRelationInput>({
@@ -337,6 +356,7 @@ router.get('/purchase-invoices', requireProcurementPermission('inventory.read'),
     defaultOrderBy: [{ invoiceDate: 'desc' }, { id: 'desc' }],
     tiebreaker: { id: 'desc' },
     defaultOrder: 'desc',
+    capabilities: canReadCost ? new Set(['inventory.cost.read']) : new Set<string>(),
   });
 
   const { limit, offset } = resolvePage({
@@ -374,7 +394,7 @@ router.get('/purchase-invoices', requireProcurementPermission('inventory.read'),
     }
     res.json(
       invoices.map((inv) => ({
-        ...inv,
+        ...stripInvoiceCost(inv, canReadCost),
         itemCount: inv.items.length,
         itemNames: inv.items.slice(0, 3).map((it) => it.inventoryItem.name),
         items: undefined,
@@ -436,7 +456,7 @@ router.get('/purchase-invoices/last-prices', requireProcurementPermission('inven
 
 // ── GET /api/purchase-invoices/:id ───────────────────────────────────────────
 router.get('/purchase-invoices/:id', requireProcurementPermission('inventory.read'), async (req: AuthRequest, res: Response) => {
-  const { siteId } = inventoryContext(req);
+  const { siteId, permissions } = inventoryContext(req);
   const id = getParam(req, 'id');
 
   try {
@@ -448,7 +468,11 @@ router.get('/purchase-invoices/:id', requireProcurementPermission('inventory.rea
       },
     });
     if (!invoice) return res.status(404).json({ error: 'Purchase invoice not found', code: 'PURCHASE_INVOICE_NOT_FOUND' });
-    res.json(invoice);
+    const canReadCost = permissions.has('inventory.cost.read');
+    res.json({
+      ...stripInvoiceCost(invoice, canReadCost),
+      items: invoice.items.map((it) => stripInvoiceLineCost(it, canReadCost)),
+    });
   } catch (err) {
     console.error('Purchase invoice get error:', safeErrorFields(err));
     res.status(500).json({ error: 'Failed to fetch purchase invoice' });

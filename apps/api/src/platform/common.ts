@@ -18,6 +18,20 @@ export function sessionPrincipal(req: AuthRequest): AuthPrincipal {
 }
 
 /**
+ * Native (password) interactive session only. FEDERATED (browser launch) and
+ * DELEGATED (token exchange) sessions are issued by an integrated product for
+ * its own users; organization lifecycle / administration (close, API keys,
+ * invitations, member changes, export, site and organization updates) is
+ * managed in that product, so those sessions get 403 NATIVE_SESSION_REQUIRED.
+ * Read-only context endpoints do not call this.
+ */
+export function requireNativeSession(req: AuthRequest): AuthPrincipal {
+  const u = sessionPrincipal(req);
+  if (u.federated) throw forbidden('NATIVE_SESSION_REQUIRED', 'This operation requires a native NoraStock session');
+  return u;
+}
+
+/**
  * Resolve `/organizations/:id/...` against the caller's membership (respects
  * suspended = read-only, closed = 403) and optionally require a role.
  */

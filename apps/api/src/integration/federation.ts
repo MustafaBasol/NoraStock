@@ -23,8 +23,9 @@ import { sha256 } from '../lib/crypto.js';
 import { forbidden } from '../http/errors.js';
 import { mapNoraMediRole, ORG_WIDE_ROLES, ROLE_RANK } from '../permissions/roles.js';
 import { writeAuditLogInTx } from '../audit/auditLog.js';
-import { upsertIntegrationEntitlements } from './provisioning.js';
+import { INTEGRATION_PLAN_CODE, upsertIntegrationEntitlements } from './provisioning.js';
 import { verifyUserAssertion } from './assertions.js';
+import { reactivateIfSuspendedByIntegration } from './linkLifecycle.js';
 
 export type FederatedResolution = {
   client: IntegrationClient;
@@ -80,7 +81,11 @@ async function syncMembership(tx: Tx, link: IntegrationTenantLink, userId: strin
   const orgWide = mappedOrgRole !== null && ORG_WIDE_ROLES.has(mappedOrgRole);
 
   const existing = await tx.membership.findUnique({ where: { organizationId_userId: { organizationId: link.organizationId, userId } } });
-  if (existing && existing.status !== 'ACTIVE') throw forbidden('MEMBERSHIP_DISABLED', 'Membership is disabled');
+  // The tenant link is ACTIVE here (resolveActiveTenantLink). A membership disabled BY a suspension of this link is
+  // reactivated (audited); one disabled by an administrator / removal stays disabled.
+  if (existing && existing.status !== 'ACTIVE' && !(await reactivateIfSuspendedByIntegration(tx, existing, link.integrationId))) {
+    throw forbidden('MEMBERSHIP_DISABLED', 'Membership is disabled');
+  }
   const role: StockRole = orgWide ? mappedOrgRole! : 'VIEWER';
   const membership = existing
     ? await tx.membership.update({ where: { id: existing.id }, data: { role, allSites: orgWide } })
@@ -114,7 +119,16 @@ async function syncMembership(tx: Tx, link: IntegrationTenantLink, userId: strin
   return { orgWide, desired, siteByExternal };
 }
 
-export async function syncEntitlementsFromClaims(tx: Tx, organizationId: string, claims: UserAssertionClaims): Promise<void> {
+/**
+ * Asserted entitlements are honoured ONLY from a NORAMEDI integration and ONLY for organizations NoraMedi provisioned
+ * (subscription planCode 'noramedi'). For a natively created organization that was linked afterwards, entitlements are
+ * owned by its native subscription/plan: no row is written, so an assertion can neither grant nor revoke (an
+ * `enabled=false` row would silently override the plan defaults).
+ */
+export async function syncEntitlementsFromClaims(tx: Tx, client: Pick<IntegrationClient, 'kind'>, organizationId: string, claims: UserAssertionClaims): Promise<void> {
+  if (client.kind !== 'NORAMEDI') return;
+  const sub = await tx.organizationSubscription.findUnique({ where: { organizationId }, select: { planCode: true } });
+  if (sub?.planCode !== INTEGRATION_PLAN_CODE) return;
   const pro = claims.entitlements?.inventoryPro ?? false;
   const procurement = claims.entitlements?.procurement ?? pro;
   await upsertIntegrationEntitlements(tx, organizationId, {
@@ -135,7 +149,7 @@ export async function authenticateAssertion(token: string, action: 'integration.
   const result = await prisma.$transaction(async (tx) => {
     const user = await ensureUser(tx, client, claims, link.organizationId);
     const m = await syncMembership(tx, link, user.id, claims);
-    await syncEntitlementsFromClaims(tx, link.organizationId, claims);
+    await syncEntitlementsFromClaims(tx, client, link.organizationId, claims);
 
     let siteId: string | null = null;
     if (claims.site) {

@@ -2,6 +2,7 @@
 // Prisma so procurement/analytics tests do not depend on other workstreams' routes.
 import { randomUUID } from 'node:crypto';
 import prisma from '../../../src/db.js';
+import { linkAllSites } from '../../support/integrationLinks.js';
 
 export async function createItem(
   org: { id: string },
@@ -42,9 +43,10 @@ export async function linkIntegration(organizationId: string) {
   const client = await prisma.integrationClient.create({
     data: { kind: 'NORAMEDI', name: 'test', issuer: `iss-${randomUUID()}`, webhookUrl: 'https://example.invalid/hook', webhookSecretEnc: 'x', scopes: [] },
   });
-  await prisma.integrationTenantLink.create({
+  const tl = await prisma.integrationTenantLink.create({
     data: { integrationId: client.id, externalOrganizationId: `ext-${randomUUID()}`, organizationId },
   });
+  await linkAllSites(client.id, tl.id, organizationId);
   return client;
 }
 

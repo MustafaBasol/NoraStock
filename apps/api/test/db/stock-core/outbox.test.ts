@@ -2,6 +2,7 @@ import { afterAll, beforeEach, describe, expect, it } from 'vitest';
 import { resetDatabase, prisma } from '../../support/db.js';
 import { createTenantWithRoles } from '../../support/factories.js';
 import { sapi, seedItem } from './support.js';
+import { linkAllSites } from '../../support/integrationLinks.js';
 
 describe('stock-core: transactional outbox (stock.movement.recorded / stock.low)', () => {
   beforeEach(resetDatabase);
@@ -11,9 +12,10 @@ describe('stock-core: transactional outbox (stock.movement.recorded / stock.low)
     const client = await prisma.integrationClient.create({
       data: { kind: 'NORAMEDI', name: 'NoraMedi test', issuer: `iss-${Math.random().toString(36).slice(2)}`, webhookUrl: opts.webhookUrl, status: opts.clientStatus ?? 'ACTIVE' },
     });
-    await prisma.integrationTenantLink.create({
+    const tl = await prisma.integrationTenantLink.create({
       data: { integrationId: client.id, externalOrganizationId: `ext-${Math.random().toString(36).slice(2)}`, organizationId, status: opts.status ?? 'ACTIVE' },
     });
+    await linkAllSites(client.id, tl.id, organizationId);
     return client;
   }
 

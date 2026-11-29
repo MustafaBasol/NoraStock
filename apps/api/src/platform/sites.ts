@@ -6,7 +6,7 @@ import type { AuthRequest } from '../auth/types.js';
 import { auditFromRequest, writeAuditLogInTx } from '../audit/auditLog.js';
 import { HttpError, notFound } from '../http/errors.js';
 import { getParam, parse } from '../http/validate.js';
-import { ADMIN_ROLES, requireOrgAccess } from './common.js';
+import { ADMIN_ROLES, requireNativeSession, requireOrgAccess } from './common.js';
 
 const router = Router();
 
@@ -28,6 +28,7 @@ router.get('/organizations/:id/sites', async (req: AuthRequest, res) => {
 });
 
 router.post('/organizations/:id/sites', async (req: AuthRequest, res) => {
+  requireNativeSession(req);
   const ctx = await requireOrgAccess(req, ADMIN_ROLES);
   const body = parse(createSchema, req.body);
   const site = await prisma.$transaction(async (tx) => {
@@ -45,6 +46,7 @@ async function ownSite(organizationId: string, siteId: string) {
 }
 
 router.patch('/organizations/:id/sites/:siteId', async (req: AuthRequest, res) => {
+  requireNativeSession(req);
   const ctx = await requireOrgAccess(req, ADMIN_ROLES);
   const body = parse(updateSchema, req.body);
   const site = await ownSite(ctx.organizationId, getParam(req, 'siteId'));
@@ -65,6 +67,7 @@ router.patch('/organizations/:id/sites/:siteId', async (req: AuthRequest, res) =
 });
 
 async function setActive(req: AuthRequest, active: boolean) {
+  requireNativeSession(req);
   const ctx = await requireOrgAccess(req, ADMIN_ROLES);
   const site = await ownSite(ctx.organizationId, getParam(req, 'siteId'));
   return prisma.$transaction(async (tx) => {

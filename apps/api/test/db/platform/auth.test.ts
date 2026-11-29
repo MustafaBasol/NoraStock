@@ -103,12 +103,12 @@ describe('platform auth', () => {
     // new access token works
     expect((await api(r1.body.accessToken).get('/api/v1/auth/me')).status).toBe(200);
 
-    // reuse of the rotated-away token is rejected… the token hash was replaced, so it is simply unknown
+    // reuse of the rotated-away token is rejected AND (M5, tombstone) is treated as theft: every session is revoked
     const reuse = await api().post('/api/v1/auth/refresh').set('Cookie', c1).set('x-norastock-csrf', '1');
     expect(reuse.status).toBe(401);
-    // current token still valid until a revoked-token replay happens
     const r2 = await api().post('/api/v1/auth/refresh').set('Cookie', c2).set('x-norastock-csrf', '1');
-    expect(r2.status).toBe(200);
+    expect(r2.status).toBe(401);
+    expect((await api(r1.body.accessToken).get('/api/v1/auth/me')).status).toBe(401);
   });
 
   it('refresh: replay of a revoked session token revokes every session of the user', async () => {

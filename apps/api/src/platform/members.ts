@@ -8,7 +8,7 @@ import { auditFromRequest, writeAuditLogInTx } from '../audit/auditLog.js';
 import { forbidden, HttpError, notFound } from '../http/errors.js';
 import { getParam, parse } from '../http/validate.js';
 import { canGrantRole } from '../permissions/roles.js';
-import { ADMIN_ROLES, requireOrgAccess, sessionPrincipal } from './common.js';
+import { ADMIN_ROLES, requireNativeSession, requireOrgAccess } from './common.js';
 import { isFederatedEmail } from './helpers.js';
 import {
   assertGrantableSiteRoles,
@@ -69,7 +69,7 @@ async function assertNotLastOwner(tx: Parameters<typeof lockOrganization>[0], or
 
 router.patch('/organizations/:id/members/:membershipId', async (req: AuthRequest, res) => {
   const ctx = await requireOrgAccess(req, ADMIN_ROLES);
-  const actor = sessionPrincipal(req);
+  const actor = requireNativeSession(req);
   const body = parse(patchSchema, req.body);
   const membershipId = getParam(req, 'membershipId');
 
@@ -141,7 +141,7 @@ router.patch('/organizations/:id/members/:membershipId', async (req: AuthRequest
 
 router.delete('/organizations/:id/members/:membershipId', async (req: AuthRequest, res) => {
   const ctx = await requireOrgAccess(req, ADMIN_ROLES);
-  const actor = sessionPrincipal(req);
+  const actor = requireNativeSession(req);
   const membershipId = getParam(req, 'membershipId');
   await prisma.$transaction(async (tx) => {
     await lockOrganization(tx, ctx.organizationId);

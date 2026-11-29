@@ -19,6 +19,7 @@ import {
 } from '../../../src/services/inventory/countService.js';
 import { receiveIntoWarehouseInTx } from '../../../src/services/inventory/custodyService.js';
 import { generateParcelQrCode } from '../../../src/services/inventory/scanResolver.js';
+import { linkAllSites } from '../../support/integrationLinks.js';
 
 const BASE = '/api/v1/inventory/count/sessions';
 
@@ -71,9 +72,10 @@ describe('inventory count: lifecycle, approval and isolation', () => {
     const integration = await prisma.integrationClient.create({
       data: { kind: 'NORAMEDI', name: 'noramedi-test', issuer: `iss-${randomUUID()}`, status: 'ACTIVE', webhookUrl: 'https://example.invalid/hook' },
     });
-    await prisma.integrationTenantLink.create({
+    const tl = await prisma.integrationTenantLink.create({
       data: { integrationId: integration.id, externalOrganizationId: 'ext-org-1', organizationId: t.orgId, status: 'ACTIVE' },
     });
+    await linkAllSites(integration.id, tl.id, t.orgId);
 
     const item = await seedItem(t.siteId, t.orgId, 'Gloves', { currentStock: 20 });
     const created = await api(t.staff.token).post(BASE).query({ siteId: t.siteId }).send({ scopeType: 'SITE' });

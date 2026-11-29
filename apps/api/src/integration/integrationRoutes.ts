@@ -40,7 +40,7 @@ import { assertionFromHeader, AssertionError, verifyProvisionAssertion } from '.
 import { authenticateAssertion } from './federation.js';
 import { createLaunchCode } from './launch.js';
 import { provisionTenant } from './provisioning.js';
-import { hashSubjectRef, SUBJECT_ERASED_EVENT } from './subjectErasure.js';
+import { hashSubjectRef, recordSubjectErasure } from './subjectErasure.js';
 import { StockError } from '../services/consumption/common.js';
 import { consumeStock } from '../services/consumption/consume.js';
 import { commitReservation, releaseReservation, reserveStock } from '../services/consumption/reservations.js';
@@ -107,9 +107,17 @@ router.post(
       if (!link) throw forbidden('TENANT_NOT_LINKED', 'Organization is not linked to this integration');
       organizationId = link.organizationId;
     }
+    // Scoped erasure → that organization; unscoped → every organization linked to this integration.
+    const targetOrgIds = organizationId
+      ? [organizationId]
+      : (await prisma.integrationTenantLink.findMany({ where: { integrationId: client.id }, select: { organizationId: true } })).map((l) => l.organizationId);
     try {
-      await prisma.inboxEvent.create({
-        data: { integrationId: client.id, eventId: body.eventId, eventType: body.type, organizationId, status: 'PROCESSED', resultRef: hashSubjectRef(payload.subjectRef), processedAt: new Date() },
+      // Inbox de-dup row and erasure rows commit together: a retry can never see DUPLICATE without the erasure recorded.
+      await prisma.$transaction(async (tx) => {
+        await tx.inboxEvent.create({
+          data: { integrationId: client.id, eventId: body.eventId, eventType: body.type, organizationId, status: 'PROCESSED', resultRef: hashSubjectRef(payload.subjectRef), processedAt: new Date() },
+        });
+        await recordSubjectErasure(targetOrgIds, payload.subjectRef, client.id, tx);
       });
     } catch (e) {
       if ((e as { code?: string }).code === 'P2002') {
@@ -390,6 +398,8 @@ router.get(
     const tenant = await prisma.integrationTenantLink.findUnique({ where: { integrationId_organizationId: { integrationId: client.id, organizationId: orgId } } });
     if (!tenant) throw forbidden('TENANT_NOT_LINKED', 'Organization is not linked to this integration');
     if (tenant.status !== 'ACTIVE') throw forbidden('TENANT_SUSPENDED', 'The integration link for this organization is suspended');
+    const orgRow = await prisma.organization.findUnique({ where: { id: orgId }, select: { status: true } });
+    if (!orgRow || orgRow.status === 'CLOSED') throw forbidden('ORGANIZATION_CLOSED', 'Organization is closed');
     if (!(await hasFeature(orgId, 'inventory'))) throw forbidden('MODULE_NOT_ENTITLED', 'inventory module is not enabled');
 
     const siteLinks = await prisma.integrationSiteLink.findMany({ where: { integrationId: client.id, tenantLinkId: tenant.id } });
@@ -418,6 +428,7 @@ router.get(
       take: limit + 1,
     });
     const page = rows.slice(0, limit);
+    const ownSource = integrationSource(client);
     const identities = await prisma.externalIdentity.findMany({ where: { integrationId: client.id, userId: { in: [...new Set(page.map((r) => r.performedById))] } } });
     const subjByUser = new Map(identities.map((i) => [i.userId, i.externalSubject]));
     const out: MovementFeedResponse = {
@@ -438,10 +449,11 @@ router.get(
           reason: t.reason,
           referenceType: t.referenceType,
           referenceId: t.referenceId,
-          external: t.externalSource
+          // Another integration's (or native) external context / actor identity is never exposed through this feed.
+          external: t.externalSource && t.externalSource === ownSource
             ? { source: t.externalSource, refType: t.externalRefType ?? undefined, refId: t.externalRefId ?? undefined, groupRef: t.externalGroupRef ?? undefined, serviceRef: t.externalServiceRef ?? undefined }
             : null,
-          performedByExternalSubject: subjByUser.get(t.performedById) ?? null,
+          performedByExternalSubject: t.externalSource === ownSource ? (subjByUser.get(t.performedById) ?? null) : null,
         };
       }),
       nextCursor: rows.length > limit && page.length > 0 ? encodeCursor(page[page.length - 1]!.createdAt, page[page.length - 1]!.id) : null,

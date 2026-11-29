@@ -14,6 +14,7 @@ import { PLAN_FEATURES, isFeatureKey } from '../entitlements/plans.js';
 import { encryptSecret, randomToken } from '../lib/crypto.js';
 import { badRequest, HttpError, notFound } from '../http/errors.js';
 import { getParam, parse, queryString } from '../http/validate.js';
+import { revokeIntegrationSessions } from '../integration/linkLifecycle.js';
 import { clampLimit, decodeCursor, encodeCursor, validatePublicKeyPem } from './helpers.js';
 
 const router = Router();
@@ -226,12 +227,14 @@ router.patch('/platform/integrations/:id', async (req: AuthRequest, res) => {
         ...(body.status !== undefined ? { status: body.status, disabledAt: body.status === 'DISABLED' ? new Date() : null } : {}),
       },
     });
+    // Disabling an integration kills every FEDERATED and DELEGATED session it issued, immediately.
+    const sessionsRevoked = body.status === 'DISABLED' ? await revokeIntegrationSessions(tx, c.id) : 0;
     await writeAuditLogInTx(tx, adminAudit(req, {
       integrationId: c.id,
       action: 'platform.integration_updated',
       entityType: 'IntegrationClient',
       entityId: c.id,
-      metadata: { fields: Object.keys(body), ...(body.status ? { status: body.status } : {}) },
+      metadata: { fields: Object.keys(body), ...(body.status ? { status: body.status } : {}), ...(sessionsRevoked ? { sessionsRevoked } : {}) },
     }));
     return u;
   });

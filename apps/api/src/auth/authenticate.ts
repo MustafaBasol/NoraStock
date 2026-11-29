@@ -6,6 +6,16 @@ import type { AuthRequest } from './types.js';
 
 export const API_KEY_PREFIX = 'nsk_';
 
+/** Allowed API key scopes. [] = full role permissions; 'read' (without 'write') = GET/HEAD only. */
+export const API_KEY_SCOPES = ['read', 'write'] as const;
+const SAFE_METHODS = new Set(['GET', 'HEAD']);
+
+/** true when an API key with these scopes may call `method`. */
+export function apiKeyScopeAllows(scopes: readonly string[], method: string): boolean {
+  const readOnly = scopes.includes('read') && !scopes.includes('write');
+  return !readOnly || SAFE_METHODS.has(method.toUpperCase());
+}
+
 function bearer(req: AuthRequest): string | null {
   const h = req.headers.authorization;
   if (typeof h !== 'string' || !h.startsWith('Bearer ')) return null;
@@ -41,7 +51,13 @@ export async function authenticate(req: AuthRequest, res: Response, next: NextFu
   }
   try {
     if (token.startsWith(API_KEY_PREFIX)) {
-      if (await authenticateApiKey(req, token)) return next();
+      if (await authenticateApiKey(req, token)) {
+        if (!apiKeyScopeAllows(req.user!.apiKey!.scopes, req.method)) {
+          res.status(403).json({ error: 'API key scope does not permit this request', code: 'API_KEY_SCOPE_DENIED' });
+          return;
+        }
+        return next();
+      }
       res.status(401).json({ error: 'Invalid API key', code: 'INVALID_API_KEY' });
       return;
     }
@@ -54,6 +70,14 @@ export async function authenticate(req: AuthRequest, res: Response, next: NextFu
     if (!session || session.userId !== claims.sub || session.revokedAt || session.expiresAt < new Date() || !session.user.isActive) {
       res.status(401).json({ error: 'Session is no longer valid', code: 'SESSION_INVALID' });
       return;
+    }
+    // A session issued by an integration dies with the integration (suspension/disable): no grace until expiry.
+    if (session.integrationId) {
+      const client = await prisma.integrationClient.findUnique({ where: { id: session.integrationId }, select: { status: true } });
+      if (!client || client.status !== 'ACTIVE') {
+        res.status(401).json({ error: 'Session is no longer valid', code: 'SESSION_INVALID' });
+        return;
+      }
     }
     req.user = {
       id: session.user.id,

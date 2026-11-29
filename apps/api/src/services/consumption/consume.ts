@@ -10,6 +10,9 @@ import { writeAuditLogInTx } from '../../audit/auditLog.js';
 import { enqueueOutboxEvent } from '../../integration/outbox.js';
 import { StockError, aggregateRequirements, evaluateRequirements, lockItems, requestHash, toSummary, withIdempotency, type Actor, type Requirement } from './common.js';
 
+/** Upper bound for any single stock-movement quantity. */
+export const MAX_MOVEMENT_QUANTITY = 1e9;
+
 export type LineInput = { itemId: string; quantity: number };
 
 export type RequirementSource = {
@@ -33,6 +36,9 @@ export async function expandRequirements(tx: Tx, siteId: string, src: Requiremen
   });
   if (!kit) throw new StockError(404, 'KIT_NOT_FOUND', 'Consumption kit not found', {});
   const mult = src.kitQuantity ?? 1;
+  if (!Number.isFinite(mult) || mult <= 0 || kit.lines.some((l) => l.quantity * mult > MAX_MOVEMENT_QUANTITY)) {
+    throw new StockError(400, 'INVENTORY_QUANTITY_INVALID', `Quantities must be positive and at most ${MAX_MOVEMENT_QUANTITY}`, {});
+  }
   return { requirements: aggregateRequirements(kit.lines.map((l) => ({ itemId: l.itemId, quantity: l.quantity * mult }))), kitId: kit.id };
 }
 

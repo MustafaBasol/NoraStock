@@ -35,12 +35,15 @@ const router = Router();
 
 // ── rate limiters (in-memory, single process) ───────────────────────────────
 const loginLimiter = createRateLimiter({ max: 10, windowMs: 15 * 60_000 });
+/** Per-IP budget of FAILED logins across all emails (credential stuffing / email spraying). */
+const loginIpLimiter = createRateLimiter({ max: 50, windowMs: 15 * 60_000 });
 const signupLimiter = createRateLimiter({ max: 20, windowMs: 60 * 60_000 });
 const resetLimiter = createRateLimiter({ max: 10, windowMs: 60 * 60_000 });
 
 /** Test hook: clear all auth rate limiters. */
 export function __resetAuthRateLimiters(): void {
   loginLimiter.clear();
+  loginIpLimiter.clear();
   signupLimiter.clear();
   resetLimiter.clear();
 }
@@ -90,6 +93,9 @@ const signupSchema = z.object({
 router.post('/auth/signup', async (req: AuthRequest, res) => {
   if (config.ALLOW_SELF_SIGNUP !== 'true') throw new HttpError(403, 'SIGNUP_DISABLED', 'Self-service sign-up is disabled');
   const body = parse(signupSchema, req.body);
+  // L2: the 409 EMAIL_TAKEN response is kept for UX (the account-enumeration oracle is accepted), but every signup
+  // attempt — including those that end in EMAIL_TAKEN — counts against this per-IP budget (20/hour), so the oracle
+  // cannot be used to mass-enumerate addresses.
   if (signupLimiter.isBlocked(ipOf(req))) return tooMany(res, signupLimiter.retryAfterSeconds(ipOf(req)));
   signupLimiter.hit(ipOf(req));
   if (isReservedEmail(body.email)) throw badRequest('EMAIL_NOT_ALLOWED', 'This email address cannot be used');
@@ -129,12 +135,14 @@ router.post('/auth/login', async (req: AuthRequest, res) => {
   const body = parse(loginSchema, req.body);
   const key = `${body.email}|${ipOf(req)}`;
   if (loginLimiter.isBlocked(key)) return tooMany(res, loginLimiter.retryAfterSeconds(key));
+  if (loginIpLimiter.isBlocked(ipOf(req))) return tooMany(res, loginIpLimiter.retryAfterSeconds(ipOf(req)));
   const user = await prisma.user.findUnique({ where: { email: body.email } });
   // Federated / service / password-less accounts can never use password login.
   const eligible = !!user && user.isActive && !!user.passwordHash && !isFederatedEmail(user.email);
   const ok = await verifyPassword(body.password, eligible ? user.passwordHash! : DUMMY_HASH);
   if (!user || !eligible || !ok) {
     loginLimiter.hit(key);
+    loginIpLimiter.hit(ipOf(req));
     void writeAuditLog({ ...auditFromRequest(req), actorUserId: user?.id ?? null, action: 'auth.login_failed', entityType: 'User', entityId: user?.id ?? null });
     throw unauthorized('INVALID_CREDENTIALS', 'Invalid email or password');
   }

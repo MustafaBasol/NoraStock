@@ -2,22 +2,20 @@
  * KVKK/GDPR erasure of an opaque subject reference under APPEND-ONLY ledgers.
  *
  * InventoryCustodyEvent (and AuditLog/InventoryTransaction) reject UPDATE and
- * DELETE by trigger, and the only bypass (`norastock.ledger_purge`) allows
- * DELETE only — erasing a ref by nulling it is therefore impossible, and
- * deleting custody events would destroy recall/traceability evidence.
- * Chosen approach (crypto-shredding-by-redaction): the erasure is RECORDED as
- * an InboxEvent(eventType 'subject.erased', resultRef = sha256(subjectRef),
- * organizationId = scoped org or NULL = every org linked to the integration)
- * and EVERY reader/exporter of `subjectRef` must pass it through
+ * DELETE by trigger, so erasing a ref by nulling it is impossible and deleting
+ * custody events would destroy recall/traceability evidence. Approach
+ * (crypto-shredding-by-redaction): each erasure is RECORDED as a row of the
+ * dedicated `SubjectErasure(organizationId, subjectHash, integrationId)` table
+ * (unique per organization+hash, so recording is idempotent) and EVERY
+ * reader/exporter of `subjectRef` passes it through
  * `redactSubjectRef(ref, await loadErasedSubjectHashes(organizationId))`,
- * returning null for erased refs. The raw ref stays in the append-only row
- * (opaque, pseudonymous, no identity) but is never served again; the hash
- * lookup is the only thing the erasure record contains.
- * Recommended hardening (schema change, see report): a dedicated
- * `SubjectErasure(organizationId, subjectHash, erasedAt)` table with an index.
+ * which returns null for erased refs. The raw ref stays in the append-only row
+ * (opaque, pseudonymous, no identity) but is never served again.
+ * An erasure without an organization scope fans out to every organization
+ * linked to the integration (one row per organization).
  */
 import { createHash } from 'node:crypto';
-import prisma from '../db.js';
+import prisma, { type Tx } from '../db.js';
 
 export const SUBJECT_ERASED_EVENT = 'subject.erased';
 
@@ -25,22 +23,33 @@ export function hashSubjectRef(subjectRef: string): string {
   return createHash('sha256').update(`subject:${subjectRef}`).digest('hex');
 }
 
-export async function loadErasedSubjectHashes(organizationId: string): Promise<Set<string>> {
-  const links = await prisma.integrationTenantLink.findMany({ where: { organizationId }, select: { integrationId: true } });
-  const rows = await prisma.inboxEvent.findMany({
-    where: {
-      eventType: SUBJECT_ERASED_EVENT,
-      status: 'PROCESSED',
-      resultRef: { not: null },
-      OR: [{ organizationId }, { organizationId: null, integrationId: { in: links.map((l) => l.integrationId) } }],
-    },
-    select: { resultRef: true },
+/** Idempotently record an erasure for each organization id. Returns the number of NEW rows. */
+export async function recordSubjectErasure(organizationIds: readonly string[], subjectRef: string, integrationId: string | null, db: Pick<Tx, 'subjectErasure'> = prisma): Promise<number> {
+  if (organizationIds.length === 0) return 0;
+  const subjectHash = hashSubjectRef(subjectRef);
+  const res = await db.subjectErasure.createMany({
+    data: organizationIds.map((organizationId) => ({ organizationId, subjectHash, integrationId })),
+    skipDuplicates: true,
   });
-  return new Set(rows.map((r) => r.resultRef!));
+  return res.count;
+}
+
+export async function loadErasedSubjectHashes(organizationId: string): Promise<Set<string>> {
+  const rows = await prisma.subjectErasure.findMany({ where: { organizationId }, select: { subjectHash: true } });
+  return new Set(rows.map((r) => r.subjectHash));
 }
 
 /** null for an erased (or empty) ref. Apply in every read, export and webhook projection of subjectRef. */
 export function redactSubjectRef(subjectRef: string | null | undefined, erased: ReadonlySet<string>): string | null {
   if (!subjectRef) return null;
   return erased.has(hashSubjectRef(subjectRef)) ? null : subjectRef;
+}
+
+export async function isSubjectErased(organizationId: string, subjectRef: string | null | undefined): Promise<boolean> {
+  if (!subjectRef) return false;
+  const row = await prisma.subjectErasure.findUnique({
+    where: { organizationId_subjectHash: { organizationId, subjectHash: hashSubjectRef(subjectRef) } },
+    select: { id: true },
+  });
+  return row !== null;
 }

@@ -17,6 +17,7 @@ import { getParam } from '../utils/helpers.js';
 import { mayViewSubjectLinkage } from '../permissions/inventoryPermissions.js';
 import { writeAuditLogInTx } from '../services/inventory/custodyAudit.js';
 import { enqueueOutboxEvent } from '../integration/outbox.js';
+import { loadErasedSubjectHashes, redactSubjectRef } from '../integration/subjectErasure.js';
 import { safeErrorFields } from '../utils/safeError.js';
 
 const router = express.Router();
@@ -45,7 +46,7 @@ router.post(
   '/inventory/recall/lookup',
   requireInventoryProPermission('inventory.read'),
   async (req: AuthRequest, res: Response) => {
-    const { siteId, role } = inventoryContext(req);
+    const { siteId, role, organizationId } = inventoryContext(req);
 
     if (!mayViewSubjectLinkage(role)) {
       return res.status(403).json({
@@ -88,8 +89,18 @@ router.post(
 
       // Opaque linkage is returned as stored (nothing to resolve or withhold: NoraStock cannot map a subjectRef to a person, and
       // every row is already site-scoped). A consume carrying no linkage at all is not a recall-relevant application record.
-      const linkedEvents = consumeEvents.filter((e) => e.subjectRef || e.externalRefId || e.externalGroupRef || e.externalVisitRef);
-      const withheldSubjectLinkageCount = 0;
+      // SEC (KVKK): events whose subjectRef was erased are withheld entirely (all external* refs may identify the same subject)
+      // and counted in withheldSubjectLinkageCount.
+      const erased = await loadErasedSubjectHashes(organizationId);
+      let withheldSubjectLinkageCount = 0;
+      const linkedEvents = consumeEvents.filter((e) => {
+        if (!(e.subjectRef || e.externalRefId || e.externalGroupRef || e.externalVisitRef)) return false;
+        if (e.subjectRef && redactSubjectRef(e.subjectRef, erased) === null) {
+          withheldSubjectLinkageCount += 1;
+          return false;
+        }
+        return true;
+      });
 
       const affectedSubjects = linkedEvents.map((e) => ({
         subjectRef: e.subjectRef,

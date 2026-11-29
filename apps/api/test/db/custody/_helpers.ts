@@ -3,6 +3,7 @@ import type { StockRole } from '@prisma/client';
 import prisma from '../../../src/db.js';
 import { createMember, createOrganization, createSite } from '../../support/factories.js';
 import { createIntegration } from '../integration/helpers.js';
+import { linkAllSites } from '../../support/integrationLinks.js';
 
 export { prisma };
 
@@ -97,9 +98,10 @@ export const withSite = (w: World) => ({ 'x-site-id': w.siteId });
 /** Links an ACTIVE integration (with a webhook URL) to the org so outbox rows are produced. */
 export async function linkIntegration(orgId: string) {
   const integ = await createIntegration({ webhookUrl: 'https://noramedi.test/hook', webhookSecret: 'secret' });
-  await prisma.integrationTenantLink.create({
+  const tl = await prisma.integrationTenantLink.create({
     data: { integrationId: integ.id, organizationId: orgId, externalOrganizationId: `ext-${randomUUID().slice(0, 8)}`, status: 'ACTIVE' } as never,
   });
+  await linkAllSites(integ.id, tl.id, orgId);
   return integ;
 }
 

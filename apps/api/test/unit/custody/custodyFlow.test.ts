@@ -1196,7 +1196,8 @@ test('acceptHandover sets the ACCEPTING ACTOR as custodian (self-accept) — the
   const fnStart = serviceSrc.indexOf('export async function acceptHandover(');
   const fnEnd = serviceSrc.indexOf('\n// ── RETURN', fnStart);
   const body = serviceSrc.slice(fnStart, fnEnd);
-  assert.match(body, /applyTransition\(tx, args, id, 'HANDOVER', \{ location: 'PRACTITIONER', custodianUserId: args\.actorUserId \}\)/);
+  assert.match(body, /applyTransition\(tx, args, id, 'HANDOVER', \{ location: 'PRACTITIONER', custodianUserId: args\.actorUserId \}[,)]/);
+  assert.match(body, /pendingAcceptanceForUserId !== args\.actorUserId/, 'only the intended recipient of an IN_TRANSIT parcel may accept');
 });
 
 test('Layer 1 (initiate): handoverToPractitioner/applyMovementOrSplit require the TARGET to hold inventory.handover.receive BEFORE the parcel ever reaches IN_TRANSIT (pendingAcceptanceForUserId), which is acceptHandover\'s only precondition', () => {

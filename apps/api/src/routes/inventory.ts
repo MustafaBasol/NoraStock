@@ -34,6 +34,8 @@ import { writeAuditLogInTx, auditFromRequest } from '../audit/auditLog.js';
 import { enqueueOutboxEvent } from '../integration/outbox.js';
 import { enqueueLowStockEvent, notifyLowStock } from '../services/inventory/inventoryAlerts.js';
 import { safeErrorFields } from '../utils/safeError.js';
+import { MAX_MOVEMENT_QUANTITY } from '../services/consumption/consume.js';
+import { reservedByItem } from '../services/consumption/common.js';
 import { logger } from '../logger.js';
 import {
   resolveSort,
@@ -491,6 +493,16 @@ router.post('/inventory', requireInventoryPermission('inventory.product.manage')
     return res.status(400).json({ error: 'name, category, and unit are required', code: 'INVENTORY_ITEM_FIELDS_REQUIRED' });
   }
 
+  // SEC: opening stock / minimum / unit cost must be finite, non-negative and bounded (a negative opening stock would
+  // bypass every guarded decrement; the opening ledger row below is written whenever currentStock > 0, as in NoraMedi).
+  for (const [field, v] of [['currentStock', currentStock], ['minimumStock', minimumStock], ['unitCost', unitCost]] as const) {
+    if (v === undefined || v === null || v === '') continue;
+    const n = Number(v);
+    if (!Number.isFinite(n) || n < 0 || n > MAX_MOVEMENT_QUANTITY) {
+      return res.status(400).json({ error: `${field} must be a non-negative number of at most ${MAX_MOVEMENT_QUANTITY}`, code: 'INVENTORY_QUANTITY_INVALID' });
+    }
+  }
+
   // NoraStock addition: optional maximumStock (column exists). Absent/null = unset.
   let maximumStock: number | null = null;
   if (body.maximumStock !== undefined && body.maximumStock !== null) {
@@ -535,7 +547,7 @@ router.post('/inventory', requireInventoryPermission('inventory.product.manage')
       });
     }
     const parsedQuantity = Number(openingBatchRaw.quantity);
-    if (!Number.isFinite(parsedQuantity) || parsedQuantity <= 0) {
+    if (!Number.isFinite(parsedQuantity) || parsedQuantity <= 0 || parsedQuantity > MAX_MOVEMENT_QUANTITY) {
       return res.status(400).json({
         error: 'openingBatch.quantity must be a positive number',
         code: 'INVENTORY_QUANTITY_INVALID',
@@ -759,6 +771,9 @@ router.put('/inventory/:id', requireInventoryPermission('inventory.product.manag
   const { organizationId, siteId, role } = inventoryContext(req);
   const body = (req.body ?? {}) as Record<string, any>;
   const { name, category, unit, minimumStock, unitCost, supplier, barcode, notes, isActive } = body;
+  if (unitCost != null && unitCost !== '' && (!Number.isFinite(Number(unitCost)) || Number(unitCost) < 0 || Number(unitCost) > MAX_MOVEMENT_QUANTITY)) {
+    return res.status(400).json({ error: 'unitCost must be a non-negative number', code: 'INVENTORY_UNIT_COST_INVALID' });
+  }
   // EPIC-05-UX-CONV-001 — `Boolean("false") === true`, so the lifecycle flag is a strict boolean.
   if (isActive !== undefined && isActive !== null && typeof isActive !== 'boolean') {
     return res.status(400).json({ error: 'isActive must be a boolean', code: 'INVENTORY_ITEM_ACTIVE_INVALID' });
@@ -1000,6 +1015,7 @@ router.put('/inventory/:id', requireInventoryPermission('inventory.product.manag
 
 // ── POST /inventory/:id/transactions ─────────────────────────────────────────
 class InsufficientStockError extends Error {}
+class StockReservedError extends Error {}
 class AdjustmentUnitUnsupportedError extends Error {}
 /**
  * US-05.1's DoD requires that, for a lot/serial-tracked item, the sum of its
@@ -1083,8 +1099,11 @@ router.post('/inventory/:id/transactions', requireInventoryPermission('inventory
   }
 
   const qty = Number(quantity);
-  if (!isValidQuantity(qty)) {
-    return res.status(400).json({ error: 'quantity must be a positive number', code: 'INVENTORY_QUANTITY_INVALID' });
+  if (!isValidQuantity(qty) || qty > MAX_MOVEMENT_QUANTITY) {
+    return res.status(400).json({ error: `quantity must be a positive number of at most ${MAX_MOVEMENT_QUANTITY}`, code: 'INVENTORY_QUANTITY_INVALID' });
+  }
+  if (unitCost != null && unitCost !== '' && (!Number.isFinite(Number(unitCost)) || Number(unitCost) < 0 || Number(unitCost) > MAX_MOVEMENT_QUANTITY)) {
+    return res.status(400).json({ error: 'unitCost must be a non-negative number', code: 'INVENTORY_UNIT_COST_INVALID' });
   }
 
   const txType = String(type) as 'in' | 'out' | 'adjustment';
@@ -1416,12 +1435,18 @@ router.post('/inventory/:id/transactions', requireInventoryPermission('inventory
         }
 
         if (txType === 'out') {
-          // Guarded atomic decrement: two concurrent depletions cannot both succeed.
+          // Guarded atomic decrement: two concurrent depletions cannot both succeed. SEC: stock promised to ACTIVE unexpired
+          // reservations is not available to a native 'out' (the item row is FOR UPDATE-locked and reservations are created under
+          // the same lock, so `reserved` cannot change under this write). Adjustments stay allowed (managerial correction).
+          const reserved = (await reservedByItem(tx, siteId, [id], new Date())).get(id) ?? 0;
           const updateResult = await tx.inventoryItem.updateMany({
-            where: { id, siteId, currentStock: { gte: quantityInBaseUnit } },
+            where: { id, siteId, currentStock: { gte: quantityInBaseUnit + reserved } },
             data: { currentStock: { decrement: quantityInBaseUnit } },
           });
-          if (updateResult.count !== 1) throw new InsufficientStockError();
+          if (updateResult.count !== 1) {
+            if (reserved > 0 && item.currentStock >= quantityInBaseUnit) throw new StockReservedError();
+            throw new InsufficientStockError();
+          }
         } else {
           await tx.inventoryItem.update({ where: { id }, data: { currentStock: quantityInBaseUnit } });
         }
@@ -1526,6 +1551,9 @@ router.post('/inventory/:id/transactions', requireInventoryPermission('inventory
   } catch (err) {
     if (err instanceof InsufficientStockError) {
       return res.status(400).json({ error: 'Insufficient stock for this transaction', code: 'INVENTORY_INSUFFICIENT_STOCK' });
+    }
+    if (err instanceof StockReservedError) {
+      return res.status(400).json({ error: 'The requested quantity is reserved by active reservations', code: 'INVENTORY_STOCK_RESERVED' });
     }
     if (err instanceof TrackedItemGenericMovementError) {
       return res.status(400).json({

@@ -11,7 +11,7 @@ import { parse, queryString } from '../http/validate.js';
 import { inventoryPermissionsForRole } from '../permissions/inventoryPermissions.js';
 import { resolveFeatures } from '../entitlements/entitlements.js';
 import { accessibleSites } from '../tenancy/context.js';
-import { ADMIN_ROLES, requireOrgAccess, sessionPrincipal } from './common.js';
+import { ADMIN_ROLES, requireNativeSession, requireOrgAccess, sessionPrincipal } from './common.js';
 import { clampLimit, decodeCursor, encodeCursor, INDUSTRIES } from './helpers.js';
 import { createOrganizationWithOwner } from './organizationFactory.js';
 
@@ -86,6 +86,7 @@ const patchSchema = z
   .refine((v) => Object.keys(v).length > 0, { message: 'Nothing to update' });
 
 router.patch('/organizations/:id', async (req: AuthRequest, res) => {
+  requireNativeSession(req);
   const ctx = await requireOrgAccess(req, ADMIN_ROLES);
   const body = parse(patchSchema, req.body);
   const { settings, ...rest } = body;
@@ -146,6 +147,7 @@ router.get('/organizations/:id/audit-logs', async (req: AuthRequest, res) => {
 });
 
 router.post('/organizations/:id/close', async (req: AuthRequest, res) => {
+  requireNativeSession(req);
   const ctx = await requireOrgAccess(req, ['OWNER']);
   const body = parse(z.object({ confirmSlug: z.string().optional() }), req.body ?? {});
   const org = await prisma.organization.findUniqueOrThrow({ where: { id: ctx.organizationId } });

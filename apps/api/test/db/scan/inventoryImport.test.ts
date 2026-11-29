@@ -8,6 +8,7 @@ import { randomUUID } from 'node:crypto';
 import { prisma, resetDatabase } from '../../support/db.js';
 import { createMember, createOrganization, createSite, createTenantWithRoles } from '../../support/factories.js';
 import { api } from './_app.js';
+import { linkAllSites } from '../../support/integrationLinks.js';
 
 const BASE = '/api/v1/inventory/import';
 const HEADERS = ['name', 'category', 'unit', 'trackingType', 'openingStock', 'minimumStock', 'unitCost', 'supplier', 'barcode', 'gtin', 'lotNumber', 'manufactureDate', 'expiryDate', 'serialNumber', 'notes'];
@@ -91,7 +92,8 @@ describe('inventory import', () => {
     const integration = await prisma.integrationClient.create({
       data: { kind: 'NORAMEDI', name: 'nm', issuer: `iss-${randomUUID()}`, status: 'ACTIVE', webhookUrl: 'https://example.invalid/hook' },
     });
-    await prisma.integrationTenantLink.create({ data: { integrationId: integration.id, externalOrganizationId: 'x', organizationId: t.orgId, status: 'ACTIVE' } });
+    const tl = await prisma.integrationTenantLink.create({ data: { integrationId: integration.id, externalOrganizationId: 'x', organizationId: t.orgId, status: 'ACTIVE' } });
+    await linkAllSites(integration.id, tl.id, t.orgId);
 
     const buf = await workbook([
       { name: 'Gloves', category: 'consumable', unit: 'box', trackingType: 'QUANTITY', openingStock: 10, minimumStock: 2, unitCost: 15, supplier: 'ACME' },

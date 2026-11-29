@@ -18,6 +18,7 @@ import type { AuthRequest } from '../auth/types.js';
 import { requireInventoryProPermission, inventoryContext } from '../middleware/inventoryAuth.js';
 import { requireInventoryProScope, inventoryReadScope, scopeSiteIds } from '../services/inventory/aggregateScope.js';
 import { getParam } from '../utils/helpers.js';
+import { projectInventoryCost } from '../permissions/inventoryPermissions.js';
 import { safeErrorFields } from '../utils/safeError.js';
 import { writeAuditLogInTx } from '../services/inventory/custodyAudit.js';
 import { enqueueOutboxEvent } from '../integration/outbox.js';
@@ -272,7 +273,7 @@ router.get(
   requireInventoryProPermission('inventory.read'),
   async (req: AuthRequest, res: Response) => {
     const itemId = getParam(req, 'itemId');
-    const { siteId } = inventoryContext(req);
+    const { siteId, role, permissions } = inventoryContext(req);
 
     try {
       const item = await prisma.inventoryItem.findFirst({ where: { id: itemId, siteId } });
@@ -282,7 +283,17 @@ router.get(
       const ordered = orderBatchesFefo(batches);
       const now = new Date();
 
-      res.json(ordered.map((b) => withFlags(b, now)));
+      // SEC (NoraStock hardening; NoraMedi returns whole rows to every inventory.read role): batch unitCost needs
+      // inventory.cost.read, expiry data needs inventory.expiry.read (consistent with the /batches/expiring family).
+      const canReadExpiry = permissions.has('inventory.expiry.read');
+      res.json(
+        ordered.map((b) => {
+          const row = projectInventoryCost(withFlags(b, now), role);
+          if (canReadExpiry) return row;
+          const { expiryDate: _e, manufactureDate: _m, isExpired: _x, isExpiringSoon: _s, ...rest } = row;
+          return rest;
+        }),
+      );
     } catch (err) {
       console.error('Inventory batches list error:', safeErrorFields(err));
       res.status(500).json({ error: 'Failed to fetch batches' });
@@ -310,7 +321,7 @@ router.get(
   requireInventoryProPermission('inventory.read'),
   async (req: AuthRequest, res: Response) => {
     const itemId = getParam(req, 'itemId');
-    const { siteId } = inventoryContext(req);
+    const { siteId, permissions } = inventoryContext(req);
     const actorUserId = req.user!.id;
 
     try {
@@ -343,7 +354,7 @@ router.get(
               batchId: recommended.id,
               lotNo: recommended.lotNo,
               serialNo: recommended.serialNo,
-              expiryDate: recommended.expiryDate,
+              expiryDate: permissions.has('inventory.expiry.read') ? recommended.expiryDate : null,
               quantity: recommended.quantity,
             }
           : null,
@@ -383,8 +394,11 @@ router.post(
     } = req.body ?? {};
 
     const qty = Number(quantity);
-    if (!Number.isFinite(qty) || qty <= 0) {
-      return res.status(400).json({ error: 'quantity must be a positive number', code: 'INVENTORY_QUANTITY_INVALID' });
+    if (!Number.isFinite(qty) || qty <= 0 || qty > 1e9) {
+      return res.status(400).json({ error: 'quantity must be a positive number of at most 1e9', code: 'INVENTORY_QUANTITY_INVALID' });
+    }
+    if (unitCost != null && unitCost !== '' && (!Number.isFinite(Number(unitCost)) || Number(unitCost) < 0 || Number(unitCost) > 1e9)) {
+      return res.status(400).json({ error: 'unitCost must be a non-negative number', code: 'INVENTORY_UNIT_COST_INVALID' });
     }
     const parsedExpiryDate = expiryDate ? new Date(expiryDate) : null;
     if (expiryDate && Number.isNaN(parsedExpiryDate?.getTime())) {

@@ -19,11 +19,20 @@ export type OutboxInput = {
 
 /**
  * Fan-out: one row per ACTIVE integration linked to the organization that has
- * a webhook URL. No linked integration → nothing is enqueued (standalone tenants).
+ * a webhook URL; when the event has a `siteId`, only integrations linked to that site. No linked integration → nothing is enqueued (standalone tenants).
  */
 export async function enqueueOutboxEvent(tx: Tx, input: OutboxInput): Promise<number> {
   const links = await tx.integrationTenantLink.findMany({
-    where: { organizationId: input.organizationId, status: 'ACTIVE', integration: { status: 'ACTIVE', webhookUrl: { not: null } } },
+    where: {
+      organizationId: input.organizationId,
+      status: 'ACTIVE',
+      integration: {
+        status: 'ACTIVE',
+        webhookUrl: { not: null },
+        // Site-scoped events only reach integrations that are linked to THAT site (not every integration of the tenant).
+        ...(input.siteId ? { siteLinks: { some: { siteId: input.siteId } } } : {}),
+      },
+    },
     select: { integrationId: true },
   });
   for (const link of links) {

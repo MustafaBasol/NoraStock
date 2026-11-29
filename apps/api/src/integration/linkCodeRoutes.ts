@@ -1,6 +1,6 @@
 /**
  * Authenticated /api/v1 routes: link an EXISTING organization to an
- * integration (one-time code), list/suspend integrations. OWNER only —
+ * integration (one-time code), list/suspend/resume integrations. OWNER only —
  * deliberately NOT available to federated sessions (an integration must not
  * be able to authorize further integrations) or API keys.
  */
@@ -12,6 +12,7 @@ import { resolveOrganization } from '../tenancy/context.js';
 import { forbidden, notFound } from '../http/errors.js';
 import { getParam } from '../http/validate.js';
 import { writeAuditLog, auditFromRequest } from '../audit/auditLog.js';
+import { resumeTenantLink, suspendTenantLink } from './linkLifecycle.js';
 
 const router = Router();
 export const LINK_CODE_TTL_HOURS = 24;
@@ -73,16 +74,23 @@ router.post(
   wrap(async (req, res) => {
     const ctx = await requireOwner(req);
     const integrationId = getParam(req, 'integrationId');
-    const updated = await prisma.integrationTenantLink.updateMany({
-      where: { organizationId: ctx.organizationId, integrationId },
-      data: { status: 'SUSPENDED' },
-    });
-    if (updated.count === 0) throw notFound('INTEGRATION_NOT_LINKED', 'Integration is not linked to this organization');
-    // Federated sessions of this integration in this organization stop working immediately.
-    const memberUserIds = (await prisma.membership.findMany({ where: { organizationId: ctx.organizationId }, select: { userId: true } })).map((m) => m.userId);
-    await prisma.authSession.updateMany({ where: { integrationId, kind: 'FEDERATED', revokedAt: null, userId: { in: memberUserIds } }, data: { revokedAt: new Date() } });
-    await writeAuditLog({ ...auditFromRequest(req), organizationId: ctx.organizationId, action: 'integration.link.suspended', entityType: 'IntegrationTenantLink', entityId: integrationId });
+    // Link → SUSPENDED, ALL sessions (FEDERATED and DELEGATED) of the integration held by this organization's members
+    // revoked, federated memberships DISABLED (audited per membership).
+    const out = await suspendTenantLink(ctx.organizationId, integrationId, auditFromRequest(req));
+    if (!out.found) throw notFound('INTEGRATION_NOT_LINKED', 'Integration is not linked to this organization');
     res.json({ integrationId, status: 'SUSPENDED' });
+  }),
+);
+
+/** Explicit, audited reactivation. Federated memberships re-enable on the user's next successful exchange. */
+router.post(
+  '/organizations/:id/integrations/:integrationId/resume',
+  wrap(async (req, res) => {
+    const ctx = await requireOwner(req);
+    const integrationId = getParam(req, 'integrationId');
+    const found = await resumeTenantLink(ctx.organizationId, integrationId, auditFromRequest(req));
+    if (!found) throw notFound('INTEGRATION_NOT_LINKED', 'Integration is not linked to this organization');
+    res.json({ integrationId, status: 'ACTIVE' });
   }),
 );
 

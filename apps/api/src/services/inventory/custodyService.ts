@@ -58,6 +58,7 @@ import {
   type CustodyEventType,
   type CustodyTransitionErrorCode,
 } from './custodyStateMachine.js';
+import { loadErasedSubjectHashes, redactSubjectRef } from '../../integration/subjectErasure.js';
 import { custodyHistoryWhere, type CustodyHistoryScope } from './custodyHistoryVisibility.js';
 import { normalizeLinkageRefs, validateLinkageShape, type LinkageField } from './custodyLinkageVisibility.js';
 import { notifyCustodyAssignment, type CustodyAssignmentKind } from './custodyNotifications.js';
@@ -130,6 +131,8 @@ export type CustodyActorContext = {
 export type CustodyServiceErrorCode =
   | CustodyTransitionErrorCode
   | 'CUSTODY_RECORD_NOT_FOUND'
+  | 'CUSTODY_STATE_CHANGED'
+  | 'INSUFFICIENT_PERMISSION'
   | 'ITEM_NOT_FOUND'
   | 'BATCH_NOT_FOUND'
   | 'INSUFFICIENT_CUSTODY_QUANTITY'
@@ -3526,7 +3529,16 @@ export async function acceptHandover(args: CustodyActorContext & {
 }): Promise<CustodyMutationResult[]> {
   return runBatch(args.custodyRecordIds, (id) =>
     prisma.$transaction((tx) =>
-      applyTransition(tx, args, id, 'HANDOVER', { location: 'PRACTITIONER', custodianUserId: args.actorUserId }),
+      applyTransition(tx, args, id, 'HANDOVER', { location: 'PRACTITIONER', custodianUserId: args.actorUserId }, {
+        // SEC (NoraStock hardening; pre-existing NoraMedi gap): only the INTENDED recipient may accept, and only a
+        // parcel that is actually IN_TRANSIT. The generic holder check is a no-op for RETURN_PENDING (no individual
+        // custodian) and would let any handover-permitted actor "accept" a pending return into their own custody.
+        precondition: (row) => {
+          if (row.location !== 'IN_TRANSIT' || row.pendingAcceptanceForUserId !== args.actorUserId) {
+            throw new CustodyServiceError('NOT_HOLDER', 'This parcel is not awaiting your acceptance', 409);
+          }
+        },
+      }),
     ),
   );
 }
@@ -3560,6 +3572,7 @@ export async function returnCustody(args: CustodyActorContext & {
         select: { location: true },
       });
       if (!peek) throw new CustodyServiceError('CUSTODY_RECORD_NOT_FOUND', 'Custody record not found in this site', 404);
+      const peekedLocation = peek.location;
 
       const to: { location: CustodyLocation; custodianUserId: string | null } =
         peek.location === 'RETURN_PENDING'
@@ -3570,6 +3583,17 @@ export async function returnCustody(args: CustodyActorContext & {
         reason: args.reason,
         isOverride: args.isOverride,
         overrideReason: args.overrideReason,
+        // SEC: the leg is authorised from the LOCKED row, in the service (not only at the route): the warehouse
+        // receipt leg needs inventory.return.receive, the initiating leg needs inventory.return.create.
+        precondition: (row) => {
+          if (row.location !== peekedLocation) {
+            throw new CustodyServiceError('CUSTODY_STATE_CHANGED', 'Custody record changed concurrently; retry', 409);
+          }
+          const needed = row.location === 'RETURN_PENDING' ? 'inventory.return.receive' : 'inventory.return.create';
+          if (!args.actorPermissions.has(needed)) {
+            throw new CustodyServiceError('INSUFFICIENT_PERMISSION', `This action requires ${needed}`, 403);
+          }
+        },
       });
     }),
   );
@@ -4365,7 +4389,29 @@ export async function locateParcel(args: {
     },
   });
 
-  return { record, events };
+  if (!args.includeSubjectLinkage || events.length === 0) return { record, events };
+
+  // SEC (KVKK): an erased subject reference is never served again. Every linkage field of an event whose subjectRef was
+  // erased is nulled (the external* refs can identify the same subject).
+  const organizationId =
+    args.organizationId ?? (await prisma.site.findUnique({ where: { id: args.siteId }, select: { organizationId: true } }))?.organizationId;
+  if (!organizationId) return { record, events };
+  const erased = await loadErasedSubjectHashes(organizationId);
+  if (erased.size === 0) return { record, events };
+  const redacted = events.map((e) => {
+    const ev = e as typeof e & Partial<Record<LinkageField, string | null>>;
+    if (!ev.subjectRef || redactSubjectRef(ev.subjectRef, erased) !== null) return e;
+    return {
+      ...e,
+      subjectRef: null,
+      externalSource: null,
+      externalRefType: null,
+      externalRefId: null,
+      externalGroupRef: null,
+      externalVisitRef: null,
+    };
+  });
+  return { record, events: redacted as typeof events };
 }
 
 // ══ EPIC-05-TRACE-UNIT-001-R5 ════════════════════════════════════════════

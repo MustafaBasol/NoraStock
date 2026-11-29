@@ -20,7 +20,7 @@ import { randomToken, sha256 } from '../lib/crypto.js';
 import { badRequest, forbidden, HttpError, notFound, unauthorized } from '../http/errors.js';
 import { getParam, parse } from '../http/validate.js';
 import { canGrantRole } from '../permissions/roles.js';
-import { ADMIN_ROLES, requireOrgAccess, setRefreshCookie, toSessionUser } from './common.js';
+import { ADMIN_ROLES, requireNativeSession, requireOrgAccess, setRefreshCookie, toSessionUser } from './common.js';
 import { emailSchema, isFederatedEmail, isReservedEmail, maskEmail } from './helpers.js';
 import { sendMail } from './mail.js';
 import { assertGrantableSiteRoles, assertSitesInOrganization, isOrgWideRole, lockOrganization, replaceSiteAccess } from './membershipOps.js';
@@ -36,6 +36,7 @@ const createSchema = z.object({
 });
 
 router.post('/organizations/:id/invitations', authenticate, async (req: AuthRequest, res) => {
+  requireNativeSession(req);
   const ctx = await requireOrgAccess(req, ADMIN_ROLES);
   const body = parse(createSchema, req.body);
   if (isReservedEmail(body.email)) throw badRequest('EMAIL_NOT_ALLOWED', 'This email address cannot be invited');
@@ -120,6 +121,7 @@ router.get('/organizations/:id/invitations', authenticate, async (req: AuthReque
 });
 
 router.delete('/organizations/:id/invitations/:invitationId', authenticate, async (req: AuthRequest, res) => {
+  requireNativeSession(req);
   const ctx = await requireOrgAccess(req, ADMIN_ROLES);
   const id = getParam(req, 'invitationId');
   await prisma.$transaction(async (tx) => {

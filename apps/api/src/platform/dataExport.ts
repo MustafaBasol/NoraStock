@@ -3,7 +3,7 @@
  * organization owns. Streamed table by table in id-ordered pages so memory
  * stays bounded. Excludes credentials (password/token/key hashes). Opaque
  * external references on custody events (`subjectRef`, visit/group/ref ids)
- * are excluded unless `?includeExternalRefs=true` AND the caller is OWNER.
+ * (and movement/reservation external refs) are excluded unless `?includeExternalRefs=true` AND the caller is OWNER.
  */
 import { Router, type Response } from 'express';
 import prisma from '../db.js';
@@ -11,7 +11,8 @@ import type { AuthRequest } from '../auth/types.js';
 import { auditFromRequest, writeAuditLog } from '../audit/auditLog.js';
 import { forbidden } from '../http/errors.js';
 import { queryString } from '../http/validate.js';
-import { ADMIN_ROLES, requireOrgAccess, sessionPrincipal } from './common.js';
+import { loadErasedSubjectHashes, redactSubjectRef } from '../integration/subjectErasure.js';
+import { ADMIN_ROLES, requireNativeSession, requireOrgAccess } from './common.js';
 
 const router = Router();
 const PAGE = 500;
@@ -44,15 +45,32 @@ async function writeArray(res: Response, name: string, page: Page, map?: (row: R
   await write(res, ']');
 }
 
-const CUSTODY_EXTERNAL_FIELDS = ['subjectRef', 'externalVisitRef', 'externalGroupRef', 'externalRefId'] as const;
+/** Opaque clinical/external references (and idempotency keys, which embed them) — removed unless OWNER + includeExternalRefs=true. */
+const EXTERNAL_REF_FIELDS = [
+  'subjectRef',
+  'externalRefType',
+  'externalRefId',
+  'externalGroupRef',
+  'externalServiceRef',
+  'externalVisitRef',
+  'idempotencyKey',
+] as const;
+
+function stripExternalRefs(row: Record<string, unknown>): Record<string, unknown> {
+  const copy = { ...row };
+  for (const f of EXTERNAL_REF_FIELDS) delete copy[f];
+  return copy;
+}
 
 router.get('/organizations/:id/export', async (req: AuthRequest, res) => {
-  sessionPrincipal(req);
+  requireNativeSession(req);
   const ctx = await requireOrgAccess(req, ADMIN_ROLES);
   const includeRefs = queryString(req.query.includeExternalRefs) === 'true';
   if (includeRefs && ctx.role !== 'OWNER') throw forbidden('OWNER_REQUIRED', 'Only an OWNER can export external references');
 
   const organizationId = ctx.organizationId;
+  // Erased subjects are redacted in every export, even for an OWNER with includeExternalRefs.
+  const erased = await loadErasedSubjectHashes(organizationId);
   const org = await prisma.organization.findUniqueOrThrow({ where: { id: organizationId } });
   const siteIds = (await prisma.site.findMany({ where: { organizationId }, select: { id: true } })).map((s) => s.id);
   const bySite = { siteId: { in: siteIds } };
@@ -96,25 +114,28 @@ router.get('/organizations/:id/export', async (req: AuthRequest, res) => {
     await writeArray(res, 'suppliers', pager((a) => prisma.supplier.findMany({ where: bySite, ...a })));
     await writeArray(res, 'items', pager((a) => prisma.inventoryItem.findMany({ where: { organizationId }, ...a })));
     await writeArray(res, 'batches', pager((a) => prisma.inventoryBatch.findMany({ where: bySite, ...a })));
-    await writeArray(res, 'movements', pager((a) => prisma.inventoryTransaction.findMany({ where: bySite, ...a })));
+    await writeArray(res, 'movements', pager((a) => prisma.inventoryTransaction.findMany({ where: bySite, ...a })), includeRefs ? undefined : stripExternalRefs);
     await writeArray(res, 'custodyRecords', pager((a) => prisma.inventoryCustodyRecord.findMany({ where: bySite, ...a })));
     await writeArray(
       res,
       'custodyEvents',
       pager((a) => prisma.inventoryCustodyEvent.findMany({ where: bySite, ...a })),
-      includeRefs
-        ? undefined
-        : (row) => {
-            const copy = { ...row };
-            for (const f of CUSTODY_EXTERNAL_FIELDS) delete copy[f];
-            return copy;
-          },
+      (row) => {
+        const copy = includeRefs ? { ...row } : stripExternalRefs(row);
+        if ('subjectRef' in copy) {
+          const kept = redactSubjectRef(copy.subjectRef as string | null, erased);
+          // An erased subject's event also loses its visit/group/ref ids: they re-identify the subject.
+          if (copy.subjectRef && kept === null) for (const f of EXTERNAL_REF_FIELDS) if (f in copy) copy[f] = null;
+          copy.subjectRef = kept;
+        }
+        return copy;
+      },
     );
     await writeArray(res, 'supplierTransactions', pager((a) => prisma.supplierTransaction.findMany({ where: bySite, ...a })));
     await writeArray(res, 'purchaseInvoices', pager((a) => prisma.purchaseInvoice.findMany({ where: bySite, include: { items: true }, ...a })));
     await writeArray(res, 'countSessions', pager((a) => prisma.inventoryCountSession.findMany({ where: bySite, include: { lines: true }, ...a })));
     await writeArray(res, 'kits', pager((a) => prisma.consumptionKit.findMany({ where: bySite, include: { lines: true }, ...a })));
-    await writeArray(res, 'reservations', pager((a) => prisma.stockReservation.findMany({ where: bySite, ...a })));
+    await writeArray(res, 'reservations', pager((a) => prisma.stockReservation.findMany({ where: bySite, ...a })), includeRefs ? undefined : stripExternalRefs);
     await writeArray(res, 'auditLog', pager((a) => prisma.auditLog.findMany({ where: { organizationId }, ...a })));
     await write(res, '}');
     res.end();

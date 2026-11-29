@@ -46,6 +46,22 @@ function orgStatusGate(status: string, method: string): { status: number; code: 
   return null;
 }
 
+/**
+ * A user who is federated for an organization (holds an ExternalIdentity of an
+ * integration that is linked to it) only keeps access while at least one such
+ * link is ACTIVE on an ACTIVE integration. Suspending the tenant link or
+ * disabling the integration therefore cuts access even for memberships that
+ * still read ACTIVE. Native memberships (no ExternalIdentity link) are unaffected.
+ */
+export async function isFederationBlocked(userId: string, organizationId: string): Promise<boolean> {
+  const links = await prisma.integrationTenantLink.findMany({
+    where: { organizationId, integration: { identities: { some: { userId } } } },
+    select: { status: true, integration: { select: { status: true } } },
+  });
+  if (links.length === 0) return false;
+  return !links.some((l) => l.status === 'ACTIVE' && l.integration.status === 'ACTIVE');
+}
+
 /** Effective role of `user` at `siteId`, or a denial. */
 export async function resolveSiteRole(user: AuthPrincipal, siteId: string, method = 'GET'): Promise<SiteRoleResult> {
   const site = await prisma.site.findUnique({ where: { id: siteId }, include: { organization: true } });
@@ -69,6 +85,7 @@ export async function resolveSiteRole(user: AuthPrincipal, siteId: string, metho
     include: { siteAccess: { where: { siteId: site.id } } },
   });
   if (!membership || membership.status !== 'ACTIVE') return deny;
+  if (await isFederationBlocked(user.id, site.organizationId)) return deny;
   if (ORG_WIDE_ROLES.has(membership.role) || membership.allSites) {
     return { ok: true, organizationId: site.organizationId, siteId: site.id, role: membership.role, membershipId: membership.id };
   }
@@ -95,6 +112,7 @@ export async function accessibleSites(
     include: { siteAccess: true },
   });
   if (!membership || membership.status !== 'ACTIVE') return [];
+  if (await isFederationBlocked(user.id, organizationId)) return [];
   if (ORG_WIDE_ROLES.has(membership.role) || membership.allSites) {
     return sites.map((s) => ({ siteId: s.id, name: s.name, role: membership.role, isActive: s.isActive }));
   }
@@ -134,6 +152,9 @@ export async function resolveOrganization(
     include: { organization: true },
   });
   if (!membership || membership.status !== 'ACTIVE') {
+    return { ok: false, status: 403, code: 'ORGANIZATION_ACCESS_DENIED', error: 'Access denied to organization' };
+  }
+  if (await isFederationBlocked(user.id, orgId)) {
     return { ok: false, status: 403, code: 'ORGANIZATION_ACCESS_DENIED', error: 'Access denied to organization' };
   }
   const gate = orgStatusGate(membership.organization.status, method);

@@ -69,7 +69,8 @@ function build(required: InventoryPermission[], feature: FeatureKey): RequestHan
       req.inventoryContext = result.ctx;
       next();
     } catch (err) {
-      logger.error({ err: (err as Error).message }, '[inventoryAuth] authorization failed');
+      // Prisma error messages embed query arguments: log name/code only.
+      logger.error({ err: { name: (err as Error).name, code: (err as { code?: string }).code } }, '[inventoryAuth] authorization failed');
       res.status(503).json({ error: 'Inventory authorization unavailable', code: 'INVENTORY_AUTHZ_UNAVAILABLE' });
     }
   }) as RequestHandler;
