@@ -560,7 +560,7 @@ model InventoryItem {
   consumptionUnit   InventoryUnit? @relation("InventoryItemConsumptionUnit", fields: [consumptionUnitId], references: [id])
   /// 1 purchaseUnit = conversionFactor consumptionUnit; must be > 0.
   conversionFactor  Float?
-  /// QUANTITY | LOT | SERIAL | LOT_SERIAL (see trackingType.ts)
+  /// QUANTITY | LOT | SERIALIZED (see services/inventory/trackingType.ts)
   trackingType      String         @default("QUANTITY")
 
   transactions         InventoryTransaction[]

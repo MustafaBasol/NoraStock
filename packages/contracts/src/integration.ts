@@ -210,7 +210,7 @@ export type ItemLookupResponse = {
     id: string;
     name: string;
     category: string;
-    trackingType: 'QUANTITY' | 'LOT' | 'SERIAL' | 'LOT_SERIAL';
+    trackingType: 'QUANTITY' | 'LOT' | 'SERIALIZED';
     unit: string;
     currentStock: number;
     availableStock: number; // currentStock - active reservations
@@ -241,3 +241,38 @@ export type WebhookEnvelope<T = Record<string, unknown>> = {
   siteRef: string | null; // external site id
   data: T;
 };
+
+// ── Additive (v1.0.x) ───────────────────────────────────────────────────────
+/** Paths below /api/integration/v1 (Bearer access token from /token unless noted). */
+export const IntegrationPaths = {
+  provision: '/provision', // Authorization: Assertion <provision jwt>
+  token: '/token',
+  launch: '/launch',
+  events: '/events', // Authorization: Assertion <provision jwt> (system actor)
+  items: '/items',
+  movements: '/movements',
+  consume: '/consume',
+  reserve: '/reservations',
+  commit: (groupId: string) => `/reservations/${groupId}/commit`,
+  release: (groupId: string) => `/reservations/${groupId}/release`,
+  reverse: '/reversals',
+} as const;
+
+export const ReleaseRequest = z.object({ idempotencyKey: z.string().min(8).max(200) });
+export type ReleaseResponse = { reservationGroupId: string; status: 'RELEASED' | 'EXPIRED' | 'FULFILLED'; replayed: boolean };
+
+/** POST /events (system assertion). De-duplicated by (integration, eventId). */
+export const InboundEventRequest = z.object({
+  eventId: z.string().min(8).max(200),
+  type: z.enum(['subject.erased']),
+  payload: z.record(z.string(), z.unknown()),
+});
+export type InboundEventRequest = z.infer<typeof InboundEventRequest>;
+/** type 'subject.erased': the opaque subjectRef stops being readable in NoraStock (redacted in reads/exports). */
+export const SubjectErasedPayload = z.object({
+  subjectRef: z.string().min(1).max(200),
+  /** Restrict to one external organization; default: every organization linked to the integration. */
+  organizationRef: z.string().max(200).optional(),
+});
+export type InboundEventResponse = { eventId: string; status: 'PROCESSED' | 'DUPLICATE' };
+export type ProvisionAssertionClaims = z.infer<typeof ProvisionAssertionClaims>;
