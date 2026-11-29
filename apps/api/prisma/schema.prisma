@@ -470,6 +470,21 @@ model LaunchCode {
   createdAt      DateTime  @default(now())
 }
 
+/// One-time code an organization OWNER issues so an integration can link an
+/// EXISTING NoraStock organization (instead of provisioning a new one).
+model IntegrationLinkCode {
+  id                  String    @id @default(uuid())
+  organizationId      String
+  codeHash            String    @unique
+  createdById         String
+  expiresAt           DateTime
+  usedAt              DateTime?
+  usedByIntegrationId String?
+  createdAt           DateTime  @default(now())
+
+  @@index([organizationId])
+}
+
 /// Inbound event de-duplication (transactional inbox).
 model InboxEvent {
   id            String    @id @default(uuid())

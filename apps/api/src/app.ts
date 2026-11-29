@@ -19,6 +19,7 @@ import notificationsRoutes from './platform/notifications.js';
 import platformAdminRoutes from './platform/platformAdmin.js';
 import dataExportRoutes from './platform/dataExport.js';
 import integrationRoutes from './integration/integrationRoutes.js';
+import integrationLinkCodeRoutes from './integration/linkCodeRoutes.js';
 import { logger } from './logger.js';
 
 export const API_VERSION = 'v1';
@@ -74,6 +75,7 @@ export function createApp() {
   v1.use(notificationsRoutes);
   v1.use(platformAdminRoutes);
   v1.use(dataExportRoutes);
+  v1.use(integrationLinkCodeRoutes);
   for (const [, router] of INVENTORY_ROUTERS_IN_MOUNT_ORDER) v1.use(router);
 
   app.use(`/api/${API_VERSION}`, v1);
