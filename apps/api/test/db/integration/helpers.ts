@@ -102,3 +102,19 @@ export async function createItem(siteId: string, organizationId: string, over: R
     data: { siteId, organizationId, name: `Item ${randomUUID().slice(0, 6)}`, unit: 'adet', currentStock: 10, unitCost: 2.5, ...over },
   });
 }
+
+export type ServiceClaimsInput = { org: string; sites?: string[]; scopes?: string[]; act?: string; [k: string]: unknown };
+
+/** Service assertion (typ service, sub 'service'). */
+export const mintService = (integ: TestIntegration, c: ServiceClaimsInput, o: MintOpts = {}) =>
+  mint(integ, { typ: AssertionTyp.service, sub: 'service', sites: ['s1'], scopes: ['stock.consume', 'stock.commit', 'stock.release', 'stock.reverse', 'stock.read'], ...c }, o);
+
+export const exchangeService = (integ: TestIntegration, c: ServiceClaimsInput, o: MintOpts = {}) =>
+  api().post('/api/integration/v1/token').send({ assertion: mintService(integ, c, o) });
+
+/** Exchange a service assertion and return the bearer token. */
+export async function serviceToken(integ: TestIntegration, c: ServiceClaimsInput): Promise<{ token: string; userId: string; organizationId: string; scopes: string[] }> {
+  const res = await exchangeService(integ, c);
+  if (res.status !== 200) throw new Error(`service exchange failed: ${res.status} ${JSON.stringify(res.body)}`);
+  return { token: res.body.accessToken, userId: res.body.userId, organizationId: res.body.organizationId, scopes: res.body.scopes };
+}

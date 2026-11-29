@@ -9,10 +9,10 @@ import type { AuthRequest } from '../auth/types.js';
 import prisma from '../db.js';
 import { randomToken, sha256 } from '../lib/crypto.js';
 import { resolveOrganization } from '../tenancy/context.js';
-import { forbidden, notFound } from '../http/errors.js';
+import { badRequest, forbidden, notFound } from '../http/errors.js';
 import { getParam } from '../http/validate.js';
 import { writeAuditLog, auditFromRequest } from '../audit/auditLog.js';
-import { resumeTenantLink, suspendTenantLink } from './linkLifecycle.js';
+import { resumeTenantLink, setServiceAccess, suspendTenantLink } from './linkLifecycle.js';
 
 const router = Router();
 export const LINK_CODE_TTL_HOURS = 24;
@@ -61,6 +61,7 @@ router.get(
         kind: l.integration.kind,
         status: l.integration.status === 'ACTIVE' ? l.status : 'DISABLED',
         linkStatus: l.status,
+        serviceAccessEnabled: l.serviceAccessEnabled,
         externalOrganizationId: l.externalOrganizationId,
         linkedAt: l.createdAt.toISOString(),
         sites: l.siteLinks.map((s) => ({ siteId: s.siteId, name: s.site.name, externalSiteId: s.externalSiteId })),
@@ -91,6 +92,20 @@ router.post(
     const found = await resumeTenantLink(ctx.organizationId, integrationId, auditFromRequest(req));
     if (!found) throw notFound('INTEGRATION_NOT_LINKED', 'Integration is not linked to this organization');
     res.json({ integrationId, status: 'ACTIVE' });
+  }),
+);
+
+/** Owner switch for the integration's SERVICE (background-operation) access to this organization. Body: { enabled: boolean }. */
+router.post(
+  '/organizations/:id/integrations/:integrationId/service-access',
+  wrap(async (req, res) => {
+    const ctx = await requireOwner(req);
+    const integrationId = getParam(req, 'integrationId');
+    const enabled = (req.body as { enabled?: unknown } | undefined)?.enabled;
+    if (typeof enabled !== 'boolean') throw badRequest('INVALID_BODY', 'enabled (boolean) is required');
+    const out = await setServiceAccess(ctx.organizationId, integrationId, enabled, auditFromRequest(req));
+    if (!out.found) throw notFound('INTEGRATION_NOT_LINKED', 'Integration is not linked to this organization');
+    res.json({ integrationId, serviceAccessEnabled: enabled, sessionsRevoked: out.sessionsRevoked });
   }),
 );
 

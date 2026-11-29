@@ -18,14 +18,63 @@
  */
 import { z } from 'zod';
 
-export const INTEGRATION_CONTRACT_VERSION = '1.0.0';
+export const INTEGRATION_CONTRACT_VERSION = '1.1.0';
 export const ASSERTION_AUDIENCE = 'norastock';
 export const ASSERTION_MAX_LIFETIME_SECONDS = 120;
 
 export const AssertionTyp = {
   user: 'norastock.user-assertion+v1',
   provision: 'norastock.provision-assertion+v1',
+  /** v1.1: service identity for durable background operations (no human user). */
+  service: 'norastock.service-assertion+v1',
 } as const;
+
+/**
+ * SERVICE identity (v1.1, additive). A product's durable background work (outbox consumer, projection sync) authenticates as
+ * the product itself instead of asserting a human. The service assertion is exchanged at POST /token for a SERVICE session:
+ * bound to ONE IntegrationClient + ONE active IntegrationTenantLink + the explicitly asserted LINKED sites, ≤ 15 minutes,
+ * not refreshable, never able to reach native routes, and limited to the fixed scope set below. It does not resolve to any
+ * human; ledger rows are written as a non-login per-(integration, organization) service user and carry the originating human
+ * as the opaque `act` reference (InventoryTransaction.externalActorRef / audit metadata).
+ */
+export const SERVICE_SCOPES = {
+  /** POST /reservations/:id/commit */
+  commit: 'stock.commit',
+  /** POST /consume */
+  consume: 'stock.consume',
+  /** POST /reservations/:id/release */
+  release: 'stock.release',
+  /** POST /reversals */
+  reverse: 'stock.reverse',
+  /** GET /items, GET /movements (no cost data) */
+  read: 'stock.read',
+  /** Cost fields in reads. */
+  costRead: 'stock.cost.read',
+} as const;
+export type ServiceScope = (typeof SERVICE_SCOPES)[keyof typeof SERVICE_SCOPES];
+export const ALL_SERVICE_SCOPES: readonly ServiceScope[] = Object.values(SERVICE_SCOPES);
+/** Maximum lifetime of a SERVICE session (minutes). */
+export const SERVICE_SESSION_MAX_MINUTES = 15;
+
+/** Claims of a service assertion (JWT header: { alg: ES256|RS256, kid }). */
+export const ServiceAssertionClaims = z.object({
+  iss: z.string().min(1),
+  aud: z.literal(ASSERTION_AUDIENCE),
+  typ: z.literal(AssertionTyp.service),
+  /** Fixed literal: the acting principal is the product (identified by the verified `iss`), never a person. */
+  sub: z.literal('service'),
+  jti: z.string().min(16).max(200),
+  iat: z.number().int(),
+  exp: z.number().int(),
+  org: z.string().min(1).max(200), // external organization id
+  /** External sites the session may act on (each must be linked to this integration + organization). */
+  sites: z.array(z.string().min(1).max(200)).min(1).max(50),
+  /** Requested scopes; NoraStock grants the intersection with SERVICE_SCOPES (unknown values are rejected). */
+  scopes: z.array(z.enum(['stock.commit', 'stock.consume', 'stock.release', 'stock.reverse', 'stock.read', 'stock.cost.read'])).min(1).max(10),
+  /** Opaque reference of the human the work is done on behalf of (e.g. the product's user id). Attribution only. */
+  act: z.string().min(1).max(200).optional(),
+});
+export type ServiceAssertionClaims = z.infer<typeof ServiceAssertionClaims>;
 
 /** Claims of a user assertion (JWT header: { alg: ES256|RS256, kid }). */
 export const UserAssertionClaims = z.object({
@@ -91,6 +140,10 @@ export type TokenExchangeResponse = {
   /** NoraStock site resolved from the assertion's `site`, if any. */
   siteId: string | null;
   userId: string;
+  /** v1.1: 'service' when a service assertion was exchanged (userId is then the non-login service user). */
+  tokenKind?: 'delegated' | 'service';
+  /** v1.1 (service only): granted scopes. */
+  scopes?: string[];
 };
 
 // ── POST /api/integration/v1/launch  { assertion, returnPath? }

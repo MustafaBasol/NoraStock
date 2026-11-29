@@ -1,3 +1,4 @@
+import { SERVICE_SESSION_MAX_MINUTES } from '@norastock/contracts';
 import prisma from '../db.js';
 import { config } from '../config.js';
 import { randomToken, sha256 } from '../lib/crypto.js';
@@ -9,18 +10,29 @@ export const REFRESH_COOKIE_PATH = '/api/v1/auth';
 export const FEDERATED_SESSION_TTL_HOURS = 12;
 /** Delegated (token-exchange) sessions: access token only, short-lived. */
 export const DELEGATED_SESSION_TTL_MINUTES = 30;
+/** Service (background-operation) sessions: access token only, short-lived, never refreshable. */
+export const SERVICE_SESSION_TTL_MINUTES = SERVICE_SESSION_MAX_MINUTES;
 
 export type IssuedSession = { accessToken: string; refreshToken: string; expiresIn: number; sessionId: string; refreshExpiresAt: Date };
 
 export async function issueSession(
   userId: string,
-  opts: { kind: 'PASSWORD' | 'FEDERATED' | 'DELEGATED'; integrationId?: string | null; ip?: string | null; userAgent?: string | null },
+  opts: {
+    kind: 'PASSWORD' | 'FEDERATED' | 'DELEGATED' | 'SERVICE';
+    integrationId?: string | null;
+    ip?: string | null;
+    userAgent?: string | null;
+    /** SERVICE only. */
+    service?: { tenantLinkId: string; siteIds: string[]; scopes: string[]; actorRef: string | null };
+  },
 ): Promise<IssuedSession> {
   const refreshToken = randomToken(48);
   // DELEGATED = server-to-server token exchange (/api/integration/v1/token):
   // the product's backend acts for its user; the browser never holds it.
   const refreshExpiresAt =
-    opts.kind === 'DELEGATED'
+    opts.kind === 'SERVICE'
+      ? new Date(Date.now() + SERVICE_SESSION_TTL_MINUTES * 60_000)
+      : opts.kind === 'DELEGATED'
       ? new Date(Date.now() + DELEGATED_SESSION_TTL_MINUTES * 60_000)
       : opts.kind === 'FEDERATED'
       ? new Date(Date.now() + FEDERATED_SESSION_TTL_HOURS * 3_600_000)
@@ -30,6 +42,9 @@ export async function issueSession(
       userId,
       kind: opts.kind,
       integrationId: opts.integrationId ?? null,
+      ...(opts.kind === 'SERVICE' && opts.service
+        ? { tenantLinkId: opts.service.tenantLinkId, serviceSiteIds: opts.service.siteIds, serviceScopes: opts.service.scopes, actorRef: opts.service.actorRef }
+        : {}),
       refreshTokenHash: sha256(refreshToken),
       ip: opts.ip ?? null,
       userAgent: opts.userAgent?.slice(0, 300) ?? null,
@@ -57,7 +72,7 @@ export async function rotateRefreshToken(refreshToken: string): Promise<(IssuedS
     await prisma.authSession.updateMany({ where: { userId: session.userId, revokedAt: null }, data: { revokedAt: new Date() } });
     return null;
   }
-  if (session.kind === 'DELEGATED') return null; // never refreshable
+  if (session.kind === 'DELEGATED' || session.kind === 'SERVICE') return null; // never refreshable
   if (session.expiresAt < new Date() || !session.user.isActive) return null;
   const next = randomToken(48);
   const rotatedOk = await prisma.$transaction(async (tx) => {

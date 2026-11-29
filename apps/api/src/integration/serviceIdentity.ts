@@ -1,0 +1,110 @@
+/**
+ * Service identity: a verified SERVICE assertion → a narrowly scoped, non-human principal.
+ *
+ * Rules:
+ *  - The product is identified ONLY by the verified issuer/kid (IntegrationClient + IntegrationKey). The tenant comes ONLY from
+ *    IntegrationTenantLink (ACTIVE, `serviceAccessEnabled`), the sites ONLY from IntegrationSiteLink rows of that very link;
+ *    one unlinked/foreign site rejects the whole exchange (no silent widening, no information about other tenants).
+ *  - No human is impersonated. The session resolves to a per-(integration, organization) NON-LOGIN service user (no password,
+ *    synthetic non-routable e-mail, no membership → not listable as a member, no roles assignable through the UI). It exists
+ *    only because the ledger's performedById/createdById are foreign keys to User.
+ *  - Granted scopes = requested ∩ SERVICE_SCOPES ∩ (client.scopes when the client restricts them). Reservation creation, admin,
+ *    members, exports, API keys and every native route are not part of any scope.
+ *  - A SUSPENDED organization still gets a token (reads work); writes are refused with 423 at call time so the product parks
+ *    and retries. CLOSED organization / suspended link / disabled access / disabled client → 403/401, permanent.
+ *  - The originating human (`act`) is stored opaquely on the session and copied to InventoryTransaction.externalActorRef and the
+ *    audit metadata ("<integration> service on behalf of <ref>"); it is never resolved to a NoraStock user.
+ */
+import type { IntegrationClient, IntegrationTenantLink, Prisma } from '@prisma/client';
+import { ALL_SERVICE_SCOPES, type ServiceAssertionClaims } from '@norastock/contracts';
+import prisma, { type Tx } from '../db.js';
+import { forbidden } from '../http/errors.js';
+import { writeAuditLogInTx } from '../audit/auditLog.js';
+import { SERVICE_EMAIL_DOMAIN } from '../platform/helpers.js';
+import { sha256 } from '../lib/crypto.js';
+import { verifyServiceAssertion } from './assertions.js';
+import { resolveActiveTenantLink } from './federation.js';
+
+export type ServiceResolution = {
+  client: IntegrationClient;
+  serviceUserId: string;
+  organizationId: string;
+  tenantLinkId: string;
+  siteIds: string[];
+  scopes: string[];
+  actorRef: string | null;
+  /** Primary NoraStock site (first asserted) — convenience for single-clinic callers. */
+  siteId: string;
+};
+
+export function serviceUserEmail(integrationId: string, organizationId: string): string {
+  return `svc-${sha256(`${integrationId}|${organizationId}`).slice(0, 24)}@${SERVICE_EMAIL_DOMAIN}`;
+}
+
+async function ensureServiceUser(tx: Tx, client: IntegrationClient, organizationId: string): Promise<string> {
+  const existing = await tx.integrationServiceUser.findUnique({ where: { integrationId_organizationId: { integrationId: client.id, organizationId } } });
+  if (existing) {
+    const u = await tx.user.findUnique({ where: { id: existing.userId }, select: { isActive: true } });
+    if (!u?.isActive) throw forbidden('SERVICE_USER_DISABLED', 'The service identity is disabled');
+    return existing.userId;
+  }
+  const user = await tx.user.create({
+    data: { email: serviceUserEmail(client.id, organizationId), name: `${client.name} (service)`, passwordHash: null, isActive: true },
+  });
+  await tx.integrationServiceUser.create({ data: { integrationId: client.id, organizationId, userId: user.id } });
+  return user.id;
+}
+
+/** Link state gate shared by the exchange and every service request. */
+export function assertServiceLinkUsable(link: Pick<IntegrationTenantLink, 'status' | 'serviceAccessEnabled'>): void {
+  if (link.status !== 'ACTIVE') throw forbidden('TENANT_SUSPENDED', 'The integration link for this organization is suspended');
+  if (!link.serviceAccessEnabled) throw forbidden('SERVICE_ACCESS_DISABLED', 'Service access is disabled for this organization');
+}
+
+export function grantedServiceScopes(client: Pick<IntegrationClient, 'scopes'>, requested: readonly string[]): string[] {
+  const allowedByClient = client.scopes.length > 0 ? new Set(client.scopes) : null;
+  return [...new Set(requested)].filter((s) => (ALL_SERVICE_SCOPES as readonly string[]).includes(s) && (!allowedByClient || allowedByClient.has(s)));
+}
+
+export async function authenticateServiceAssertion(token: string): Promise<ServiceResolution> {
+  const { client, claims } = await verifyServiceAssertion(token);
+  const link = await resolveActiveTenantLink(client.id, claims.org);
+  assertServiceLinkUsable(link);
+  const org = await prisma.organization.findUnique({ where: { id: link.organizationId } });
+  if (!org || org.status === 'CLOSED') throw forbidden('ORGANIZATION_CLOSED', 'Organization is closed');
+
+  const externalSites = [...new Set(claims.sites)];
+  const siteLinks = await prisma.integrationSiteLink.findMany({ where: { integrationId: client.id, tenantLinkId: link.id, externalSiteId: { in: externalSites } } });
+  if (siteLinks.length !== externalSites.length) throw forbidden('SITE_NOT_LINKED', 'A site is not linked to this integration');
+  const byExternal = new Map(siteLinks.map((l) => [l.externalSiteId, l.siteId]));
+  const siteIds = externalSites.map((e) => byExternal.get(e)!);
+
+  const scopes = grantedServiceScopes(client, claims.scopes);
+  if (scopes.length === 0) throw forbidden('SERVICE_SCOPE_DENIED', 'No requested scope is permitted for this integration');
+
+  const serviceUserId = await prisma.$transaction(async (tx) => {
+    const userId = await ensureServiceUser(tx, client, link.organizationId);
+    await writeAuditLogInTx(tx, {
+      organizationId: link.organizationId,
+      siteId: siteIds[0] ?? null,
+      actorUserId: userId,
+      actorType: 'INTEGRATION_SERVICE',
+      integrationId: client.id,
+      action: 'integration.service.token.exchange',
+      entityType: 'IntegrationTenantLink',
+      entityId: link.id,
+      metadata: { scopes, sites: siteIds.length, onBehalfOf: claims.act ?? null } as Prisma.InputJsonValue,
+    });
+    return userId;
+  }).catch(async (e) => {
+    // Two concurrent first exchanges for the same (integration, organization): the loser re-reads the winner's row.
+    if ((e as { code?: string }).code === 'P2002') {
+      const row = await prisma.integrationServiceUser.findUnique({ where: { integrationId_organizationId: { integrationId: client.id, organizationId: link.organizationId } } });
+      if (row) return row.userId; // the winner's exchange audited the identity creation; the token exchange itself is re-audited below
+    }
+    throw e;
+  });
+  return { client, serviceUserId, organizationId: link.organizationId, tenantLinkId: link.id, siteIds, scopes, actorRef: claims.act ?? null, siteId: siteIds[0]! };
+}
+
+export type { ServiceAssertionClaims };

@@ -8,7 +8,7 @@ import type { ConsumeResponse, ExternalContext, MovementSummary } from '@norasto
 import { type Tx } from '../../db.js';
 import { writeAuditLogInTx } from '../../audit/auditLog.js';
 import { enqueueOutboxEvent } from '../../integration/outbox.js';
-import { StockError, aggregateRequirements, evaluateRequirements, lockItems, requestHash, toSummary, withIdempotency, type Actor, type Requirement } from './common.js';
+import { actorAuditMeta, StockError, aggregateRequirements, evaluateRequirements, lockItems, requestHash, toSummary, withIdempotency, type Actor, type Requirement } from './common.js';
 
 /** Upper bound for any single stock-movement quantity. */
 export const MAX_MOVEMENT_QUANTITY = 1e9;
@@ -114,6 +114,7 @@ export async function recordOutMovement(
       unitCost: p.item.unitCost ?? null,
       reason: p.reason,
       performedById: p.actor.userId,
+      externalActorRef: p.actor.externalActorRef ?? null,
       notes: `${p.notes}${shortageNote}`.slice(0, 2000),
       unitId: p.item.consumptionUnitId,
       quantityInBaseUnit: p.quantity,
@@ -201,7 +202,7 @@ export async function consumeStock(input: ConsumeInput): Promise<ConsumeResponse
       action: 'stock.consumed',
       entityType: 'InventoryTransaction',
       entityId: movements[0]?.movementId ?? null,
-      metadata: { movements: movements.length, shortages: ev.shortages.length, mode: input.mode, refType: input.external?.refType ?? null } as Prisma.InputJsonValue,
+      metadata: { movements: movements.length, shortages: ev.shortages.length, mode: input.mode, refType: input.external?.refType ?? null, ...actorAuditMeta(input.actor) } as Prisma.InputJsonValue,
     });
     return { movements, shortages: ev.shortages, replayed: false };
   });

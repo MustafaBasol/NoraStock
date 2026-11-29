@@ -14,7 +14,7 @@ import type { CommitResponse, ExternalContext, MovementSummary, ReleaseResponse,
 import prisma, { type Tx } from '../../db.js';
 import { writeAuditLogInTx } from '../../audit/auditLog.js';
 import { enqueueOutboxEvent } from '../../integration/outbox.js';
-import { StockError, aggregateRequirements, evaluateRequirements, lockItems, lockKey, requestHash, toSummary, withIdempotency, type Actor } from './common.js';
+import { StockError, aggregateRequirements, evaluateRequirements, lockItems, lockKey, requestHash, actorAuditMeta, toSummary, withIdempotency, type Actor } from './common.js';
 import { expandRequirements, externalFields, recordOutMovement, type RequirementSource } from './consume.js';
 
 export type ReserveInput = RequirementSource & {
@@ -203,7 +203,7 @@ export async function commitReservation(input: GroupScope & { actor: Actor; idem
       action: 'stock.reservation.committed',
       entityType: 'StockReservation',
       entityId: input.groupId,
-      metadata: { movements: movements.length } as Prisma.InputJsonValue,
+      metadata: { movements: movements.length, ...actorAuditMeta(input.actor) } as Prisma.InputJsonValue,
     });
     return { reservationGroupId: input.groupId, movements, replayed: false };
   });
@@ -226,6 +226,7 @@ export async function releaseReservation(input: GroupScope & { actor: Actor; ide
       action: 'stock.reservation.released',
       entityType: 'StockReservation',
       entityId: input.groupId,
+      metadata: actorAuditMeta(input.actor) as Prisma.InputJsonValue,
     });
     return { reservationGroupId: input.groupId, status: 'RELEASED', replayed: false };
   });

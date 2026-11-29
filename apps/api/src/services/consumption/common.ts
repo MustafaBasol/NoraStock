@@ -32,7 +32,18 @@ export class StockError extends HttpError {
   }
 }
 
-export type Actor = { userId: string; actorType: 'USER' | 'INTEGRATION' | 'API_KEY'; integrationId?: string | null };
+export type Actor = {
+  userId: string;
+  actorType: 'USER' | 'INTEGRATION' | 'INTEGRATION_SERVICE' | 'API_KEY';
+  integrationId?: string | null;
+  /** INTEGRATION_SERVICE only: opaque reference of the human the product acts for (`act` claim). Attribution, never identity. */
+  externalActorRef?: string | null;
+};
+
+/** Audit metadata fragment that makes a service write read as "<integration> service on behalf of <ref>". */
+export function actorAuditMeta(actor: Actor): Record<string, unknown> {
+  return actor.actorType === 'INTEGRATION_SERVICE' ? { service: true, onBehalfOf: actor.externalActorRef ?? null } : {};
+}
 
 export type Requirement = { itemId: string; quantity: number };
 

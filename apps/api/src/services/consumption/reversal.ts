@@ -9,7 +9,7 @@ import type { Prisma } from '@prisma/client';
 import type { ReversalResponse } from '@norastock/contracts';
 import { writeAuditLogInTx } from '../../audit/auditLog.js';
 import { enqueueOutboxEvent } from '../../integration/outbox.js';
-import { StockError, lockItems, requestHash, withIdempotency, type Actor } from './common.js';
+import { actorAuditMeta, StockError, lockItems, requestHash, withIdempotency, type Actor } from './common.js';
 
 export async function reverseMovement(input: {
   organizationId: string;
@@ -43,6 +43,7 @@ export async function reverseMovement(input: {
         unitCost: original.unitCost,
         reason: 'external_reversal',
         performedById: input.actor.userId,
+        externalActorRef: input.actor.externalActorRef ?? null,
         notes: `Reversal of ${original.id}: ${input.reason}`.slice(0, 2000),
         unitId: original.unitId,
         quantityInBaseUnit: original.quantityInBaseUnit,
@@ -76,7 +77,7 @@ export async function reverseMovement(input: {
       action: 'stock.movement.reversed',
       entityType: 'InventoryTransaction',
       entityId: row.id,
-      metadata: { original: original.id } as Prisma.InputJsonValue,
+      metadata: { original: original.id, ...actorAuditMeta(input.actor) } as Prisma.InputJsonValue,
     });
     return { reversalMovementId: row.id, originalMovementId: original.id, replayed: false };
   });

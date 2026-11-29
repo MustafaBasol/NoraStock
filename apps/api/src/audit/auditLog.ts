@@ -7,7 +7,7 @@ export type AuditInput = {
   organizationId?: string | null;
   siteId?: string | null;
   actorUserId?: string | null;
-  actorType?: 'USER' | 'INTEGRATION' | 'SYSTEM' | 'PLATFORM_ADMIN' | 'API_KEY';
+  actorType?: 'USER' | 'INTEGRATION' | 'INTEGRATION_SERVICE' | 'SYSTEM' | 'PLATFORM_ADMIN' | 'API_KEY';
   integrationId?: string | null;
   action: string;
   entityType?: string | null;

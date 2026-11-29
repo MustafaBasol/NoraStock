@@ -8,8 +8,9 @@
  * Membership/SiteAccess; ids from the body/query are selectors only.
  */
 import { Router, type NextFunction, type Request, type RequestHandler, type Response } from 'express';
-import type { IntegrationClient } from '@prisma/client';
+import type { IntegrationClient, IntegrationTenantLink } from '@prisma/client';
 import {
+  AssertionTyp,
   CommitRequest,
   ConsumeRequest,
   InboundEventRequest,
@@ -21,6 +22,7 @@ import {
   SubjectErasedPayload,
   TokenExchangeRequest,
   type ItemLookupResponse,
+  type ServiceScope,
   type MovementFeedResponse,
   type TokenExchangeResponse,
 } from '@norastock/contracts';
@@ -36,7 +38,8 @@ import { accessibleSites, requestedOrganizationId, SITE_HEADER } from '../tenanc
 import { hasFeature } from '../entitlements/entitlements.js';
 import { inventoryPermissionsForRole } from '../permissions/inventoryPermissions.js';
 import { sha256 } from '../lib/crypto.js';
-import { assertionFromHeader, AssertionError, verifyProvisionAssertion } from './assertions.js';
+import { assertionFromHeader, AssertionError, peekAssertionTyp, verifyProvisionAssertion } from './assertions.js';
+import { assertServiceLinkUsable, authenticateServiceAssertion } from './serviceIdentity.js';
 import { authenticateAssertion } from './federation.js';
 import { createLaunchCode } from './launch.js';
 import { provisionTenant } from './provisioning.js';
@@ -48,7 +51,7 @@ import { reverseMovement } from '../services/consumption/reversal.js';
 
 const router = Router();
 
-type IntReq = AuthRequest & { integration?: IntegrationClient };
+type IntReq = AuthRequest & { integration?: IntegrationClient; serviceLink?: IntegrationTenantLink };
 
 const h =
   (fn: (req: IntReq, res: Response) => Promise<void>): RequestHandler =>
@@ -136,6 +139,36 @@ router.post(
   '/token',
   h(async (req, res) => {
     const { assertion } = TokenExchangeRequest.parse(req.body);
+    const ua = req.headers['user-agent'];
+    const sessionMeta = { ip: req.ip ?? null, userAgent: typeof ua === 'string' ? ua : null };
+    // SERVICE identity (v1.1): a product's durable background work authenticates as the product, never as a human.
+    if (peekAssertionTyp(assertion) === AssertionTyp.service) {
+      let sr;
+      try {
+        sr = await authenticateServiceAssertion(assertion);
+      } catch (e) {
+        await auditRejected(req, e, 'integration.service.token');
+        throw e;
+      }
+      const session = await issueSession(sr.serviceUserId, {
+        kind: 'SERVICE',
+        integrationId: sr.client.id,
+        service: { tenantLinkId: sr.tenantLinkId, siteIds: sr.siteIds, scopes: sr.scopes, actorRef: sr.actorRef },
+        ...sessionMeta,
+      });
+      const out: TokenExchangeResponse = {
+        accessToken: session.accessToken,
+        tokenType: 'Bearer',
+        expiresIn: Math.min(session.expiresIn, Math.floor((session.refreshExpiresAt.getTime() - Date.now()) / 1000)),
+        organizationId: sr.organizationId,
+        siteId: sr.siteId,
+        userId: sr.serviceUserId,
+        tokenKind: 'service',
+        scopes: sr.scopes,
+      };
+      res.json(out);
+      return;
+    }
     let r;
     try {
       r = await authenticateAssertion(assertion, 'integration.token.exchange');
@@ -143,8 +176,7 @@ router.post(
       await auditRejected(req, e, 'integration.token');
       throw e;
     }
-    const ua = req.headers['user-agent'];
-    const session = await issueSession(r.userId, { kind: 'DELEGATED', integrationId: r.client.id, ip: req.ip ?? null, userAgent: typeof ua === 'string' ? ua : null });
+    const session = await issueSession(r.userId, { kind: 'DELEGATED', integrationId: r.client.id, ...sessionMeta });
     const out: TokenExchangeResponse = {
       accessToken: session.accessToken,
       tokenType: 'Bearer',
@@ -173,28 +205,53 @@ router.post(
 );
 
 // ── Bearer (federated session of this integration) ──────────────────────────
-/** authenticate → federated session of an ACTIVE integration. */
+/**
+ * authenticate → DELEGATED (human, server token exchange) or SERVICE (product background identity) session of an ACTIVE integration.
+ * SERVICE sessions are additionally re-validated on EVERY request against live state: tenant link ACTIVE, per-link service access
+ * enabled, organization not CLOSED, and (writes only) organization not SUSPENDED → 423 so the caller parks and retries later.
+ */
 const guard: RequestHandler[] = [
   authenticate as RequestHandler,
   (req, _res, next) => {
     const r = req as IntReq;
     const u = r.user;
-    // Only DELEGATED sessions (server-side token exchange) — a browser launch
+    // Only DELEGATED sessions (server-side token exchange) and SERVICE sessions — a browser launch
     // session (FEDERATED) must never reach clinical consumption endpoints
     // directly: clinical authorization lives in the integrated product.
-    if (!u || u.kind !== 'session' || !u.delegated || !u.integrationId) return next(forbidden('INTEGRATION_SESSION_REQUIRED', 'Only delegated integration sessions (token exchange) may call this endpoint'));
-    prisma.integrationClient
-      .findUnique({ where: { id: u.integrationId } })
-      .then((client) => {
-        if (!client || client.status !== 'ACTIVE') return next(forbidden('INTEGRATION_DISABLED', 'Integration is disabled'));
-        r.integration = client;
-        next();
-      })
-      .catch(next);
+    if (!u || u.kind !== 'session' || !(u.delegated || u.service) || !u.integrationId) return next(forbidden('INTEGRATION_SESSION_REQUIRED', 'Only delegated or service integration sessions (token exchange) may call this endpoint'));
+    (async () => {
+      const client = await prisma.integrationClient.findUnique({ where: { id: u.integrationId! } });
+      if (!client || client.status !== 'ACTIVE') throw forbidden('INTEGRATION_DISABLED', 'Integration is disabled');
+      r.integration = client;
+      if (u.service) {
+        const link = await prisma.integrationTenantLink.findUnique({ where: { id: u.service.tenantLinkId } });
+        if (!link || link.integrationId !== client.id) throw forbidden('TENANT_NOT_LINKED', 'Organization is not linked to this integration');
+        assertServiceLinkUsable(link);
+        const org = await prisma.organization.findUnique({ where: { id: link.organizationId }, select: { status: true } });
+        if (!org || org.status === 'CLOSED') throw forbidden('ORGANIZATION_CLOSED', 'Organization is closed');
+        if (org.status === 'SUSPENDED' && !SAFE_METHODS.has(r.method)) throw new HttpError(423, 'ORGANIZATION_SUSPENDED', 'Organization is suspended (read-only)');
+        r.serviceLink = link;
+      }
+    })().then(() => next(), next);
   },
 ];
 
-type SiteScope = { organizationId: string; siteId: string; role: import('../permissions/roles.js').StockRole; permissions: ReadonlySet<import('../permissions/inventoryPermissions.js').InventoryPermission> };
+const SAFE_METHODS = new Set(['GET', 'HEAD']);
+
+/**
+ * Per-route scope gate. Human DELEGATED sessions are unaffected (their authority is the membership/SiteAccess role); a SERVICE
+ * session needs the scope in its granted list. Routes with no service scope (reservation creation) pass `null` = humans only.
+ */
+function requireServiceScope(scope: ServiceScope | null): RequestHandler {
+  return (req, _res, next) => {
+    const u = (req as IntReq).user;
+    if (!u?.service) return next();
+    if (scope === null || !u.service.scopes.includes(scope)) return next(forbidden('SERVICE_SCOPE_DENIED', 'The service session is not granted the scope required by this endpoint'));
+    next();
+  };
+}
+
+type SiteScope = { organizationId: string; siteId: string; role: import('../permissions/roles.js').StockRole | null; permissions: ReadonlySet<import('../permissions/inventoryPermissions.js').InventoryPermission> };
 
 /**
  * Resolve the site a bearer call acts on: body/query `siteRef` (external id) → `x-site-id` → the caller's single
@@ -203,6 +260,7 @@ type SiteScope = { organizationId: string; siteId: string; role: import('../perm
  */
 async function resolveSite(req: IntReq, siteRef: string | undefined, required: Array<'inventory.read' | 'inventory.cost.read'> = ['inventory.read']): Promise<SiteScope> {
   const client = req.integration!;
+  if (req.user!.service) return resolveServiceSite(req, siteRef, required);
   let link: { siteId: string; tenantLink: { organizationId: string; status: string } } | null = null;
   if (siteRef) {
     link = await prisma.integrationSiteLink.findUnique({ where: { integrationId_externalSiteId: { integrationId: client.id, externalSiteId: siteRef } }, include: { tenantLink: true } });
@@ -233,7 +291,35 @@ async function resolveSite(req: IntReq, siteRef: string | undefined, required: A
   return { organizationId: check.ctx.organizationId, siteId: check.ctx.siteId, role: check.ctx.role, permissions: check.ctx.permissions };
 }
 
+/**
+ * Site resolution for a SERVICE session. The site must be in the session's asserted set AND still carry an IntegrationSiteLink of
+ * THIS integration + THIS tenant link (re-checked live). Unlinked / foreign / not-asserted sites all give the same 403.
+ */
+async function resolveServiceSite(req: IntReq, siteRef: string | undefined, required: Array<'inventory.read' | 'inventory.cost.read'>): Promise<SiteScope> {
+  const client = req.integration!;
+  const svc = req.user!.service!;
+  const hdr = req.headers[SITE_HEADER];
+  let link;
+  if (siteRef) link = await prisma.integrationSiteLink.findUnique({ where: { integrationId_externalSiteId: { integrationId: client.id, externalSiteId: siteRef } } });
+  else if (typeof hdr === 'string' && hdr) link = await prisma.integrationSiteLink.findUnique({ where: { integrationId_siteId: { integrationId: client.id, siteId: hdr } } });
+  else if (svc.siteIds.length === 1) link = await prisma.integrationSiteLink.findUnique({ where: { integrationId_siteId: { integrationId: client.id, siteId: svc.siteIds[0]! } } });
+  else throw new HttpError(400, 'SITE_SELECTION_REQUIRED', 'Specify siteRef');
+  if (!link || link.tenantLinkId !== svc.tenantLinkId || !svc.siteIds.includes(link.siteId)) throw forbidden('SITE_NOT_LINKED', 'Site is not linked to this integration');
+  const tenant = req.serviceLink!;
+  const site = await prisma.site.findUnique({ where: { id: link.siteId }, select: { organizationId: true, isActive: true } });
+  if (!site || site.organizationId !== tenant.organizationId) throw forbidden('SITE_NOT_LINKED', 'Site is not linked to this integration');
+  if (!site.isActive && !SAFE_METHODS.has(req.method)) throw new HttpError(423, 'SITE_INACTIVE', 'Site is inactive (read-only)');
+  if (!(await hasFeature(tenant.organizationId, 'inventory'))) throw forbidden('MODULE_NOT_ENTITLED', 'inventory module is not enabled');
+  const permissions = new Set<import('../permissions/inventoryPermissions.js').InventoryPermission>(['inventory.read']);
+  if (svc.scopes.includes('stock.cost.read')) permissions.add('inventory.cost.read');
+  const missing = required.filter((p) => !permissions.has(p));
+  if (missing.length > 0) throw forbidden('INVENTORY_PERMISSION_DENIED', 'Forbidden: Insufficient inventory permissions');
+  return { organizationId: tenant.organizationId, siteId: link.siteId, role: null, permissions };
+}
+
 function actorOf(req: IntReq) {
+  const svc = req.user!.service;
+  if (svc) return { userId: req.user!.id, actorType: 'INTEGRATION_SERVICE' as const, integrationId: req.integration!.id, externalActorRef: svc.actorRef };
   return { userId: req.user!.id, actorType: 'INTEGRATION' as const, integrationId: req.integration!.id };
 }
 
@@ -245,6 +331,7 @@ function assertOwnSource(client: IntegrationClient, source: string) {
 router.post(
   '/consume',
   guard,
+  requireServiceScope('stock.consume'),
   h(async (req, res) => {
     const body = ConsumeRequest.parse(req.body);
     assertOwnSource(req.integration!, body.external.source);
@@ -270,6 +357,7 @@ router.post(
 router.post(
   '/reservations',
   guard,
+  requireServiceScope(null),
   h(async (req, res) => {
     const body = ReserveRequest.parse(req.body);
     assertOwnSource(req.integration!, body.external.source);
@@ -293,6 +381,7 @@ router.post(
 router.post(
   '/reservations/:groupId/commit',
   guard,
+  requireServiceScope('stock.commit'),
   h(async (req, res) => {
     const body = CommitRequest.parse(req.body);
     const scope = await resolveSite(req, queryString(req.query.siteRef) ?? (typeof req.body?.siteRef === 'string' ? req.body.siteRef : undefined));
@@ -305,6 +394,7 @@ router.post(
 router.post(
   '/reservations/:groupId/release',
   guard,
+  requireServiceScope('stock.release'),
   h(async (req, res) => {
     const body = ReleaseRequest.parse(req.body);
     const scope = await resolveSite(req, queryString(req.query.siteRef) ?? (typeof req.body?.siteRef === 'string' ? req.body.siteRef : undefined));
@@ -317,6 +407,7 @@ router.post(
 router.post(
   '/reversals',
   guard,
+  requireServiceScope('stock.reverse'),
   h(async (req, res) => {
     const body = ReversalRequest.parse(req.body);
     const scope = await resolveSite(req, queryString(req.query.siteRef) ?? (typeof req.body?.siteRef === 'string' ? req.body.siteRef : undefined));
@@ -330,6 +421,7 @@ router.post(
 router.get(
   '/items',
   guard,
+  requireServiceScope('stock.read'),
   h(async (req, res) => {
     const scope = await resolveSite(req, queryString(req.query.siteRef));
     const q = queryString(req.query.q);
@@ -385,26 +477,45 @@ export function decodeCursor(c: string): { createdAt: Date; id: string } | null 
 router.get(
   '/movements',
   guard,
+  requireServiceScope('stock.read'),
   h(async (req, res) => {
     const client = req.integration!;
     const user = req.user!;
-    // Organization: explicit selector (verified below) or the caller's single linked organization.
-    let orgId = requestedOrganizationId(req);
-    if (!orgId) {
-      const ms = await prisma.membership.findMany({ where: { userId: user.id, status: 'ACTIVE', organization: { tenantLinks: { some: { integrationId: client.id, status: 'ACTIVE' } } } }, select: { organizationId: true } });
-      if (ms.length !== 1) throw new HttpError(400, 'ORGANIZATION_SELECTION_REQUIRED', 'Select an organization (x-organization-id)');
-      orgId = ms[0]!.organizationId;
-    }
-    const tenant = await prisma.integrationTenantLink.findUnique({ where: { integrationId_organizationId: { integrationId: client.id, organizationId: orgId } } });
-    if (!tenant) throw forbidden('TENANT_NOT_LINKED', 'Organization is not linked to this integration');
-    if (tenant.status !== 'ACTIVE') throw forbidden('TENANT_SUSPENDED', 'The integration link for this organization is suspended');
-    const orgRow = await prisma.organization.findUnique({ where: { id: orgId }, select: { status: true } });
-    if (!orgRow || orgRow.status === 'CLOSED') throw forbidden('ORGANIZATION_CLOSED', 'Organization is closed');
-    if (!(await hasFeature(orgId, 'inventory'))) throw forbidden('MODULE_NOT_ENTITLED', 'inventory module is not enabled');
+    let orgId: string;
+    let allowedSiteLinks: Array<{ siteId: string; externalSiteId: string }>;
+    let canCostAt: (siteId: string) => boolean;
+    if (user.service) {
+      // SERVICE: the organization is the session's own tenant link (re-validated by the guard); sites = the asserted set that is
+      // still linked. Any x-organization-id selector is ignored — it can never select another tenant.
+      const tenant = req.serviceLink!;
+      orgId = tenant.organizationId;
+      if (!(await hasFeature(orgId, 'inventory'))) throw forbidden('MODULE_NOT_ENTITLED', 'inventory module is not enabled');
+      const siteLinks = await prisma.integrationSiteLink.findMany({ where: { integrationId: client.id, tenantLinkId: tenant.id, siteId: { in: user.service.siteIds } } });
+      allowedSiteLinks = siteLinks;
+      const cost = user.service.scopes.includes('stock.cost.read');
+      canCostAt = () => cost;
+    } else {
+      // Organization: explicit selector (verified below) or the caller's single linked organization.
+      let selected = requestedOrganizationId(req);
+      if (!selected) {
+        const ms = await prisma.membership.findMany({ where: { userId: user.id, status: 'ACTIVE', organization: { tenantLinks: { some: { integrationId: client.id, status: 'ACTIVE' } } } }, select: { organizationId: true } });
+        if (ms.length !== 1) throw new HttpError(400, 'ORGANIZATION_SELECTION_REQUIRED', 'Select an organization (x-organization-id)');
+        selected = ms[0]!.organizationId;
+      }
+      orgId = selected;
+      const tenant = await prisma.integrationTenantLink.findUnique({ where: { integrationId_organizationId: { integrationId: client.id, organizationId: orgId } } });
+      if (!tenant) throw forbidden('TENANT_NOT_LINKED', 'Organization is not linked to this integration');
+      if (tenant.status !== 'ACTIVE') throw forbidden('TENANT_SUSPENDED', 'The integration link for this organization is suspended');
+      const orgRow = await prisma.organization.findUnique({ where: { id: orgId }, select: { status: true } });
+      if (!orgRow || orgRow.status === 'CLOSED') throw forbidden('ORGANIZATION_CLOSED', 'Organization is closed');
+      if (!(await hasFeature(orgId, 'inventory'))) throw forbidden('MODULE_NOT_ENTITLED', 'inventory module is not enabled');
 
-    const siteLinks = await prisma.integrationSiteLink.findMany({ where: { integrationId: client.id, tenantLinkId: tenant.id } });
-    const reach = new Map((await accessibleSites(user, orgId)).map((s) => [s.siteId, s.role]));
-    const allowed = siteLinks.filter((l) => reach.has(l.siteId) && inventoryPermissionsForRole(reach.get(l.siteId)!).has('inventory.read'));
+      const siteLinks = await prisma.integrationSiteLink.findMany({ where: { integrationId: client.id, tenantLinkId: tenant.id } });
+      const reach = new Map((await accessibleSites(user, orgId)).map((s) => [s.siteId, s.role]));
+      allowedSiteLinks = siteLinks.filter((l) => reach.has(l.siteId) && inventoryPermissionsForRole(reach.get(l.siteId)!).has('inventory.read'));
+      canCostAt = (siteId) => inventoryPermissionsForRole(reach.get(siteId)!).has('inventory.cost.read');
+    }
+    const allowed = allowedSiteLinks;
     const extBySite = new Map(allowed.map((l) => [l.siteId, l.externalSiteId]));
 
     const limit = Math.min(Math.max(Number(queryString(req.query.limit) ?? 100) || 100, 1), 500);
@@ -433,7 +544,7 @@ router.get(
     const subjByUser = new Map(identities.map((i) => [i.userId, i.externalSubject]));
     const out: MovementFeedResponse = {
       movements: page.map((t) => {
-        const canCost = inventoryPermissionsForRole(reach.get(t.siteId)!).has('inventory.cost.read');
+        const canCost = canCostAt(t.siteId);
         return {
           movementId: t.id,
           itemId: t.itemId,
@@ -453,7 +564,8 @@ router.get(
           external: t.externalSource && t.externalSource === ownSource
             ? { source: t.externalSource, refType: t.externalRefType ?? undefined, refId: t.externalRefId ?? undefined, groupRef: t.externalGroupRef ?? undefined, serviceRef: t.externalServiceRef ?? undefined }
             : null,
-          performedByExternalSubject: t.externalSource === ownSource ? (subjByUser.get(t.performedById) ?? null) : null,
+          // A service-written row reports the originating human's opaque reference (act); human rows their external subject.
+          performedByExternalSubject: t.externalSource === ownSource ? (t.externalActorRef ?? subjByUser.get(t.performedById) ?? null) : null,
         };
       }),
       nextCursor: rows.length > limit && page.length > 0 ? encodeCursor(page[page.length - 1]!.createdAt, page[page.length - 1]!.id) : null,

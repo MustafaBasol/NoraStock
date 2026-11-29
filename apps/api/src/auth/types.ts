@@ -16,6 +16,11 @@ export type AuthPrincipal = {
   /** True only for DELEGATED sessions: the integrated product's server acting for this user. */
   delegated?: boolean;
   integrationId?: string | null;
+  /**
+   * SERVICE session of an integration (background operations, no human): bound to one tenant link, an explicit site set and a
+   * fixed scope list. Only /api/integration/v1 honours it; every other route refuses it (see authenticate).
+   */
+  service?: { tenantLinkId: string; siteIds: string[]; scopes: string[]; actorRef: string | null };
   apiKey?: { id: string; organizationId: string; role: StockRole; siteIds: string[]; scopes: string[] };
 };
 

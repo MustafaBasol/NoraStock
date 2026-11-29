@@ -217,9 +217,17 @@ model AuthSession {
   userId           String
   user             User      @relation(fields: [userId], references: [id])
   refreshTokenHash String    @unique
-  /// PASSWORD | FEDERATED
+  /// PASSWORD | FEDERATED | DELEGATED | SERVICE
   kind             String    @default("PASSWORD")
   integrationId    String?
+  /// SERVICE sessions only: the single IntegrationTenantLink the session is bound to.
+  tenantLinkId     String?
+  /// SERVICE sessions only: NoraStock site ids the session may touch (subset of the link's IntegrationSiteLinks).
+  serviceSiteIds   String[]  @default([])
+  /// SERVICE sessions only: granted service scopes (fixed least-privilege set, see @norastock/contracts SERVICE_SCOPES).
+  serviceScopes    String[]  @default([])
+  /// SERVICE sessions only: opaque originating-actor reference asserted by the product (`act` claim). Never a login.
+  actorRef         String?
   userAgent        String?
   ip               String?
   createdAt        DateTime  @default(now())
@@ -426,6 +434,7 @@ model IntegrationClient {
   tenantLinks IntegrationTenantLink[]
   siteLinks   IntegrationSiteLink[]
   identities  ExternalIdentity[]
+  serviceUsers IntegrationServiceUser[]
 }
 
 model IntegrationKey {
@@ -452,6 +461,9 @@ model IntegrationTenantLink {
   organization           Organization      @relation(fields: [organizationId], references: [id])
   /// ACTIVE | SUSPENDED
   status                 String            @default("ACTIVE")
+  /// Per-link switch for SERVICE (background/system) access. Disabling it cuts durable operations for this tenant
+  /// without suspending the link (interactive delegated/federated flows are unaffected).
+  serviceAccessEnabled   Boolean           @default(true)
   createdAt              DateTime          @default(now())
   updatedAt              DateTime          @updatedAt
 
@@ -474,6 +486,20 @@ model IntegrationSiteLink {
 
   @@unique([integrationId, externalSiteId])
   @@unique([integrationId, siteId])
+}
+
+/// The per-(integration, organization) NON-LOGIN service user that integration SERVICE sessions write ledger rows as
+/// (InventoryTransaction.performedById / StockReservation.createdById are NOT NULL FKs to User). No password, no
+/// membership, synthetic non-routable e-mail: it cannot log in, is not listed as a member and cannot be assigned roles.
+model IntegrationServiceUser {
+  id             String            @id @default(uuid())
+  integrationId  String
+  integration    IntegrationClient @relation(fields: [integrationId], references: [id])
+  organizationId String
+  userId         String            @unique
+  createdAt      DateTime          @default(now())
+
+  @@unique([integrationId, organizationId])
 }
 
 model ExternalIdentity {
@@ -710,6 +736,9 @@ model InventoryTransaction {
   externalGroupRef   String?
   /// Opaque external service/catalogue key (e.g. NoraMedi service id).
   externalServiceRef String?
+  /// Opaque reference to the human on whose behalf an integration SERVICE identity wrote this row (`act` claim);
+  /// null for human-attributed rows. Never resolves to a NoraStock user.
+  externalActorRef   String?
   kitId              String?
   kit                ConsumptionKit? @relation(fields: [kitId], references: [id])
 

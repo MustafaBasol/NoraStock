@@ -29,10 +29,34 @@ type Actor = Pick<AuditInput, 'actorUserId' | 'actorType' | 'integrationId' | 'i
 /** Revoke every non-revoked session (FEDERATED and DELEGATED) of `integrationId`, optionally only for `userIds`. */
 export async function revokeIntegrationSessions(tx: Pick<Tx, 'authSession'>, integrationId: string, userIds?: string[]): Promise<number> {
   const res = await tx.authSession.updateMany({
-    where: { integrationId, revokedAt: null, kind: { in: ['FEDERATED', 'DELEGATED'] }, ...(userIds ? { userId: { in: userIds } } : {}) },
+    where: { integrationId, revokedAt: null, kind: { in: ['FEDERATED', 'DELEGATED', 'SERVICE'] }, ...(userIds ? { userId: { in: userIds } } : {}) },
     data: { revokedAt: new Date() },
   });
   return res.count;
+}
+
+/** Revoke every live SERVICE session bound to one tenant link (service sessions are not tied to a member). */
+export async function revokeServiceSessions(tx: Pick<Tx, 'authSession'>, tenantLinkId: string): Promise<number> {
+  return (await tx.authSession.updateMany({ where: { tenantLinkId, kind: 'SERVICE', revokedAt: null }, data: { revokedAt: new Date() } })).count;
+}
+
+/** Per-link switch for SERVICE (background) access. Disabling revokes the link's live service sessions at once. */
+export async function setServiceAccess(organizationId: string, integrationId: string, enabled: boolean, actor: Actor): Promise<{ found: boolean; sessionsRevoked: number }> {
+  return prisma.$transaction(async (tx) => {
+    const link = await tx.integrationTenantLink.findUnique({ where: { integrationId_organizationId: { integrationId, organizationId } } });
+    if (!link) return { found: false, sessionsRevoked: 0 };
+    await tx.integrationTenantLink.update({ where: { id: link.id }, data: { serviceAccessEnabled: enabled } });
+    const sessionsRevoked = enabled ? 0 : await revokeServiceSessions(tx, link.id);
+    await writeAuditLogInTx(tx, {
+      ...actor,
+      organizationId,
+      action: enabled ? 'integration.service_access.enabled' : 'integration.service_access.disabled',
+      entityType: 'IntegrationTenantLink',
+      entityId: link.id,
+      metadata: { integrationId, sessionsRevoked },
+    });
+    return { found: true, sessionsRevoked };
+  });
 }
 
 export async function suspendTenantLink(organizationId: string, integrationId: string, actor: Actor): Promise<{ found: boolean; membershipsDisabled: number; sessionsRevoked: number }> {
@@ -43,7 +67,8 @@ export async function suspendTenantLink(organizationId: string, integrationId: s
 
     const members = await tx.membership.findMany({ where: { organizationId }, select: { id: true, userId: true, status: true } });
     const memberUserIds = members.map((m) => m.userId);
-    const sessionsRevoked = await revokeIntegrationSessions(tx, integrationId, memberUserIds);
+    const sessionsRevoked =
+      (await revokeIntegrationSessions(tx, integrationId, memberUserIds)) + (await revokeServiceSessions(tx, link.id));
 
     const identities = await tx.externalIdentity.findMany({ where: { integrationId, userId: { in: memberUserIds } }, select: { userId: true } });
     const federated = new Set(identities.map((i) => i.userId));

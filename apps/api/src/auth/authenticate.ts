@@ -4,6 +4,9 @@ import { sha256 } from '../lib/crypto.js';
 import { verifyAccessToken } from './tokens.js';
 import type { AuthRequest } from './types.js';
 
+/** The ONLY URL space a SERVICE session may reach (further narrowed per route by scope). */
+export const SERVICE_SESSION_URL_PREFIX = '/api/integration/v1/';
+
 export const API_KEY_PREFIX = 'nsk_';
 
 /** Allowed API key scopes. [] = full role permissions; 'read' (without 'write') = GET/HEAD only. */
@@ -79,6 +82,13 @@ export async function authenticate(req: AuthRequest, res: Response, next: NextFu
         return;
       }
     }
+    if (session.kind === 'SERVICE') {
+      // Defence in depth on top of the missing membership: a service session is refused on every native route outright.
+      if (!req.originalUrl.startsWith(SERVICE_SESSION_URL_PREFIX) || !session.integrationId || !session.tenantLinkId) {
+        res.status(403).json({ error: 'Service sessions cannot call this endpoint', code: 'SERVICE_SESSION_SCOPE_DENIED' });
+        return;
+      }
+    }
     req.user = {
       id: session.user.id,
       email: session.user.email,
@@ -90,6 +100,9 @@ export async function authenticate(req: AuthRequest, res: Response, next: NextFu
       federated: session.kind === 'FEDERATED' || session.kind === 'DELEGATED',
       delegated: session.kind === 'DELEGATED',
       integrationId: session.integrationId,
+      ...(session.kind === 'SERVICE'
+        ? { service: { tenantLinkId: session.tenantLinkId!, siteIds: session.serviceSiteIds, scopes: session.serviceScopes, actorRef: session.actorRef } }
+        : {}),
     };
     next();
   } catch (err) {

@@ -21,6 +21,7 @@ import {
   ASSERTION_MAX_LIFETIME_SECONDS,
   AssertionTyp,
   ProvisionAssertionClaims,
+  ServiceAssertionClaims,
   UserAssertionClaims,
 } from '@norastock/contracts';
 import prisma from '../db.js';
@@ -74,6 +75,7 @@ function keyMatchesAlg(pem: string, alg: Alg): boolean {
 }
 
 export type VerifiedUserAssertion = { client: IntegrationClient; claims: UserAssertionClaims };
+export type VerifiedServiceAssertion = { client: IntegrationClient; claims: ServiceAssertionClaims };
 export type VerifiedProvisionAssertion = { client: IntegrationClient; claims: ProvisionAssertionClaims };
 
 async function verifyCommon(token: string, typ: string, now: Date): Promise<{ client: IntegrationClient; payload: Record<string, unknown> }> {
@@ -135,6 +137,25 @@ export async function verifyProvisionAssertion(token: string, now: Date = new Da
   if (!parsed.success) throw new AssertionError('BAD_CLAIMS');
   await consumeJti(client.id, parsed.data.jti, parsed.data.exp);
   return { client, claims: parsed.data };
+}
+
+export async function verifyServiceAssertion(token: string, now: Date = new Date()): Promise<VerifiedServiceAssertion> {
+  const { client, payload } = await verifyCommon(token, AssertionTyp.service, now);
+  const parsed = ServiceAssertionClaims.safeParse(payload);
+  if (!parsed.success) throw new AssertionError('BAD_CLAIMS');
+  await consumeJti(client.id, parsed.data.jti, parsed.data.exp);
+  return { client, claims: parsed.data };
+}
+
+/**
+ * UNVERIFIED `typ` of a token — used ONLY to route /token to the user or the service exchange. Every verifier re-checks `typ`
+ * after the signature, so a forged value can at worst select the wrong verifier, which then rejects it.
+ */
+export function peekAssertionTyp(token: string): string | null {
+  const decoded = jwt.decode(token);
+  if (!decoded || typeof decoded !== 'object') return null;
+  const typ = (decoded as Record<string, unknown>).typ;
+  return typeof typ === 'string' ? typ : null;
 }
 
 /** `Authorization: Assertion <jwt>` → jwt, else null. */

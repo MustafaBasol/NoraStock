@@ -69,6 +69,25 @@ There is never more than one writable balance: after cutover, NoraMedi code path
   Tenant and site are resolved through link records bound to the verified issuer — caller-supplied ids alone never grant
   access. Roles come from NoraMedi's authoritative role resolver and are mapped through a fixed table
   (unknown → no access).
+- **Service identity (contract 1.1)**: durable background work (outbox commit/consume/reverse, projection sync) does **not**
+  assert a human. The product signs a `norastock.service-assertion+v1` (`sub:'service'`, `org`, `sites[]`, `scopes[]`,
+  optional `act` = opaque originating-user reference, ≤ 120 s, single-use `jti`, same `IntegrationKey`/kid rotation) and
+  exchanges it at the existing `POST /api/integration/v1/token` for a **SERVICE** session: bound to exactly one
+  `IntegrationClient` + one `IntegrationTenantLink` (ACTIVE, per-link `serviceAccessEnabled`) + the asserted sites that carry an
+  `IntegrationSiteLink` of that link (any unlinked/foreign site rejects the exchange); ≤ 15 min, never refreshable; granted
+  scopes = requested ∩ the fixed set `stock.commit|consume|release|reverse|read|cost.read` (∩ `IntegrationClient.scopes` when
+  set). It resolves to a per-(client, organization) **non-login service user** (`IntegrationServiceUser`: no password,
+  synthetic `@service.norastock.invalid` e-mail, no membership → not listable, no role assignable), used only because ledger
+  rows need a `performedById`. Reservation creation, every native route, admin, members, exports and API keys are
+  unreachable (`authenticate` refuses SERVICE sessions outside `/api/integration/v1/`; per-route scope gate inside it).
+  Every request re-validates live state: client ACTIVE, link ACTIVE, service access enabled, site still linked and asserted,
+  organization not CLOSED, and writes on a SUSPENDED organization answer **423** (callers park and retry; reads keep working).
+  Attribution: `InventoryTransaction.externalActorRef` and audit `actorType=INTEGRATION_SERVICE` with
+  `metadata.onBehalfOf=<act>` ("NoraMedi service on behalf of <ref>"); the movement feed reports it as
+  `performedByExternalSubject`. Owners can switch the whole path off per link
+  (`POST /organizations/:id/integrations/:integrationId/service-access {enabled}`, revokes live service sessions, audited);
+  suspending a link or disabling the client revokes them too. DELEGATED/FEDERATED/launch flows are unchanged and remain the
+  path for interactive (user-in-the-loop) calls such as block-mode reserve.
 - **Seamless UI**: "Stok" in NoraMedi → `POST /api/norastock/launch` → NoraStock one-time code (60 s) → browser lands
   in the NoraStock app already signed in (federated session, 12 h). No password, no tokens in URLs beyond the
   single-use code.
