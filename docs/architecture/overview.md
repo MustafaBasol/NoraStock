@@ -1,0 +1,104 @@
+# NoraStock architecture
+
+## 1. Shape
+
+A **modular monolith** with an independent runtime, database and release lifecycle:
+
+```
+apps/web  (React SPA, tr/en/fr/de)  ──HTTPS──►  apps/api  (/api/v1, /api/integration/v1)  ──►  PostgreSQL (NoraStock-owned)
+                                                   ▲   │
+NoraMedi server ── signed assertions / REST ───────┘   └── worker: outbox webhooks (HMAC), expiry & pruning jobs
+NoraMedi server ◄── signed webhooks ───────────────────────┘
+Partner systems ── API keys (nsk_…) ──► /api/v1
+```
+
+- `apps/api` — Express 5, Prisma 7 (adapter-pg), zod, pino. Domain modules mirror the NoraMedi layout
+  (`routes/*`, `services/inventory/*`) to keep provenance and reviewability of the port.
+- `apps/web` — React 18, react-router 7, Tailwind, i18next. Standalone app; also the UI NoraMedi users are launched into.
+- `packages/contracts` — the versioned integration contract (`INTEGRATION_CONTRACT_VERSION`) and session shapes.
+- One image runs API or worker. No dependency on NoraMedi code, database, credentials, CI or deployment.
+
+## 2. Tenancy and authorization
+
+`Organization` (tenant) → `Site` (branch / clinic / store / warehouse) → `InventoryLocation` (shelf, room, depot).
+
+- `Membership(organization, user, role, allSites)`; `OWNER`/`ORG_ADMIN` or `allSites` apply to all sites, otherwise
+  `SiteAccess(site, role)` rows define per-site roles (NoraMedi's per-clinic role model).
+- Every request re-derives access from these rows (`tenancy/context.ts`); ids in headers/query/body are selectors only.
+- Inventory permissions are the NoraMedi EPIC-05 matrix (29 verbs) projected from the role
+  (`permissions/inventoryPermissions.ts`), with industry-neutral role names and a new read-only `VIEWER`.
+- Feature gates (`entitlements/`): `inventory` (core), `inventory.pro` (custody, lots/QR, scanning, counts, analytics),
+  `procurement`, `api.access`, `integration.noramedi`. Plan catalogue = defaults only; per-org rows override.
+- Organization lifecycle: `ACTIVE` → `SUSPENDED` (read-only, writes 423) → `CLOSED` (403) → purge (CLI, dry-run first).
+
+Defence in depth in PostgreSQL (`prisma/migrations/*_integrity_guards`): same-site triggers on every inventory
+reference, tenant-coherence triggers (site ↔ organization ↔ membership ↔ integration link), append-only
+`AuditLog`, `InventoryTransaction`, `InventoryCustodyEvent`, non-negative lot/custody quantities.
+
+## 3. Inventory accounting (preserved from NoraMedi)
+
+- `InventoryItem.currentStock` = total owned stock in the consumption unit. Written only by canonical movements
+  (in/out/adjustment, CONSUME, approved loss, purchase approval/cancel, count approval, external consumption). Every
+  write is a guarded atomic `UPDATE … WHERE currentStock >= qty` (or a row lock) inside a transaction that also appends
+  the immutable `InventoryTransaction` row.
+- Custody chain (`WAREHOUSE → STAFF → PRACTITIONER → CONSUMED`, return, handover acceptance, location transfer) only
+  moves *where* owned quantity sits; it never changes `currentStock` except on CONSUME/loss. Parcels are locked
+  `FOR UPDATE`; `(custodyRecordId, requestId)` is unique for idempotent replays.
+- `warn` insufficient-stock mode deliberately allows quantity-tracked stock below zero (NoraMedi parity); lots and
+  custody parcels can never be negative (CHECK constraints).
+- Reservations (`StockReservation`) are NoraStock-new: they lower availability for integration reserve/consume calls
+  and are fulfilled/released/expired exactly once; native operations keep NoraMedi semantics.
+
+## 4. Data ownership
+
+| Data | Authoritative owner | Other side |
+|---|---|---|
+| Items, units, locations, lots/serials, balances, movements, custody, counts, suppliers, purchase invoices, kits, reservations | **NoraStock** | NoraMedi reads via API / movement feed / webhooks; local tables become a read-only projection |
+| Organization & clinic master data, users, roles | NoraMedi for integrated tenants (asserted per login); NoraStock for standalone tenants | NoraStock keeps links (`IntegrationTenantLink`, `IntegrationSiteLink`, `ExternalIdentity`) |
+| Patients, appointments, treatments, recipes (service → materials), clinical policy (`block`/`warn`) | **NoraMedi** | NoraStock stores only opaque refs (`external*`, `subjectRef`) |
+| Treatment costing / profitability, VEM exports, DHBS packages 102/302, ÜTS data use, e-invoice links | **NoraMedi** | consumes NoraStock movement/cost data |
+| Entitlement for NoraMedi tenants | NoraMedi (module purchase) | asserted → `OrganizationEntitlement(source=INTEGRATION)` |
+
+There is never more than one writable balance: after cutover, NoraMedi code paths that wrote inventory are guarded
+(`assertLocalInventoryWritable`) and its tables are fed only by the projection sync.
+
+## 5. NoraMedi integration model
+
+- **Trust**: NoraMedi signs short-lived (≤ 60–120 s), single-use (`jti`) ES256/RS256 assertions server-side for the
+  authenticated user; NoraStock verifies against registered public keys (`IntegrationKey`, rotatable by `kid`).
+  Tenant and site are resolved through link records bound to the verified issuer — caller-supplied ids alone never grant
+  access. Roles come from NoraMedi's authoritative role resolver and are mapped through a fixed table
+  (unknown → no access).
+- **Seamless UI**: "Stok" in NoraMedi → `POST /api/norastock/launch` → NoraStock one-time code (60 s) → browser lands
+  in the NoraStock app already signed in (federated session, 12 h). No password, no tokens in URLs beyond the
+  single-use code.
+- **Clinical consumption**: reserve → commit saga. `block` mode reserves before the NoraMedi transaction (shortage →
+  same 409 as today); the NoraMedi transaction records completion and enqueues a durable commit; failures release or
+  let the reservation expire. `warn` mode enqueues a consume. Corrections enqueue reversals (compensating `in`).
+  Deterministic idempotency keys (`noramedi:<clinic>:procedure:<id>:completion`) make retries safe; NoraStock also
+  rejects key reuse with a different payload.
+- **Events**: NoraStock transactional outbox → HMAC-signed webhooks (at-least-once, de-duplicated by event id);
+  NoraMedi pulls the ordered movement feed for its regulatory projections (VEM, DHBS 102/302 — movement ids preserved).
+- **Degraded operation**: NoraStock unavailable → reserve fails fast with `NORASTOCK_UNAVAILABLE` (NoraMedi decides per
+  clinical policy); commits/consumes wait in NoraMedi's durable queue and replay idempotently.
+
+## 6. Commercial usage models
+
+1. Standalone SaaS — self-service signup, invitations, roles, sites, entitlements, data export.
+2. NoraMedi add-on — provisioned/linked organizations, federated users, asserted entitlements.
+3. API / partners — organization API keys bound to a role and site set; versioned `/api/v1`; integration clients for
+   deeper partner integrations using the same assertion contract.
+
+## 7. Key decisions (ADR summary)
+
+| # | Decision | Rationale |
+|---|---|---|
+| 1 | Same stack as NoraMedi (Express/Prisma/Postgres/React) | Port proven code with minimal semantic risk |
+| 2 | Modular monolith, one DB, worker process | Operational simplicity; boundaries are code-level |
+| 3 | `Float` quantities kept | Preserve validated NoraMedi rounding semantics (`quantityPrecision`); Decimal migration is a separate, measured change |
+| 4 | Asymmetric signed assertions + link records | No shared secrets for identity; tenant never inferred from caller claims |
+| 5 | Opaque clinical references only | KVKK data minimisation; patient identity stays in NoraMedi |
+| 6 | Reserve/commit saga + outbox/inbox | No distributed transactions; safe retries |
+| 7 | Movement ids preserved in migration | DHBS 302 and VEM reference movement ids |
+| 8 | Basic *and* Pro inventory move to NoraStock | Both write the same `currentStock`; splitting would create two writable balances |
+| 9 | API runs via `tsx` in production | Same pattern as NoraMedi; contracts package consumed from source |

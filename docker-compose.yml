@@ -1,0 +1,39 @@
+# Local / demo stack. Secrets here are DEVELOPMENT-ONLY placeholders.
+services:
+  postgres:
+    image: postgres:16-alpine
+    environment:
+      POSTGRES_USER: norastock
+      POSTGRES_PASSWORD: norastock_local
+      POSTGRES_DB: norastock_dev
+    ports: ["5433:5432"]
+    volumes: [pgdata:/var/lib/postgresql/data]
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U norastock -d norastock_dev"]
+      interval: 5s
+      retries: 20
+  migrate:
+    build: { context: ., dockerfile: docker/Dockerfile.api }
+    command: ["../../node_modules/.bin/prisma", "migrate", "deploy"]
+    environment: &apienv
+      NODE_ENV: development
+      DATABASE_URL: postgresql://norastock:norastock_local@postgres:5432/norastock_dev
+      WEB_ORIGIN: http://localhost:8080
+      PUBLIC_BASE_URL: http://localhost:8080
+    depends_on: { postgres: { condition: service_healthy } }
+  api:
+    build: { context: ., dockerfile: docker/Dockerfile.api }
+    environment: *apienv
+    depends_on: { migrate: { condition: service_completed_successfully } }
+    ports: ["4100:4100"]
+  worker:
+    build: { context: ., dockerfile: docker/Dockerfile.api }
+    command: ["../../node_modules/.bin/tsx", "src/worker.ts"]
+    environment: *apienv
+    depends_on: { migrate: { condition: service_completed_successfully } }
+  web:
+    build: { context: ., dockerfile: docker/Dockerfile.web }
+    depends_on: [api]
+    ports: ["8080:8080"]
+volumes:
+  pgdata: {}

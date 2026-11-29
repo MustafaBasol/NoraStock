@@ -1,0 +1,116 @@
+name: NoraStock CI
+
+on:
+  push:
+    branches: ['**']
+  pull_request:
+  workflow_dispatch:
+
+concurrency:
+  group: ci-${{ github.ref }}
+  cancel-in-progress: true
+
+permissions:
+  contents: read
+
+env:
+  NODE_VERSION: '22'
+
+jobs:
+  typecheck:
+    name: Typecheck (contracts, api, web)
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with: { node-version: '${{ env.NODE_VERSION }}', cache: npm }
+      - run: npm ci --no-audit --no-fund
+      - run: npm run typecheck -w packages/contracts
+      - run: npm run typecheck -w apps/api
+        env: { DATABASE_URL: 'postgresql://ci:ci@127.0.0.1:5432/unused' }
+      - run: npm run typecheck -w apps/web
+
+  unit:
+    name: Unit tests (api + web)
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with: { node-version: '${{ env.NODE_VERSION }}', cache: npm }
+      - run: npm ci --no-audit --no-fund
+      - run: cd apps/api && ../../node_modules/.bin/prisma generate
+        env: { DATABASE_URL: 'postgresql://ci:ci@127.0.0.1:5432/unused' }
+      - name: API unit tests
+        run: cd apps/api && ../../node_modules/.bin/vitest run --project unit --maxWorkers=2
+      - name: Web tests
+        run: cd apps/web && ../../node_modules/.bin/vitest run --maxWorkers=2
+
+  db:
+    name: PostgreSQL tests (migrations, invariants, isolation, integration)
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    services:
+      postgres:
+        image: postgres:16
+        env:
+          POSTGRES_USER: norastock
+          POSTGRES_PASSWORD: norastock_ci
+          POSTGRES_DB: norastock_test
+        ports: ['5432:5432']
+        options: >-
+          --health-cmd "pg_isready -U norastock -d norastock_test"
+          --health-interval 5s --health-timeout 5s --health-retries 20
+    env:
+      DATABASE_URL: postgresql://norastock:norastock_ci@127.0.0.1:5432/norastock_test
+      NODE_ENV: test
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with: { node-version: '${{ env.NODE_VERSION }}', cache: npm }
+      - run: npm ci --no-audit --no-fund
+      - name: Apply migrations to an empty database
+        run: cd apps/api && ../../node_modules/.bin/prisma generate && ../../node_modules/.bin/prisma migrate deploy
+      - name: Schema ↔ migrations drift check
+        run: |
+          cd apps/api
+          ../../node_modules/.bin/prisma migrate diff \
+            --from-config-datasource \
+            --to-schema prisma/schema.prisma \
+            --exit-code
+      - name: DB-backed test suites
+        run: cd apps/api && ../../node_modules/.bin/vitest run --project db --maxWorkers=1
+      - name: Seed demo data (idempotency check — runs twice)
+        run: cd apps/api && npm run db:seed && npm run db:seed
+
+  build:
+    name: Web build
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with: { node-version: '${{ env.NODE_VERSION }}', cache: npm }
+      - run: npm ci --no-audit --no-fund
+      - run: cd apps/web && ../../node_modules/.bin/vite build
+
+  audit:
+    name: Dependency audit (critical)
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with: { node-version: '${{ env.NODE_VERSION }}', cache: npm }
+      - run: npm audit --omit=dev --audit-level=critical
+
+  containers:
+    name: Container images build
+    runs-on: ubuntu-latest
+    timeout-minutes: 25
+    needs: [typecheck]
+    steps:
+      - uses: actions/checkout@v4
+      - run: docker build -f docker/Dockerfile.api -t norastock-api:ci .
+      - run: docker build -f docker/Dockerfile.web -t norastock-web:ci .

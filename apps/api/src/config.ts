@@ -20,6 +20,8 @@ const schema = z.object({
   ALLOW_SELF_SIGNUP: z.enum(['true', 'false']).default('true'),
   DB_POOL_MAX: z.coerce.number().int().positive().default(10),
   OUTBOX_POLL_MS: z.coerce.number().int().positive().default(2000),
+  /** Optional bearer token protecting /metrics (recommended in production). */
+  METRICS_TOKEN: z.string().min(16).optional(),
 });
 
 const parsed = schema.safeParse(process.env);

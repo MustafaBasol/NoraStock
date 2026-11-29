@@ -21,6 +21,7 @@ import dataExportRoutes from './platform/dataExport.js';
 import integrationRoutes from './integration/integrationRoutes.js';
 import integrationLinkCodeRoutes from './integration/linkCodeRoutes.js';
 import { logger } from './logger.js';
+import { metricsHandler, recordRequest } from './observability/metrics.js';
 
 export const API_VERSION = 'v1';
 
@@ -41,8 +42,12 @@ export function createApp() {
     res.setHeader('x-norastock-api-version', API_VERSION);
     const started = Date.now();
     res.on('finish', () => {
+      const ms = Date.now() - started;
+      // Route TEMPLATE only (bounded cardinality, no ids in labels).
+      const route = req.route?.path ? `${req.baseUrl}${req.route.path}` : 'unmatched';
+      recordRequest(req.method, route, res.statusCode, ms);
       if (config.NODE_ENV === 'test') return;
-      logger.info({ requestId: req.requestId, method: req.method, path: req.route?.path ?? req.path, status: res.statusCode, ms: Date.now() - started }, 'request');
+      logger.info({ requestId: req.requestId, method: req.method, route, status: res.statusCode, ms }, 'request');
     });
     next();
   });
@@ -51,6 +56,7 @@ export function createApp() {
   app.get('/healthz', (_req, res) => {
     res.json({ status: 'ok' });
   });
+  app.get('/metrics', (req, res) => void metricsHandler(req, res));
   app.get('/readyz', async (_req, res) => {
     try {
       await prisma.$queryRaw`SELECT 1`;
