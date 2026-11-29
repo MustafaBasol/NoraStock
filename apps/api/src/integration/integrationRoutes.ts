@@ -21,6 +21,8 @@ import {
   ReversalRequest,
   SubjectErasedPayload,
   TokenExchangeRequest,
+  BATCH_LOOKUP_MAX_IDS,
+  type BatchLookupResponse,
   type ItemLookupResponse,
   type ServiceScope,
   type MovementFeedResponse,
@@ -474,11 +476,12 @@ export function decodeCursor(c: string): { createdAt: Date; id: string } | null 
   }
 }
 
-router.get(
-  '/movements',
-  guard,
-  requireServiceScope('stock.read'),
-  h(async (req, res) => {
+/** Organization + linked-site scope shared by the read feeds (movements, batches): SERVICE = asserted still-linked sites; DELEGATED = linked AND accessible sites. */
+async function resolveFeedScope(req: IntReq): Promise<{
+  orgId: string;
+  allowedSiteLinks: Array<{ siteId: string; externalSiteId: string }>;
+  canCostAt: (siteId: string) => boolean;
+}> {
     const client = req.integration!;
     const user = req.user!;
     let orgId: string;
@@ -515,6 +518,16 @@ router.get(
       allowedSiteLinks = siteLinks.filter((l) => reach.has(l.siteId) && inventoryPermissionsForRole(reach.get(l.siteId)!).has('inventory.read'));
       canCostAt = (siteId) => inventoryPermissionsForRole(reach.get(siteId)!).has('inventory.cost.read');
     }
+  return { orgId, allowedSiteLinks, canCostAt };
+}
+
+router.get(
+  '/movements',
+  guard,
+  requireServiceScope('stock.read'),
+  h(async (req, res) => {
+    const client = req.integration!;
+    const { allowedSiteLinks, canCostAt } = await resolveFeedScope(req);
     const allowed = allowedSiteLinks;
     const extBySite = new Map(allowed.map((l) => [l.siteId, l.externalSiteId]));
 
@@ -571,6 +584,47 @@ router.get(
       nextCursor: rows.length > limit && page.length > 0 ? encodeCursor(page[page.length - 1]!.createdAt, page[page.length - 1]!.id) : null,
       hasMore: rows.length > limit,
       lastCursor: page.length > 0 ? encodeCursor(page[page.length - 1]!.createdAt, page[page.length - 1]!.id) : (cursorRaw ?? null),
+    };
+    res.json(out);
+  }),
+);
+
+// GET /batches?ids=a,b,c (max 200) — lot/serial/expiry for batches referenced by the movement feed. Same site scope as the feed;
+// ids outside the session's linked sites are silently absent (no existence oracle). Cost only with stock.cost.read / inventory.cost.read.
+router.get(
+  '/batches',
+  guard,
+  requireServiceScope('stock.read'),
+  h(async (req, res) => {
+    const { allowedSiteLinks, canCostAt } = await resolveFeedScope(req);
+    const raw = (queryString(req.query.ids) ?? '').split(',').map((x) => x.trim()).filter(Boolean);
+    if (raw.length === 0) throw new HttpError(400, 'IDS_REQUIRED', 'ids is required');
+    if (raw.length > BATCH_LOOKUP_MAX_IDS) throw new HttpError(400, 'TOO_MANY_IDS', `at most ${BATCH_LOOKUP_MAX_IDS} ids per request`);
+    if (raw.some((x) => x.length > 100)) throw new HttpError(400, 'INVALID_IDS', 'invalid id');
+    const ids = [...new Set(raw)];
+    const extBySite = new Map(allowedSiteLinks.map((l) => [l.siteId, l.externalSiteId]));
+    const rows = await prisma.inventoryBatch.findMany({
+      where: { id: { in: ids }, siteId: { in: allowedSiteLinks.map((l) => l.siteId) } },
+      include: { item: { select: { gtin: true } } },
+      orderBy: { id: 'asc' },
+    });
+    const out: BatchLookupResponse = {
+      batches: rows.map((b) => ({
+        id: b.id,
+        itemId: b.itemId,
+        siteId: b.siteId,
+        externalSiteId: extBySite.get(b.siteId) ?? null,
+        lotNo: b.lotNo,
+        serialNo: b.serialNo,
+        expiryDate: b.expiryDate ? b.expiryDate.toISOString() : null,
+        manufactureDate: b.manufactureDate ? b.manufactureDate.toISOString() : null,
+        status: b.status,
+        manufacturerBarcode: b.manufacturerBarcode,
+        itemGtin: b.item.gtin,
+        unitCost: canCostAt(b.siteId) ? b.unitCost : null,
+        createdAt: b.createdAt.toISOString(),
+        updatedAt: b.updatedAt.toISOString(),
+      })),
     };
     res.json(out);
   }),

@@ -88,6 +88,14 @@ There is never more than one writable balance: after cutover, NoraMedi code path
   (`POST /organizations/:id/integrations/:integrationId/service-access {enabled}`, revokes live service sessions, audited);
   suspending a link or disabling the client revokes them too. DELEGATED/FEDERATED/launch flows are unchanged and remain the
   path for interactive (user-in-the-loop) calls such as block-mode reserve.
+- **Batch lookup (contract 1.2, additive)**: the movement feed carries only `batchId`, so regulatory readers (DHBS 102/302) that need
+  lot/serial/expiry resolve batches with `GET /api/integration/v1/batches?ids=<comma list, max 200>` (rejected 400 `TOO_MANY_IDS` above
+  that). Chosen over widening every feed row: batches change (status, recall) independently of movements and one batch is referenced by
+  many rows, so a lookup keyed by id lets the consumer cache/upsert each batch once. Auth/scope are identical to the movement feed
+  (shared `resolveFeedScope`): SERVICE needs `stock.read` and sees only the asserted, still-linked sites; DELEGATED sees linked and
+  accessible sites. Ids outside that scope or unknown are silently absent (no existence oracle); `unitCost` is null without
+  `stock.cost.read` / `inventory.cost.read`. Returns id, itemId, siteId/externalSiteId, lotNo, serialNo, expiryDate, manufactureDate,
+  status, manufacturerBarcode, itemGtin, unitCost, createdAt/updatedAt. Batches carry no subject, so erasure does not apply.
 - **Seamless UI**: "Stok" in NoraMedi → `POST /api/norastock/launch` → NoraStock one-time code (60 s) → browser lands
   in the NoraStock app already signed in (federated session, 12 h). No password, no tokens in URLs beyond the
   single-use code.

@@ -18,7 +18,7 @@
  */
 import { z } from 'zod';
 
-export const INTEGRATION_CONTRACT_VERSION = '1.1.0';
+export const INTEGRATION_CONTRACT_VERSION = '1.2.0';
 export const ASSERTION_AUDIENCE = 'norastock';
 export const ASSERTION_MAX_LIFETIME_SECONDS = 120;
 
@@ -285,6 +285,30 @@ export type ItemLookupResponse = {
   }>;
 };
 
+// ── GET /api/integration/v1/batches?ids=a,b,c  (v1.2.0, additive; batch lookup for the projection feed)
+// The movement feed carries only `batchId`; this resolves batches to lot/serial/expiry. Max 200 ids; same site scope as the
+// movement feed (linked sites of the session only); unknown or out-of-scope ids are simply absent. `unitCost` is null unless the
+// caller holds stock.cost.read (SERVICE) / inventory.cost.read (DELEGATED).
+export const BATCH_LOOKUP_MAX_IDS = 200;
+export type BatchLookupResponse = {
+  batches: Array<{
+    id: string;
+    itemId: string;
+    siteId: string;
+    externalSiteId: string | null;
+    lotNo: string | null;
+    serialNo: string | null;
+    expiryDate: string | null;
+    manufactureDate: string | null;
+    status: string;
+    manufacturerBarcode: string | null;
+    itemGtin: string | null;
+    unitCost: number | null;
+    createdAt: string;
+    updatedAt: string;
+  }>;
+};
+
 // ── Webhooks (NoraStock → product)
 // POST {webhookUrl}; headers: X-NoraStock-Event-Id, X-NoraStock-Signature: t=<unix>,v1=<hex hmac_sha256(secret, `${t}.${rawBody}`)>
 // Receivers MUST verify signature, reject |now - t| > 300 s, and de-duplicate by event id.
@@ -315,6 +339,7 @@ export const IntegrationPaths = {
   launch: '/launch',
   events: '/events', // Authorization: Assertion <provision jwt> (system actor)
   items: '/items',
+  batches: '/batches',
   movements: '/movements',
   consume: '/consume',
   reserve: '/reservations',
