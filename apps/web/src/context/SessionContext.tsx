@@ -102,7 +102,7 @@ export function SessionProvider({ children }: { children: ReactNode }) {
   const value = useMemo<SessionValue>(() => {
     const site = ctx?.sites.find((s) => s.id === siteId) ?? null;
     const permissions = new Set(site?.permissions ?? []);
-    const features = ctx?.features ?? {};
+    const features: Partial<Record<FeatureKeyName, boolean>> = ctx?.features ?? {};
     const role = site?.role ?? ctx?.membershipRole ?? null;
     return {
       status,

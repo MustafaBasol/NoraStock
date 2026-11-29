@@ -1,0 +1,20 @@
+{
+  "title": "Benachrichtigungen",
+  "description": "Hinweise zu Beständen, Bestellungen und Ihrer Organisation.",
+  "loading": "Benachrichtigungen werden geladen…",
+  "filter": "Filter",
+  "all": "Alle",
+  "unread": "Ungelesen",
+  "new": "Neu",
+  "generic": "Benachrichtigung",
+  "empty": "Sie haben keine Benachrichtigungen.",
+  "emptyUnread": "Keine ungelesenen Benachrichtigungen.",
+  "markAll": "Alle als gelesen markieren",
+  "markRead": "Als gelesen markieren",
+  "open": "Öffnen",
+  "types": {
+    "LOW_STOCK": "Niedriger Bestand",
+    "EXPIRING": "Bald ablaufende Artikel",
+    "INVITATION_ACCEPTED": "Einladung angenommen"
+  }
+}

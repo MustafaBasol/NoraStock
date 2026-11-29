@@ -1,0 +1,223 @@
+{
+  "loading": "Chargement…",
+  "save": "Enregistrer",
+  "saved": "Modifications enregistrées.",
+  "cancel": "Annuler",
+  "close": "Fermer",
+  "edit": "Modifier",
+  "remove": "Retirer",
+  "copy": "Copier",
+  "copied": "Copié",
+  "actions": "Actions",
+  "status": "Statut",
+  "enabled": "Activé",
+  "disabled": "Désactivé",
+  "noPermission": "Vous n'avez pas l'autorisation d'afficher cette page.",
+  "noOrganization": "Rejoignez ou créez une organisation pour utiliser cette page.",
+  "nav": {
+    "label": "Sections des paramètres",
+    "profile": "Profil",
+    "organization": "Organisation",
+    "members": "Membres",
+    "sites": "Sites",
+    "invitations": "Invitations",
+    "apiKeys": "Clés API",
+    "integrations": "Intégrations",
+    "auditLog": "Journal d'audit"
+  },
+  "roles": {
+    "OWNER": "Propriétaire",
+    "ORG_ADMIN": "Administrateur de l'organisation",
+    "SITE_MANAGER": "Responsable de site",
+    "WAREHOUSE_MANAGER": "Responsable d'entrepôt",
+    "WAREHOUSE_STAFF": "Personnel d'entrepôt",
+    "PRACTITIONER": "Praticien",
+    "ASSISTANT": "Assistant",
+    "FRONT_DESK": "Accueil",
+    "FINANCE": "Finance",
+    "VIEWER": "Lecteur"
+  },
+  "industries": {
+    "GENERIC": "Général",
+    "HEALTHCARE": "Santé",
+    "DENTAL": "Dentaire",
+    "LABORATORY": "Laboratoire",
+    "BEAUTY": "Beauté et bien-être",
+    "TECHNICAL_SERVICE": "Service technique",
+    "RETAIL": "Commerce de détail",
+    "WAREHOUSE": "Entrepôt et logistique"
+  },
+  "languages": {
+    "tr": "Türkçe",
+    "en": "English",
+    "fr": "Français",
+    "de": "Deutsch"
+  },
+  "features": {
+    "inventory": {
+      "name": "Inventaire",
+      "description": "Articles, stocks, mouvements et inventaires.",
+      "pro": {
+        "name": "Inventaire Pro",
+        "description": "Lots, péremption, rappels, garde et analyses."
+      }
+    },
+    "procurement": {
+      "name": "Achats",
+      "description": "Fournisseurs, suggestions d'achat et factures."
+    },
+    "api": {
+      "access": {
+        "name": "Accès API",
+        "description": "Accès programmatique par clés API."
+      }
+    },
+    "integration": {
+      "noramedi": {
+        "name": "Intégration NoraMedi",
+        "description": "Authentification unique et données partagées avec NoraMedi."
+      }
+    }
+  },
+  "memberStatus": {
+    "ACTIVE": "Actif",
+    "SUSPENDED": "Suspendu"
+  },
+  "profile": {
+    "title": "Votre profil",
+    "description": "Gérez vos informations personnelles et votre mot de passe.",
+    "details": "Informations personnelles",
+    "password": "Mot de passe",
+    "currentPassword": "Mot de passe actuel",
+    "changePassword": "Changer le mot de passe",
+    "passwordChanged": "Votre mot de passe a été modifié.",
+    "federatedPassword": "Votre compte est géré par NoraMedi. Modifiez votre mot de passe là-bas."
+  },
+  "organization": {
+    "title": "Organisation",
+    "description": "Détails de l'organisation, offre, export des données et fermeture.",
+    "details": "Détails",
+    "defaultLocale": "Langue par défaut",
+    "currency": "Devise",
+    "currencyHint": "Code à 3 lettres, p. ex. EUR.",
+    "timezone": "Fuseau horaire",
+    "timezoneHint": "Nom IANA, p. ex. Europe/Paris.",
+    "plan": "Offre et fonctionnalités",
+    "planDescription": "Fonctionnalités disponibles pour votre organisation. Contactez votre administrateur pour les modifier.",
+    "export": "Exporter les données",
+    "exportDescription": "Téléchargez une copie JSON des données de votre organisation.",
+    "exportAction": "Télécharger l'export",
+    "danger": "Zone de danger",
+    "closeDescription": "La fermeture de l'organisation désactive l'accès de tous les membres. Exportez d'abord vos données.",
+    "closeOwnerOnly": "Seul un propriétaire peut fermer l'organisation.",
+    "closeConfirmLabel": "Saisissez « {{name}} » pour confirmer",
+    "closeAction": "Fermer l'organisation"
+  },
+  "sites": {
+    "title": "Sites",
+    "description": "Lieux où le stock est conservé : entrepôts, agences ou salles.",
+    "add": "Ajouter un site",
+    "edit": "Modifier le site",
+    "name": "Nom",
+    "code": "Code",
+    "address": "Adresse",
+    "timezone": "Fuseau horaire",
+    "active": "Actif",
+    "inactive": "Inactif",
+    "empty": "Aucun site pour le moment.",
+    "emptyHint": "Ajoutez votre premier site pour suivre le stock."
+  },
+  "members": {
+    "title": "Membres",
+    "description": "Personnes ayant accès à cette organisation et leurs rôles par site.",
+    "member": "Membre",
+    "role": "Rôle",
+    "access": "Accès",
+    "you": "vous",
+    "empty": "Aucun membre trouvé.",
+    "allSites": "Tous les sites",
+    "siteCount_one": "{{count}} site",
+    "siteCount_other": "{{count}} sites",
+    "federated": "NoraMedi",
+    "federatedReadOnly": "Géré dans NoraMedi",
+    "editTitle": "Modifier {{name}}",
+    "orgWideNote": "Ce rôle s'applique à tous les sites de l'organisation.",
+    "allSitesToggle": "S'applique à tous les sites",
+    "siteRoles": "Rôle par site",
+    "noAccess": "Aucun accès",
+    "removeTitle": "Retirer le membre",
+    "removeConfirm": "Retirer {{name}} de cette organisation ? L'accès sera immédiatement révoqué."
+  },
+  "invitations": {
+    "title": "Invitations",
+    "description": "Invitez des personnes à rejoindre cette organisation.",
+    "invite": "Inviter un membre",
+    "create": "Créer l'invitation",
+    "noEmailNote": "Aucun e-mail n'est envoyé. Après création, vous obtiendrez un lien à partager vous-même.",
+    "createdTitle": "Invitation créée pour {{email}}",
+    "createdHint": "Copiez ce lien et envoyez-le à l'invité. Il n'est affiché qu'une fois.",
+    "acceptLink": "Lien d'invitation",
+    "dismiss": "Je l'ai copié",
+    "sites": "Sites",
+    "expires": "Expire",
+    "accepted": "Acceptée",
+    "revoke": "Révoquer",
+    "empty": "Aucune invitation en attente.",
+    "emptyHint": "Invitez un collègue pour commencer."
+  },
+  "apiKeys": {
+    "title": "Clés API",
+    "description": "Clés d'accès programmatique à vos données d'inventaire.",
+    "create": "Nouvelle clé API",
+    "createAction": "Créer la clé",
+    "disabledTitle": "L'accès API n'est pas activé",
+    "disabled": "L'accès API n'est pas inclus dans votre offre actuelle. Contactez votre administrateur ou NoraStock pour l'activer.",
+    "name": "Nom",
+    "secret": "Clé API",
+    "createdTitle": "Clé API « {{name}} » créée",
+    "createdHint": "Copiez la clé maintenant. Elle n'est affichée qu'une fois.",
+    "savedIt": "Je l'ai enregistrée",
+    "expiresAt": "Date d'expiration (facultatif)",
+    "expiresHint": "Laissez vide pour une clé sans expiration.",
+    "lastUsed": "Dernière utilisation",
+    "never": "Jamais",
+    "revoke": "Révoquer",
+    "revoked": "Révoquée",
+    "expired": "Expirée",
+    "empty": "Aucune clé API.",
+    "emptyHint": "Créez une clé pour connecter d'autres systèmes."
+  },
+  "integrations": {
+    "title": "Intégrations",
+    "description": "Connectez NoraStock à d'autres produits comme NoraMedi.",
+    "linkTitle": "Lier une organisation NoraMedi",
+    "linkDescription": "Générez un code à usage unique et saisissez-le dans NoraMedi pour lier les deux organisations.",
+    "step1": "Cliquez ici sur « Générer un code de liaison ».",
+    "step2": "Un administrateur NoraMedi ouvre Paramètres → Intégrations → NoraStock dans NoraMedi et saisit le code.",
+    "step3": "Une fois lié, l'intégration apparaît ci-dessous.",
+    "generate": "Générer un code de liaison",
+    "code": "Code de liaison",
+    "codeExpires": "Expire le {{time}}. Usage unique.",
+    "linked": "Intégrations liées",
+    "product": "Produit",
+    "linkedAt": "Liée le",
+    "suspend": "Suspendre",
+    "empty": "Aucune intégration liée.",
+    "emptyHint": "Générez un code de liaison pour connecter NoraMedi.",
+    "status": {
+      "ACTIVE": "Active",
+      "SUSPENDED": "Suspendue"
+    }
+  },
+  "audit": {
+    "title": "Journal d'audit",
+    "description": "Historique des modifications importantes de cette organisation.",
+    "when": "Quand",
+    "actor": "Auteur",
+    "action": "Action",
+    "target": "Cible",
+    "system": "Système",
+    "empty": "Aucune entrée d'audit.",
+    "more": "Charger plus"
+  }
+}

@@ -1,0 +1,223 @@
+{
+  "loading": "Wird geladen…",
+  "save": "Änderungen speichern",
+  "saved": "Änderungen gespeichert.",
+  "cancel": "Abbrechen",
+  "close": "Schließen",
+  "edit": "Bearbeiten",
+  "remove": "Entfernen",
+  "copy": "Kopieren",
+  "copied": "Kopiert",
+  "actions": "Aktionen",
+  "status": "Status",
+  "enabled": "Aktiviert",
+  "disabled": "Deaktiviert",
+  "noPermission": "Sie haben keine Berechtigung für diese Seite.",
+  "noOrganization": "Treten Sie einer Organisation bei oder erstellen Sie eine, um diese Seite zu nutzen.",
+  "nav": {
+    "label": "Einstellungsbereiche",
+    "profile": "Profil",
+    "organization": "Organisation",
+    "members": "Mitglieder",
+    "sites": "Standorte",
+    "invitations": "Einladungen",
+    "apiKeys": "API-Schlüssel",
+    "integrations": "Integrationen",
+    "auditLog": "Prüfprotokoll"
+  },
+  "roles": {
+    "OWNER": "Eigentümer",
+    "ORG_ADMIN": "Organisationsadministrator",
+    "SITE_MANAGER": "Standortleiter",
+    "WAREHOUSE_MANAGER": "Lagerleiter",
+    "WAREHOUSE_STAFF": "Lagermitarbeiter",
+    "PRACTITIONER": "Praktiker",
+    "ASSISTANT": "Assistent",
+    "FRONT_DESK": "Empfang",
+    "FINANCE": "Finanzen",
+    "VIEWER": "Betrachter"
+  },
+  "industries": {
+    "GENERIC": "Allgemein",
+    "HEALTHCARE": "Gesundheitswesen",
+    "DENTAL": "Zahnmedizin",
+    "LABORATORY": "Labor",
+    "BEAUTY": "Beauty & Wellness",
+    "TECHNICAL_SERVICE": "Technischer Service",
+    "RETAIL": "Einzelhandel",
+    "WAREHOUSE": "Lager & Logistik"
+  },
+  "languages": {
+    "tr": "Türkçe",
+    "en": "English",
+    "fr": "Français",
+    "de": "Deutsch"
+  },
+  "features": {
+    "inventory": {
+      "name": "Inventar",
+      "description": "Artikel, Bestand, Bewegungen und Zählungen.",
+      "pro": {
+        "name": "Inventar Pro",
+        "description": "Chargen, Verfall, Rückrufe, Verwahrung und Analysen."
+      }
+    },
+    "procurement": {
+      "name": "Beschaffung",
+      "description": "Lieferanten, Einkaufsvorschläge und Rechnungen."
+    },
+    "api": {
+      "access": {
+        "name": "API-Zugriff",
+        "description": "Programmatischer Zugriff über API-Schlüssel."
+      }
+    },
+    "integration": {
+      "noramedi": {
+        "name": "NoraMedi-Integration",
+        "description": "Single Sign-on und gemeinsame Daten mit NoraMedi."
+      }
+    }
+  },
+  "memberStatus": {
+    "ACTIVE": "Aktiv",
+    "SUSPENDED": "Gesperrt"
+  },
+  "profile": {
+    "title": "Ihr Profil",
+    "description": "Verwalten Sie Ihre persönlichen Daten und Ihr Passwort.",
+    "details": "Persönliche Daten",
+    "password": "Passwort",
+    "currentPassword": "Aktuelles Passwort",
+    "changePassword": "Passwort ändern",
+    "passwordChanged": "Ihr Passwort wurde geändert.",
+    "federatedPassword": "Ihr Konto wird von NoraMedi verwaltet. Ändern Sie das Passwort dort."
+  },
+  "organization": {
+    "title": "Organisation",
+    "description": "Organisationsdaten, Tarif, Datenexport und Schließung.",
+    "details": "Details",
+    "defaultLocale": "Standardsprache",
+    "currency": "Währung",
+    "currencyHint": "3-Buchstaben-Code, z. B. EUR.",
+    "timezone": "Zeitzone",
+    "timezoneHint": "IANA-Name, z. B. Europe/Berlin.",
+    "plan": "Tarif & Funktionen",
+    "planDescription": "Für Ihre Organisation verfügbare Funktionen. Änderungen über Ihren Administrator.",
+    "export": "Daten exportieren",
+    "exportDescription": "Laden Sie eine JSON-Kopie der Daten Ihrer Organisation herunter.",
+    "exportAction": "Export herunterladen",
+    "danger": "Gefahrenbereich",
+    "closeDescription": "Das Schließen deaktiviert den Zugriff aller Mitglieder. Exportieren Sie zuvor Ihre Daten.",
+    "closeOwnerOnly": "Nur ein Eigentümer kann die Organisation schließen.",
+    "closeConfirmLabel": "Zur Bestätigung „{{name}}“ eingeben",
+    "closeAction": "Organisation schließen"
+  },
+  "sites": {
+    "title": "Standorte",
+    "description": "Orte, an denen Bestand geführt wird, z. B. Lager, Filialen oder Räume.",
+    "add": "Standort hinzufügen",
+    "edit": "Standort bearbeiten",
+    "name": "Name",
+    "code": "Code",
+    "address": "Adresse",
+    "timezone": "Zeitzone",
+    "active": "Aktiv",
+    "inactive": "Inaktiv",
+    "empty": "Noch keine Standorte.",
+    "emptyHint": "Fügen Sie Ihren ersten Standort hinzu, um Bestände zu verfolgen."
+  },
+  "members": {
+    "title": "Mitglieder",
+    "description": "Personen mit Zugriff auf diese Organisation und ihre Rollen je Standort.",
+    "member": "Mitglied",
+    "role": "Rolle",
+    "access": "Zugriff",
+    "you": "Sie",
+    "empty": "Keine Mitglieder gefunden.",
+    "allSites": "Alle Standorte",
+    "siteCount_one": "{{count}} Standort",
+    "siteCount_other": "{{count}} Standorte",
+    "federated": "NoraMedi",
+    "federatedReadOnly": "In NoraMedi verwaltet",
+    "editTitle": "{{name}} bearbeiten",
+    "orgWideNote": "Diese Rolle gilt für alle Standorte der Organisation.",
+    "allSitesToggle": "Gilt für alle Standorte",
+    "siteRoles": "Rolle je Standort",
+    "noAccess": "Kein Zugriff",
+    "removeTitle": "Mitglied entfernen",
+    "removeConfirm": "{{name}} aus dieser Organisation entfernen? Der Zugriff endet sofort."
+  },
+  "invitations": {
+    "title": "Einladungen",
+    "description": "Laden Sie Personen in diese Organisation ein.",
+    "invite": "Mitglied einladen",
+    "create": "Einladung erstellen",
+    "noEmailNote": "Es wird keine E-Mail gesendet. Nach dem Erstellen erhalten Sie einen Link, den Sie selbst teilen.",
+    "createdTitle": "Einladung für {{email}} erstellt",
+    "createdHint": "Kopieren Sie diesen Link und senden Sie ihn der eingeladenen Person. Er wird nur einmal angezeigt.",
+    "acceptLink": "Einladungslink",
+    "dismiss": "Ich habe ihn kopiert",
+    "sites": "Standorte",
+    "expires": "Läuft ab",
+    "accepted": "Angenommen",
+    "revoke": "Widerrufen",
+    "empty": "Keine offenen Einladungen.",
+    "emptyHint": "Laden Sie eine Kollegin oder einen Kollegen ein."
+  },
+  "apiKeys": {
+    "title": "API-Schlüssel",
+    "description": "Schlüssel für den programmatischen Zugriff auf Ihre Inventardaten.",
+    "create": "Neuer API-Schlüssel",
+    "createAction": "Schlüssel erstellen",
+    "disabledTitle": "API-Zugriff ist nicht aktiviert",
+    "disabled": "Der API-Zugriff ist in Ihrem aktuellen Tarif nicht enthalten. Wenden Sie sich an Ihren Administrator oder NoraStock.",
+    "name": "Name",
+    "secret": "API-Schlüssel",
+    "createdTitle": "API-Schlüssel „{{name}}“ erstellt",
+    "createdHint": "Kopieren Sie den Schlüssel jetzt. Er wird nur einmal angezeigt.",
+    "savedIt": "Ich habe ihn gespeichert",
+    "expiresAt": "Ablaufdatum (optional)",
+    "expiresHint": "Leer lassen für einen unbefristeten Schlüssel.",
+    "lastUsed": "Zuletzt verwendet",
+    "never": "Nie",
+    "revoke": "Widerrufen",
+    "revoked": "Widerrufen",
+    "expired": "Abgelaufen",
+    "empty": "Noch keine API-Schlüssel.",
+    "emptyHint": "Erstellen Sie einen Schlüssel, um andere Systeme anzubinden."
+  },
+  "integrations": {
+    "title": "Integrationen",
+    "description": "Verbinden Sie NoraStock mit anderen Produkten wie NoraMedi.",
+    "linkTitle": "NoraMedi-Organisation verknüpfen",
+    "linkDescription": "Erzeugen Sie einen Einmalcode und geben Sie ihn in NoraMedi ein, um beide Organisationen zu verknüpfen.",
+    "step1": "Klicken Sie hier auf „Verknüpfungscode erzeugen“.",
+    "step2": "Ein NoraMedi-Administrator öffnet in NoraMedi Einstellungen → Integrationen → NoraStock und gibt den Code ein.",
+    "step3": "Nach der Verknüpfung erscheint die Integration unten.",
+    "generate": "Verknüpfungscode erzeugen",
+    "code": "Verknüpfungscode",
+    "codeExpires": "Gültig bis {{time}}. Einmalige Verwendung.",
+    "linked": "Verknüpfte Integrationen",
+    "product": "Produkt",
+    "linkedAt": "Verknüpft am",
+    "suspend": "Sperren",
+    "empty": "Keine verknüpften Integrationen.",
+    "emptyHint": "Erzeugen Sie einen Verknüpfungscode, um NoraMedi zu verbinden.",
+    "status": {
+      "ACTIVE": "Aktiv",
+      "SUSPENDED": "Gesperrt"
+    }
+  },
+  "audit": {
+    "title": "Prüfprotokoll",
+    "description": "Protokoll wichtiger Änderungen in dieser Organisation.",
+    "when": "Zeitpunkt",
+    "actor": "Akteur",
+    "action": "Aktion",
+    "target": "Ziel",
+    "system": "System",
+    "empty": "Noch keine Protokolleinträge.",
+    "more": "Mehr laden"
+  }
+}

@@ -1,0 +1,58 @@
+{
+  "orgs": {
+    "title": "Organisationen",
+    "description": "Plattformverwaltung: Organisationen, Tarife und Funktionen verwalten.",
+    "search": "Suchen",
+    "searchPlaceholder": "Name oder Kürzel",
+    "searchAction": "Suchen",
+    "empty": "Keine Organisationen gefunden.",
+    "organization": "Organisation",
+    "plan": "Tarif",
+    "created": "Erstellt",
+    "manage": "Verwalten",
+    "statusSection": "Status der Organisation",
+    "planSection": "Abonnement",
+    "planCode": "Tarifcode",
+    "entitlements": "Funktionsberechtigungen"
+  },
+  "orgStatus": {
+    "ACTIVE": "Aktiv",
+    "SUSPENDED": "Gesperrt",
+    "CLOSED": "Geschlossen"
+  },
+  "planStatus": {
+    "TRIALING": "Testphase",
+    "ACTIVE": "Aktiv",
+    "PAST_DUE": "Überfällig",
+    "CANCELED": "Gekündigt"
+  },
+  "clientStatus": {
+    "ACTIVE": "Aktiv",
+    "SUSPENDED": "Gesperrt"
+  },
+  "integrations": {
+    "title": "Integrationsclients",
+    "description": "Produkte, die Benutzer bei NoraStock anmelden und die Integrations-API aufrufen können.",
+    "create": "Neuer Client",
+    "createAction": "Client erstellen",
+    "empty": "Noch keine Integrationsclients.",
+    "kind": "Art",
+    "name": "Name",
+    "issuer": "Aussteller (Issuer)",
+    "webhookUrl": "Webhook-URL",
+    "scopes": "Scopes",
+    "scopesHint": "Mit Komma oder Leerzeichen trennen.",
+    "suspend": "Sperren",
+    "activate": "Aktivieren",
+    "keys": "Öffentliche Schlüssel",
+    "addKey": "Schlüssel registrieren",
+    "registerKey": "Schlüssel registrieren",
+    "publicKey": "Öffentlicher Schlüssel (PEM)",
+    "retire": "Außer Dienst nehmen",
+    "retired": "Außer Dienst",
+    "noKeys": "Keine Schlüssel registriert.",
+    "secretTitle": "Webhook-Secret für {{name}}",
+    "secretHint": "Jetzt kopieren. Es wird nur einmal angezeigt und kann später nicht abgerufen werden.",
+    "webhookSecret": "Webhook-Secret"
+  }
+}

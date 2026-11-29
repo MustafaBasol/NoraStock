@@ -1,0 +1,58 @@
+{
+  "orgs": {
+    "title": "Organisations",
+    "description": "Administration de la plateforme : gérez les organisations, offres et fonctionnalités.",
+    "search": "Rechercher",
+    "searchPlaceholder": "Nom ou identifiant",
+    "searchAction": "Rechercher",
+    "empty": "Aucune organisation trouvée.",
+    "organization": "Organisation",
+    "plan": "Offre",
+    "created": "Créée le",
+    "manage": "Gérer",
+    "statusSection": "Statut de l'organisation",
+    "planSection": "Abonnement",
+    "planCode": "Code de l'offre",
+    "entitlements": "Droits aux fonctionnalités"
+  },
+  "orgStatus": {
+    "ACTIVE": "Active",
+    "SUSPENDED": "Suspendue",
+    "CLOSED": "Fermée"
+  },
+  "planStatus": {
+    "TRIALING": "Essai",
+    "ACTIVE": "Actif",
+    "PAST_DUE": "En retard",
+    "CANCELED": "Annulé"
+  },
+  "clientStatus": {
+    "ACTIVE": "Actif",
+    "SUSPENDED": "Suspendu"
+  },
+  "integrations": {
+    "title": "Clients d'intégration",
+    "description": "Produits pouvant connecter des utilisateurs à NoraStock et appeler son API d'intégration.",
+    "create": "Nouveau client",
+    "createAction": "Créer le client",
+    "empty": "Aucun client d'intégration.",
+    "kind": "Type",
+    "name": "Nom",
+    "issuer": "Émetteur (issuer)",
+    "webhookUrl": "URL du webhook",
+    "scopes": "Portées",
+    "scopesHint": "Séparez par des virgules ou des espaces.",
+    "suspend": "Suspendre",
+    "activate": "Activer",
+    "keys": "Clés publiques",
+    "addKey": "Enregistrer une clé",
+    "registerKey": "Enregistrer la clé",
+    "publicKey": "Clé publique (PEM)",
+    "retire": "Retirer",
+    "retired": "Retirée",
+    "noKeys": "Aucune clé enregistrée.",
+    "secretTitle": "Secret du webhook pour {{name}}",
+    "secretHint": "Copiez-le maintenant. Il n'est affiché qu'une fois et ne pourra pas être récupéré.",
+    "webhookSecret": "Secret du webhook"
+  }
+}

@@ -1,0 +1,20 @@
+{
+  "title": "Bildirimler",
+  "description": "Stok, siparişler ve kuruluşunuzla ilgili uyarılar.",
+  "loading": "Bildirimler yükleniyor…",
+  "filter": "Filtre",
+  "all": "Tümü",
+  "unread": "Okunmamış",
+  "new": "Yeni",
+  "generic": "Bildirim",
+  "empty": "Hiç bildiriminiz yok.",
+  "emptyUnread": "Okunmamış bildirim yok.",
+  "markAll": "Tümünü okundu işaretle",
+  "markRead": "Okundu işaretle",
+  "open": "Aç",
+  "types": {
+    "LOW_STOCK": "Düşük stok",
+    "EXPIRING": "Son kullanma tarihi yaklaşan ürünler",
+    "INVITATION_ACCEPTED": "Davet kabul edildi"
+  }
+}

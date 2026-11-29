@@ -1,0 +1,223 @@
+{
+  "loading": "Loading…",
+  "save": "Save changes",
+  "saved": "Changes saved.",
+  "cancel": "Cancel",
+  "close": "Close",
+  "edit": "Edit",
+  "remove": "Remove",
+  "copy": "Copy",
+  "copied": "Copied",
+  "actions": "Actions",
+  "status": "Status",
+  "enabled": "Enabled",
+  "disabled": "Disabled",
+  "noPermission": "You do not have permission to view this page.",
+  "noOrganization": "Join or create an organization to use this page.",
+  "nav": {
+    "label": "Settings sections",
+    "profile": "Profile",
+    "organization": "Organization",
+    "members": "Members",
+    "sites": "Sites",
+    "invitations": "Invitations",
+    "apiKeys": "API keys",
+    "integrations": "Integrations",
+    "auditLog": "Audit log"
+  },
+  "roles": {
+    "OWNER": "Owner",
+    "ORG_ADMIN": "Organization admin",
+    "SITE_MANAGER": "Site manager",
+    "WAREHOUSE_MANAGER": "Warehouse manager",
+    "WAREHOUSE_STAFF": "Warehouse staff",
+    "PRACTITIONER": "Practitioner",
+    "ASSISTANT": "Assistant",
+    "FRONT_DESK": "Front desk",
+    "FINANCE": "Finance",
+    "VIEWER": "Viewer"
+  },
+  "industries": {
+    "GENERIC": "General",
+    "HEALTHCARE": "Healthcare",
+    "DENTAL": "Dental",
+    "LABORATORY": "Laboratory",
+    "BEAUTY": "Beauty & wellness",
+    "TECHNICAL_SERVICE": "Technical service",
+    "RETAIL": "Retail",
+    "WAREHOUSE": "Warehouse & logistics"
+  },
+  "languages": {
+    "tr": "Türkçe",
+    "en": "English",
+    "fr": "Français",
+    "de": "Deutsch"
+  },
+  "features": {
+    "inventory": {
+      "name": "Inventory",
+      "description": "Items, stock, movements and counts.",
+      "pro": {
+        "name": "Inventory Pro",
+        "description": "Batches, expiry, recalls, custody and analytics."
+      }
+    },
+    "procurement": {
+      "name": "Procurement",
+      "description": "Suppliers, purchase suggestions and invoices."
+    },
+    "api": {
+      "access": {
+        "name": "API access",
+        "description": "Programmatic access with API keys."
+      }
+    },
+    "integration": {
+      "noramedi": {
+        "name": "NoraMedi integration",
+        "description": "Single sign-on and shared data with NoraMedi."
+      }
+    }
+  },
+  "memberStatus": {
+    "ACTIVE": "Active",
+    "SUSPENDED": "Suspended"
+  },
+  "profile": {
+    "title": "Your profile",
+    "description": "Manage your personal details and password.",
+    "details": "Personal details",
+    "password": "Password",
+    "currentPassword": "Current password",
+    "changePassword": "Change password",
+    "passwordChanged": "Your password has been changed.",
+    "federatedPassword": "Your account is managed by NoraMedi. Change your password there."
+  },
+  "organization": {
+    "title": "Organization",
+    "description": "Organization details, plan, data export and closure.",
+    "details": "Details",
+    "defaultLocale": "Default language",
+    "currency": "Currency",
+    "currencyHint": "3-letter code, e.g. EUR.",
+    "timezone": "Time zone",
+    "timezoneHint": "IANA name, e.g. Europe/Istanbul.",
+    "plan": "Plan & features",
+    "planDescription": "Features available to your organization. Contact your administrator to change them.",
+    "export": "Export data",
+    "exportDescription": "Download a JSON copy of your organization's data.",
+    "exportAction": "Download export",
+    "danger": "Danger zone",
+    "closeDescription": "Closing the organization disables access for all members. Export your data first.",
+    "closeOwnerOnly": "Only an owner can close the organization.",
+    "closeConfirmLabel": "Type \"{{name}}\" to confirm",
+    "closeAction": "Close organization"
+  },
+  "sites": {
+    "title": "Sites",
+    "description": "Locations where stock is held, such as warehouses, branches or rooms.",
+    "add": "Add site",
+    "edit": "Edit site",
+    "name": "Name",
+    "code": "Code",
+    "address": "Address",
+    "timezone": "Time zone",
+    "active": "Active",
+    "inactive": "Inactive",
+    "empty": "No sites yet.",
+    "emptyHint": "Add your first site to start tracking stock."
+  },
+  "members": {
+    "title": "Members",
+    "description": "People with access to this organization and their roles per site.",
+    "member": "Member",
+    "role": "Role",
+    "access": "Access",
+    "you": "you",
+    "empty": "No members found.",
+    "allSites": "All sites",
+    "siteCount_one": "{{count}} site",
+    "siteCount_other": "{{count}} sites",
+    "federated": "NoraMedi",
+    "federatedReadOnly": "Managed in NoraMedi",
+    "editTitle": "Edit {{name}}",
+    "orgWideNote": "This role applies to every site in the organization.",
+    "allSitesToggle": "Applies to all sites",
+    "siteRoles": "Role per site",
+    "noAccess": "No access",
+    "removeTitle": "Remove member",
+    "removeConfirm": "Remove {{name}} from this organization? They will lose access immediately."
+  },
+  "invitations": {
+    "title": "Invitations",
+    "description": "Invite people to join this organization.",
+    "invite": "Invite member",
+    "create": "Create invitation",
+    "noEmailNote": "No email is sent. After creating the invitation you will get a link to share yourself.",
+    "createdTitle": "Invitation for {{email}} created",
+    "createdHint": "Copy this link and send it to the invitee. It is shown only once.",
+    "acceptLink": "Invitation link",
+    "dismiss": "I have copied it",
+    "sites": "Sites",
+    "expires": "Expires",
+    "accepted": "Accepted",
+    "revoke": "Revoke",
+    "empty": "No pending invitations.",
+    "emptyHint": "Invite a colleague to get started."
+  },
+  "apiKeys": {
+    "title": "API keys",
+    "description": "Keys for programmatic access to your inventory data.",
+    "create": "New API key",
+    "createAction": "Create key",
+    "disabledTitle": "API access is not enabled",
+    "disabled": "API access is not included in your current plan. Contact your administrator or NoraStock to enable it.",
+    "name": "Name",
+    "secret": "API key",
+    "createdTitle": "API key \"{{name}}\" created",
+    "createdHint": "Copy the key now. It is shown only once and cannot be retrieved later.",
+    "savedIt": "I have saved it",
+    "expiresAt": "Expiry date (optional)",
+    "expiresHint": "Leave empty for a key that does not expire.",
+    "lastUsed": "Last used",
+    "never": "Never",
+    "revoke": "Revoke",
+    "revoked": "Revoked",
+    "expired": "Expired",
+    "empty": "No API keys yet.",
+    "emptyHint": "Create a key to connect other systems."
+  },
+  "integrations": {
+    "title": "Integrations",
+    "description": "Connect NoraStock with other products such as NoraMedi.",
+    "linkTitle": "Link a NoraMedi organization",
+    "linkDescription": "Generate a one-time code and enter it in NoraMedi to link both organizations.",
+    "step1": "Click \"Generate link code\" here.",
+    "step2": "A NoraMedi administrator opens Settings → Integrations → NoraStock in NoraMedi and enters the code.",
+    "step3": "Once linked, the integration appears below.",
+    "generate": "Generate link code",
+    "code": "Link code",
+    "codeExpires": "Expires {{time}}. Single use.",
+    "linked": "Linked integrations",
+    "product": "Product",
+    "linkedAt": "Linked",
+    "suspend": "Suspend",
+    "empty": "No linked integrations.",
+    "emptyHint": "Generate a link code to connect NoraMedi.",
+    "status": {
+      "ACTIVE": "Active",
+      "SUSPENDED": "Suspended"
+    }
+  },
+  "audit": {
+    "title": "Audit log",
+    "description": "A record of important changes made in this organization.",
+    "when": "When",
+    "actor": "Actor",
+    "action": "Action",
+    "target": "Target",
+    "system": "System",
+    "empty": "No audit entries yet.",
+    "more": "Load more"
+  }
+}

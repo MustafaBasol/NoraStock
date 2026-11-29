@@ -1,0 +1,223 @@
+{
+  "loading": "Yükleniyor…",
+  "save": "Değişiklikleri kaydet",
+  "saved": "Değişiklikler kaydedildi.",
+  "cancel": "İptal",
+  "close": "Kapat",
+  "edit": "Düzenle",
+  "remove": "Kaldır",
+  "copy": "Kopyala",
+  "copied": "Kopyalandı",
+  "actions": "İşlemler",
+  "status": "Durum",
+  "enabled": "Etkin",
+  "disabled": "Devre dışı",
+  "noPermission": "Bu sayfayı görüntüleme yetkiniz yok.",
+  "noOrganization": "Bu sayfayı kullanmak için bir kuruluşa katılın veya oluşturun.",
+  "nav": {
+    "label": "Ayar bölümleri",
+    "profile": "Profil",
+    "organization": "Kuruluş",
+    "members": "Üyeler",
+    "sites": "Lokasyonlar",
+    "invitations": "Davetler",
+    "apiKeys": "API anahtarları",
+    "integrations": "Entegrasyonlar",
+    "auditLog": "Denetim kaydı"
+  },
+  "roles": {
+    "OWNER": "Sahip",
+    "ORG_ADMIN": "Kuruluş yöneticisi",
+    "SITE_MANAGER": "Lokasyon yöneticisi",
+    "WAREHOUSE_MANAGER": "Depo yöneticisi",
+    "WAREHOUSE_STAFF": "Depo personeli",
+    "PRACTITIONER": "Uygulayıcı",
+    "ASSISTANT": "Asistan",
+    "FRONT_DESK": "Ön büro",
+    "FINANCE": "Finans",
+    "VIEWER": "Görüntüleyici"
+  },
+  "industries": {
+    "GENERIC": "Genel",
+    "HEALTHCARE": "Sağlık",
+    "DENTAL": "Diş hekimliği",
+    "LABORATORY": "Laboratuvar",
+    "BEAUTY": "Güzellik ve wellness",
+    "TECHNICAL_SERVICE": "Teknik servis",
+    "RETAIL": "Perakende",
+    "WAREHOUSE": "Depo ve lojistik"
+  },
+  "languages": {
+    "tr": "Türkçe",
+    "en": "English",
+    "fr": "Français",
+    "de": "Deutsch"
+  },
+  "features": {
+    "inventory": {
+      "name": "Envanter",
+      "description": "Ürünler, stok, hareketler ve sayımlar.",
+      "pro": {
+        "name": "Envanter Pro",
+        "description": "Partiler, son kullanma tarihi, geri çağırma, zimmet ve analizler."
+      }
+    },
+    "procurement": {
+      "name": "Satın alma",
+      "description": "Tedarikçiler, satın alma önerileri ve faturalar."
+    },
+    "api": {
+      "access": {
+        "name": "API erişimi",
+        "description": "API anahtarlarıyla programatik erişim."
+      }
+    },
+    "integration": {
+      "noramedi": {
+        "name": "NoraMedi entegrasyonu",
+        "description": "NoraMedi ile tek oturum açma ve ortak veri."
+      }
+    }
+  },
+  "memberStatus": {
+    "ACTIVE": "Aktif",
+    "SUSPENDED": "Askıda"
+  },
+  "profile": {
+    "title": "Profiliniz",
+    "description": "Kişisel bilgilerinizi ve parolanızı yönetin.",
+    "details": "Kişisel bilgiler",
+    "password": "Parola",
+    "currentPassword": "Mevcut parola",
+    "changePassword": "Parolayı değiştir",
+    "passwordChanged": "Parolanız değiştirildi.",
+    "federatedPassword": "Hesabınız NoraMedi tarafından yönetiliyor. Parolanızı orada değiştirin."
+  },
+  "organization": {
+    "title": "Kuruluş",
+    "description": "Kuruluş bilgileri, plan, veri dışa aktarma ve kapatma.",
+    "details": "Bilgiler",
+    "defaultLocale": "Varsayılan dil",
+    "currency": "Para birimi",
+    "currencyHint": "3 harfli kod, ör. TRY.",
+    "timezone": "Saat dilimi",
+    "timezoneHint": "IANA adı, ör. Europe/Istanbul.",
+    "plan": "Plan ve özellikler",
+    "planDescription": "Kuruluşunuz için kullanılabilen özellikler. Değiştirmek için yöneticinize başvurun.",
+    "export": "Verileri dışa aktar",
+    "exportDescription": "Kuruluşunuzun verilerinin JSON kopyasını indirin.",
+    "exportAction": "Dışa aktarımı indir",
+    "danger": "Tehlikeli bölge",
+    "closeDescription": "Kuruluşu kapatmak tüm üyelerin erişimini kapatır. Önce verilerinizi dışa aktarın.",
+    "closeOwnerOnly": "Kuruluşu yalnızca sahip kapatabilir.",
+    "closeConfirmLabel": "Onaylamak için \"{{name}}\" yazın",
+    "closeAction": "Kuruluşu kapat"
+  },
+  "sites": {
+    "title": "Lokasyonlar",
+    "description": "Stokun tutulduğu yerler: depolar, şubeler veya odalar.",
+    "add": "Lokasyon ekle",
+    "edit": "Lokasyonu düzenle",
+    "name": "Ad",
+    "code": "Kod",
+    "address": "Adres",
+    "timezone": "Saat dilimi",
+    "active": "Aktif",
+    "inactive": "Pasif",
+    "empty": "Henüz lokasyon yok.",
+    "emptyHint": "Stok takibine başlamak için ilk lokasyonunuzu ekleyin."
+  },
+  "members": {
+    "title": "Üyeler",
+    "description": "Bu kuruluşa erişimi olan kişiler ve lokasyon bazlı rolleri.",
+    "member": "Üye",
+    "role": "Rol",
+    "access": "Erişim",
+    "you": "siz",
+    "empty": "Üye bulunamadı.",
+    "allSites": "Tüm lokasyonlar",
+    "siteCount_one": "{{count}} lokasyon",
+    "siteCount_other": "{{count}} lokasyon",
+    "federated": "NoraMedi",
+    "federatedReadOnly": "NoraMedi'de yönetilir",
+    "editTitle": "{{name}} düzenle",
+    "orgWideNote": "Bu rol kuruluştaki tüm lokasyonlar için geçerlidir.",
+    "allSitesToggle": "Tüm lokasyonlar için geçerli",
+    "siteRoles": "Lokasyon bazlı rol",
+    "noAccess": "Erişim yok",
+    "removeTitle": "Üyeyi kaldır",
+    "removeConfirm": "{{name}} bu kuruluştan kaldırılsın mı? Erişimi hemen sona erer."
+  },
+  "invitations": {
+    "title": "Davetler",
+    "description": "İnsanları bu kuruluşa katılmaya davet edin.",
+    "invite": "Üye davet et",
+    "create": "Davet oluştur",
+    "noEmailNote": "E-posta gönderilmez. Daveti oluşturduktan sonra kendiniz paylaşacağınız bir bağlantı alırsınız.",
+    "createdTitle": "{{email}} için davet oluşturuldu",
+    "createdHint": "Bu bağlantıyı kopyalayıp davetliye gönderin. Yalnızca bir kez gösterilir.",
+    "acceptLink": "Davet bağlantısı",
+    "dismiss": "Kopyaladım",
+    "sites": "Lokasyonlar",
+    "expires": "Son geçerlilik",
+    "accepted": "Kabul edildi",
+    "revoke": "İptal et",
+    "empty": "Bekleyen davet yok.",
+    "emptyHint": "Başlamak için bir iş arkadaşınızı davet edin."
+  },
+  "apiKeys": {
+    "title": "API anahtarları",
+    "description": "Envanter verilerinize programatik erişim için anahtarlar.",
+    "create": "Yeni API anahtarı",
+    "createAction": "Anahtar oluştur",
+    "disabledTitle": "API erişimi etkin değil",
+    "disabled": "API erişimi mevcut planınıza dahil değil. Etkinleştirmek için yöneticinize veya NoraStock'a başvurun.",
+    "name": "Ad",
+    "secret": "API anahtarı",
+    "createdTitle": "\"{{name}}\" API anahtarı oluşturuldu",
+    "createdHint": "Anahtarı şimdi kopyalayın. Yalnızca bir kez gösterilir ve sonradan görüntülenemez.",
+    "savedIt": "Kaydettim",
+    "expiresAt": "Son kullanma tarihi (isteğe bağlı)",
+    "expiresHint": "Süresiz anahtar için boş bırakın.",
+    "lastUsed": "Son kullanım",
+    "never": "Hiç",
+    "revoke": "İptal et",
+    "revoked": "İptal edildi",
+    "expired": "Süresi doldu",
+    "empty": "Henüz API anahtarı yok.",
+    "emptyHint": "Diğer sistemleri bağlamak için bir anahtar oluşturun."
+  },
+  "integrations": {
+    "title": "Entegrasyonlar",
+    "description": "NoraStock'u NoraMedi gibi diğer ürünlerle bağlayın.",
+    "linkTitle": "Bir NoraMedi kuruluşunu bağlayın",
+    "linkDescription": "Tek kullanımlık bir kod oluşturup NoraMedi'de girerek iki kuruluşu bağlayın.",
+    "step1": "Burada \"Bağlantı kodu oluştur\" düğmesine tıklayın.",
+    "step2": "Bir NoraMedi yöneticisi NoraMedi'de Ayarlar → Entegrasyonlar → NoraStock bölümünü açıp kodu girer.",
+    "step3": "Bağlandığında entegrasyon aşağıda görünür.",
+    "generate": "Bağlantı kodu oluştur",
+    "code": "Bağlantı kodu",
+    "codeExpires": "Son geçerlilik: {{time}}. Tek kullanımlık.",
+    "linked": "Bağlı entegrasyonlar",
+    "product": "Ürün",
+    "linkedAt": "Bağlanma",
+    "suspend": "Askıya al",
+    "empty": "Bağlı entegrasyon yok.",
+    "emptyHint": "NoraMedi'yi bağlamak için bir bağlantı kodu oluşturun.",
+    "status": {
+      "ACTIVE": "Aktif",
+      "SUSPENDED": "Askıda"
+    }
+  },
+  "audit": {
+    "title": "Denetim kaydı",
+    "description": "Bu kuruluşta yapılan önemli değişikliklerin kaydı.",
+    "when": "Zaman",
+    "actor": "Kullanıcı",
+    "action": "İşlem",
+    "target": "Hedef",
+    "system": "Sistem",
+    "empty": "Henüz denetim kaydı yok.",
+    "more": "Daha fazla yükle"
+  }
+}

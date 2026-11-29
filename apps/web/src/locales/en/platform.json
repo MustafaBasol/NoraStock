@@ -1,0 +1,58 @@
+{
+  "orgs": {
+    "title": "Organizations",
+    "description": "Platform administration: manage organizations, plans and features.",
+    "search": "Search",
+    "searchPlaceholder": "Name or slug",
+    "searchAction": "Search",
+    "empty": "No organizations found.",
+    "organization": "Organization",
+    "plan": "Plan",
+    "created": "Created",
+    "manage": "Manage",
+    "statusSection": "Organization status",
+    "planSection": "Subscription",
+    "planCode": "Plan code",
+    "entitlements": "Feature entitlements"
+  },
+  "orgStatus": {
+    "ACTIVE": "Active",
+    "SUSPENDED": "Suspended",
+    "CLOSED": "Closed"
+  },
+  "planStatus": {
+    "TRIALING": "Trial",
+    "ACTIVE": "Active",
+    "PAST_DUE": "Past due",
+    "CANCELED": "Canceled"
+  },
+  "clientStatus": {
+    "ACTIVE": "Active",
+    "SUSPENDED": "Suspended"
+  },
+  "integrations": {
+    "title": "Integration clients",
+    "description": "Products that can sign users in to NoraStock and call its integration API.",
+    "create": "New client",
+    "createAction": "Create client",
+    "empty": "No integration clients yet.",
+    "kind": "Kind",
+    "name": "Name",
+    "issuer": "Issuer",
+    "webhookUrl": "Webhook URL",
+    "scopes": "Scopes",
+    "scopesHint": "Separate with commas or spaces.",
+    "suspend": "Suspend",
+    "activate": "Activate",
+    "keys": "Public keys",
+    "addKey": "Register key",
+    "registerKey": "Register key",
+    "publicKey": "Public key (PEM)",
+    "retire": "Retire",
+    "retired": "Retired",
+    "noKeys": "No keys registered.",
+    "secretTitle": "Webhook secret for {{name}}",
+    "secretHint": "Copy it now. It is shown only once and cannot be retrieved later.",
+    "webhookSecret": "Webhook secret"
+  }
+}

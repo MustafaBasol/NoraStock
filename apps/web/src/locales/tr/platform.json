@@ -1,0 +1,58 @@
+{
+  "orgs": {
+    "title": "Kuruluşlar",
+    "description": "Platform yönetimi: kuruluşları, planları ve özellikleri yönetin.",
+    "search": "Ara",
+    "searchPlaceholder": "Ad veya kısa ad",
+    "searchAction": "Ara",
+    "empty": "Kuruluş bulunamadı.",
+    "organization": "Kuruluş",
+    "plan": "Plan",
+    "created": "Oluşturulma",
+    "manage": "Yönet",
+    "statusSection": "Kuruluş durumu",
+    "planSection": "Abonelik",
+    "planCode": "Plan kodu",
+    "entitlements": "Özellik hakları"
+  },
+  "orgStatus": {
+    "ACTIVE": "Aktif",
+    "SUSPENDED": "Askıda",
+    "CLOSED": "Kapalı"
+  },
+  "planStatus": {
+    "TRIALING": "Deneme",
+    "ACTIVE": "Aktif",
+    "PAST_DUE": "Ödemesi gecikmiş",
+    "CANCELED": "İptal edildi"
+  },
+  "clientStatus": {
+    "ACTIVE": "Aktif",
+    "SUSPENDED": "Askıda"
+  },
+  "integrations": {
+    "title": "Entegrasyon istemcileri",
+    "description": "Kullanıcıları NoraStock'a giriş yaptırabilen ve entegrasyon API'sini çağırabilen ürünler.",
+    "create": "Yeni istemci",
+    "createAction": "İstemci oluştur",
+    "empty": "Henüz entegrasyon istemcisi yok.",
+    "kind": "Tür",
+    "name": "Ad",
+    "issuer": "Düzenleyen (issuer)",
+    "webhookUrl": "Webhook URL'si",
+    "scopes": "Kapsamlar",
+    "scopesHint": "Virgül veya boşlukla ayırın.",
+    "suspend": "Askıya al",
+    "activate": "Etkinleştir",
+    "keys": "Genel anahtarlar",
+    "addKey": "Anahtar kaydet",
+    "registerKey": "Anahtarı kaydet",
+    "publicKey": "Genel anahtar (PEM)",
+    "retire": "Emekli et",
+    "retired": "Emekli",
+    "noKeys": "Kayıtlı anahtar yok.",
+    "secretTitle": "{{name}} için webhook gizli anahtarı",
+    "secretHint": "Şimdi kopyalayın. Yalnızca bir kez gösterilir ve sonradan görüntülenemez.",
+    "webhookSecret": "Webhook gizli anahtarı"
+  }
+}

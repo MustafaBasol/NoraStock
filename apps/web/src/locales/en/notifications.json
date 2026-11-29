@@ -1,0 +1,20 @@
+{
+  "title": "Notifications",
+  "description": "Alerts about stock, orders and your organization.",
+  "loading": "Loading notifications…",
+  "filter": "Filter",
+  "all": "All",
+  "unread": "Unread",
+  "new": "New",
+  "generic": "Notification",
+  "empty": "You have no notifications.",
+  "emptyUnread": "No unread notifications.",
+  "markAll": "Mark all as read",
+  "markRead": "Mark as read",
+  "open": "Open",
+  "types": {
+    "LOW_STOCK": "Low stock",
+    "EXPIRING": "Items expiring soon",
+    "INVITATION_ACCEPTED": "Invitation accepted"
+  }
+}
