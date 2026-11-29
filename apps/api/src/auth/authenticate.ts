@@ -63,7 +63,8 @@ export async function authenticate(req: AuthRequest, res: Response, next: NextFu
       isPlatformAdmin: session.user.isPlatformAdmin,
       kind: 'session',
       sessionId: session.id,
-      federated: session.kind === 'FEDERATED',
+      federated: session.kind === 'FEDERATED' || session.kind === 'DELEGATED',
+      delegated: session.kind === 'DELEGATED',
       integrationId: session.integrationId,
     };
     next();

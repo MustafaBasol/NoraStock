@@ -109,7 +109,9 @@ export const ExternalContext = z.object({
   refId: z.string().min(1).max(200),
   groupRef: z.string().max(200).optional(), // e.g. treatment case
   serviceRef: z.string().max(200).optional(), // e.g. service / package id
-  /** Opaque pseudonymous subject token (never a patient id/name). */
+  /** Opaque pseudonymous subject token (never a patient id/name). Persisted ONLY on
+   * custody CONSUME events; quantity movements deliberately do not store it
+   * (data minimisation — the product reaches the subject through groupRef). */
   subjectRef: z.string().max(200).optional(),
 });
 export type ExternalContext = z.infer<typeof ExternalContext>;
@@ -151,7 +153,7 @@ export type ReserveResponse = {
   replayed: boolean;
 };
 // 409 { code: 'INSUFFICIENT_STOCK', shortages } in block mode.
-// 422 { code: 'TRACKED_ITEM_NOT_AUTO_CONSUMABLE', items } when a LOT/SERIAL item is in the request (NoraMedi parity).
+// 422 { code: 'TRACKED_ITEM_NOT_AUTO_CONSUMABLE', items } when a LOT/SERIALIZED item is in the request (NoraMedi parity).
 
 export const CommitRequest = z.object({ idempotencyKey: z.string().min(8).max(200) });
 export type MovementSummary = {

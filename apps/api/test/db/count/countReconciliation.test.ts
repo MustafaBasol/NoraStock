@@ -229,8 +229,8 @@ describe('inventory count: lifecycle, approval and isolation', () => {
     await expectCountError(() => upsertCountLine({ siteId: t.siteId, sessionId: s.id, itemId: item.id, batchId: batch.id, countedQuantity: 2 }), 'INVENTORY_COUNT_SERIALIZED_QUANTITY_INVALID');
     const first = await applyScanToSession({ siteId: t.siteId, sessionId: s.id, code: custody.record.qrCode });
     const second = await applyScanToSession({ siteId: t.siteId, sessionId: s.id, code: custody.record.qrCode });
-    expect(first.line.countedQuantity).toBe(1);
-    expect(second.line.countedQuantity).toBe(1);
+    expect((first.line as { countedQuantity: number }).countedQuantity).toBe(1);
+    expect((second.line as { countedQuantity: number }).countedQuantity).toBe(1);
     expect(await prisma.inventoryCountLine.count({ where: { sessionId: s.id } })).toBe(1);
   });
 

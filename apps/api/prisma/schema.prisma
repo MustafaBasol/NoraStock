@@ -689,7 +689,7 @@ model SupplierTransaction {
   site          Site      @relation(fields: [siteId], references: [id])
   supplierId    String
   supplier      Supplier  @relation(fields: [supplierId], references: [id])
-  /// invoice | payment | adjustment | cancellation
+  /// debit | credit (supplier ledger; purchasing.ts)
   type          String
   amount        Float
   currency      String    @default("TRY")
@@ -1022,6 +1022,9 @@ model StockReservation {
   externalSource String?
   externalRefType String?
   externalRefId  String?
+  /// Opaque grouping / service refs, carried to the movements on commit.
+  externalGroupRef   String?
+  externalServiceRef String?
   idempotencyKey String?
   expiresAt      DateTime?
   createdById    String

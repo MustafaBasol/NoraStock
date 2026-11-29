@@ -1,4 +1,56 @@
-// STUB — background worker (outbox dispatcher, expiry/low-stock scans, pruning).
+// NoraStock background worker: outbox dispatcher + periodic maintenance
+// (reservation expiry, pruning of replay guards / launch codes / idempotency records).
 process.env.NORASTOCK_PROCESS_NAME ??= 'norastock-worker';
 const { logger } = await import('./logger.js');
-logger.info('NoraStock worker started (no jobs registered yet)');
+const { config } = await import('./config.js');
+const { default: prisma } = await import('./db.js');
+const { dispatchOutboxBatch } = await import('./integration/outboxDispatcher.js');
+const { runMaintenance } = await import('./integration/maintenance.js');
+
+const MAINTENANCE_INTERVAL_MS = 60_000;
+let stopping = false;
+let inFlight: Promise<unknown> = Promise.resolve();
+const timers = new Set<NodeJS.Timeout>();
+
+function loop(name: string, intervalMs: number, job: () => Promise<unknown>) {
+  const tick = () => {
+    if (stopping) return;
+    inFlight = job()
+      .catch((err) => logger.error({ err: (err as Error).message, job: name }, 'worker job failed'))
+      .finally(() => {
+        if (stopping) return;
+        const t = setTimeout(tick, intervalMs);
+        timers.add(t);
+        t.unref?.();
+      });
+  };
+  tick();
+}
+
+loop('outbox', config.OUTBOX_POLL_MS, async () => {
+  // Drain while full batches keep coming, then sleep.
+  for (let i = 0; i < 20 && !stopping; i++) {
+    const r = await dispatchOutboxBatch({ batchSize: 25 });
+    if (r.claimed < 25) break;
+  }
+});
+loop('maintenance', MAINTENANCE_INTERVAL_MS, async () => {
+  const r = await runMaintenance();
+  if (r.expiredReservations > 0) logger.info(r, 'maintenance');
+});
+
+async function shutdown(signal: string) {
+  if (stopping) return;
+  stopping = true;
+  logger.info({ signal }, 'NoraStock worker shutting down');
+  for (const t of timers) clearTimeout(t);
+  try {
+    await Promise.race([inFlight, new Promise((r) => setTimeout(r, 15_000))]);
+  } finally {
+    await prisma.$disconnect().catch(() => undefined);
+    process.exit(0);
+  }
+}
+process.on('SIGTERM', () => void shutdown('SIGTERM'));
+process.on('SIGINT', () => void shutdown('SIGINT'));
+logger.info('NoraStock worker started (outbox dispatcher, maintenance)');

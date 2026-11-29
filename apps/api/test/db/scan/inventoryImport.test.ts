@@ -42,7 +42,7 @@ describe('inventory import', () => {
     expect(res.status).toBe(200);
     expect(res.headers['content-type']).toContain('spreadsheetml');
     const wb = new ExcelJS.Workbook();
-    await wb.xlsx.load(res.body as Buffer);
+    await wb.xlsx.load(res.body as Parameters<typeof wb.xlsx.load>[0]);
     const header = wb.worksheets[0].getRow(1).values as unknown[];
     expect(String(header[1])).toContain('name');
   });

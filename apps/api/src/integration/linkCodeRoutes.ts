@@ -1,5 +1,89 @@
-// STUB — authenticated /api/v1 routes for integration link codes (workstream E).
-import { Router } from 'express';
+/**
+ * Authenticated /api/v1 routes: link an EXISTING organization to an
+ * integration (one-time code), list/suspend integrations. OWNER only —
+ * deliberately NOT available to federated sessions (an integration must not
+ * be able to authorize further integrations) or API keys.
+ */
+import { Router, type NextFunction, type Response } from 'express';
+import type { AuthRequest } from '../auth/types.js';
+import prisma from '../db.js';
+import { randomToken, sha256 } from '../lib/crypto.js';
+import { resolveOrganization } from '../tenancy/context.js';
+import { forbidden, notFound } from '../http/errors.js';
+import { getParam } from '../http/validate.js';
+import { writeAuditLog, auditFromRequest } from '../audit/auditLog.js';
 
 const router = Router();
+export const LINK_CODE_TTL_HOURS = 24;
+
+async function requireOwner(req: AuthRequest) {
+  if (!req.user || req.user.kind !== 'session' || req.user.federated) {
+    throw forbidden('ORGANIZATION_ROLE_REQUIRED', 'Only an organization owner signed in natively may manage integrations');
+  }
+  const r = await resolveOrganization(req.user, getParam(req, 'id'), req.method);
+  if (!r.ok) throw forbidden(r.code, r.error);
+  if (r.ctx.role !== 'OWNER') throw forbidden('ORGANIZATION_ROLE_REQUIRED', 'Only an organization owner may manage integrations');
+  return r.ctx;
+}
+
+const wrap = (fn: (req: AuthRequest, res: Response) => Promise<void>) => (req: AuthRequest, res: Response, next: NextFunction) => {
+  fn(req, res).catch(next);
+};
+
+router.post(
+  '/organizations/:id/integration-link-codes',
+  wrap(async (req, res) => {
+    const ctx = await requireOwner(req);
+    const code = randomToken(24);
+    const expiresAt = new Date(Date.now() + LINK_CODE_TTL_HOURS * 3_600_000);
+    const row = await prisma.integrationLinkCode.create({
+      data: { organizationId: ctx.organizationId, codeHash: sha256(code), createdById: req.user!.id, expiresAt },
+    });
+    await writeAuditLog({ ...auditFromRequest(req), organizationId: ctx.organizationId, action: 'integration.link_code.created', entityType: 'IntegrationLinkCode', entityId: row.id });
+    res.status(201).json({ code, expiresAt: expiresAt.toISOString() });
+  }),
+);
+
+router.get(
+  '/organizations/:id/integrations',
+  wrap(async (req, res) => {
+    const ctx = await requireOwner(req);
+    const links = await prisma.integrationTenantLink.findMany({
+      where: { organizationId: ctx.organizationId },
+      include: { integration: true, siteLinks: { include: { site: { select: { id: true, name: true } } } } },
+      orderBy: { createdAt: 'asc' },
+    });
+    res.json({
+      integrations: links.map((l) => ({
+        integrationId: l.integrationId,
+        name: l.integration.name,
+        kind: l.integration.kind,
+        status: l.integration.status === 'ACTIVE' ? l.status : 'DISABLED',
+        linkStatus: l.status,
+        externalOrganizationId: l.externalOrganizationId,
+        linkedAt: l.createdAt.toISOString(),
+        sites: l.siteLinks.map((s) => ({ siteId: s.siteId, name: s.site.name, externalSiteId: s.externalSiteId })),
+      })),
+    });
+  }),
+);
+
+router.post(
+  '/organizations/:id/integrations/:integrationId/suspend',
+  wrap(async (req, res) => {
+    const ctx = await requireOwner(req);
+    const integrationId = getParam(req, 'integrationId');
+    const updated = await prisma.integrationTenantLink.updateMany({
+      where: { organizationId: ctx.organizationId, integrationId },
+      data: { status: 'SUSPENDED' },
+    });
+    if (updated.count === 0) throw notFound('INTEGRATION_NOT_LINKED', 'Integration is not linked to this organization');
+    // Federated sessions of this integration in this organization stop working immediately.
+    const memberUserIds = (await prisma.membership.findMany({ where: { organizationId: ctx.organizationId }, select: { userId: true } })).map((m) => m.userId);
+    await prisma.authSession.updateMany({ where: { integrationId, kind: 'FEDERATED', revokedAt: null, userId: { in: memberUserIds } }, data: { revokedAt: new Date() } });
+    await writeAuditLog({ ...auditFromRequest(req), organizationId: ctx.organizationId, action: 'integration.link.suspended', entityType: 'IntegrationTenantLink', entityId: integrationId });
+    res.json({ integrationId, status: 'SUSPENDED' });
+  }),
+);
+
 export default router;

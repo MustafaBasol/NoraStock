@@ -11,7 +11,10 @@ export type AuthPrincipal = {
   /** session = interactive (password/federated) user; api_key = organization API key service user */
   kind: 'session' | 'api_key';
   sessionId?: string;
+  /** FEDERATED (browser launch) or DELEGATED (server token exchange) — no NoraStock password. */
   federated?: boolean;
+  /** True only for DELEGATED sessions: the integrated product's server acting for this user. */
+  delegated?: boolean;
   integrationId?: string | null;
   apiKey?: { id: string; organizationId: string; role: StockRole; siteIds: string[]; scopes: string[] };
 };
