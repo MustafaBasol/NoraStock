@@ -383,3 +383,40 @@ no bundle id exists in a site outside it; no imported user is mapped into anothe
   `NorastockClinicLink.status='unlinked'` allows them again; re-linking refuses them again.
 * Not exercised (needs a deployed NoraMedi server / production-like operations): `POST /api/norastock/provision` itself, the outbox consumer
   `norastock-operation`, the webhook worker, and the tenant purge CLI.
+
+## 14. End-to-end release and cutover sequence (NORASTOCK-003, final implementation)
+
+Candidates (exact commits are in the NoraMedi final report `docs/integrations/norastock/final-report-003-tr.md`): NoraStock `main`;
+NoraMedi `claude/norastock-security-hotfix` (H3/M4 + L8, independent of NoraStock); NoraMedi `claude/inspiring-newton-vi59tv`
+(integration: adapter, BFF, projection, lifecycle, privacy ownership, export freshness guard; legacy inventory still present for
+unmanaged clinics); NoraMedi `claude/norastock-legacy-cleanup` (post-cutover build: legacy inventory removed, start-up cutover gate).
+Ancestry: hotfix ⊂ integration ⊂ cleanup (each later candidate merges the earlier one); NoraStock is a separate repository pinned by
+`norastock-integration-validation.yml`.
+
+The order is dictated by three facts of the implementation: (1) the integration build is inert until a clinic is linked (no
+`NorastockClinicLink` = byte-for-byte legacy behaviour, `norastockUnmanagedPathUnchanged` suite), so it can ship before NoraStock serves
+production; (2) the BFF overlay **fails closed** without NoraStock's `POST /api/v1/inventory/free-text-ownership`, so NoraStock must run a
+build that has `FreeTextOwnership` (migration `20261211100000`) before the first clinic is linked; (3) the cleanup build **refuses to start**
+while any clinic with local inventory is unlinked (`cutoverGuard.ts`), so it can only be deployed after every inventory clinic is migrated
+and linked.
+
+| # | Step | Where | Reversible? | Gate / evidence |
+|---|---|---|---|---|
+| 1 | Merge + deploy the NoraMedi **security hotfix** (H3 custody return/handover authorization, M4 cost/expiry projection, L8 data fix migration `20271213140000`) | NoraMedi production | Code: yes (redeploy previous). L8 migration: forward-only flag fix (`isActive` of terminal split parcels), no information lost; affected ids recoverable from the pre-deploy backup | Full hosted CI of the hotfix head; `pg_dump` before the migration [AUTH] |
+| 2 | **NoraStock staging**: deploy NoraStock `main` to an isolated staging (own DB, own secrets, `docs/operations/*`), run migrations, smoke (`/readyz`, CI smoke), restore drill | NoraStock staging | Yes (disposable) | NoraStock CI green at the exact commit |
+| 3 | Merge + deploy the NoraMedi **integration** build with `NORASTOCK_INTEGRATION_ENABLED` unset/false | NoraMedi production | Yes (redeploy; integration migrations are additive: `20271214090000`, `20271215100000`, `20271215110000`) | Full hosted CI of the integration head; behaviour identical for every clinic (no links exist) |
+| 4 | **Isolated staging integration**: staging NoraMedi (synthetic data) ↔ staging NoraStock; run `norastock-integration-validation` equivalent (synthetic chain 35/35 incl. privacy), adapter E2E, UX-parity harness (`npm run parity:*`), VEM/DHBS regression on the projection | Staging only | Yes | All green; no Ministry endpoint configured in staging |
+| 5 | **Production readiness**: NoraStock production deployed (empty tenant), backups + PITR verified on both DBs, key ceremony (issuer key, `NORASTOCK_SUBJECT_REF_KEY`), read-only export role, freeze window agreed with the clinics | Both productions | Yes until 6.4 | Section 2 prerequisites; [AUTH] |
+| 6 | **Controlled migration** per organization: freeze (6.0) → export (6.1) → privacy scan CLEAN (6.1b) → provision NoraStock side only (6.2 *safer*) → dry-run (6.3) → apply (6.4) | NoraStock production | 6.3: nothing written. 6.4: reversible by restoring the pre-import NoraStock backup or tenant purge (section 9A) while no clinic is linked | Manifest hash pinned; dry-run CLEAN |
+| 7 | **Reconciliation** (6.5) + source anomalies review (6.6); second export hash equality proves the freeze held | NoraStock production (read-only) | — | `RECONCILIATION: CLEAN` |
+| 8 | **Activation**: section 7 — set `NORASTOCK_*` on NoraMedi, link clinics (`NorastockClinicLink` active), first projection sync, section 8 queries, unfreeze | NoraMedi production | Reversible by section 9B **only until the first live NoraStock write**; afterwards fix forward (9C). Note: a BFF write that carries a free-text field erases NoraMedi's retained copy of that field (privacy contract) — after such writes a 9B revert cannot restore that text from NoraMedi | Projection `completeness=OK`; VEM/DHBS readers not blocked; low-stock alerts flowing |
+| 9 | Observe at least one full regulatory cycle (VEM export + DHBS reporting) on the projection | Production | — | Reports equal NoraStock; no `NORASTOCK_PROJECTION_NOT_CURRENT` refusals outstanding |
+| 10 | Merge + deploy the NoraMedi **legacy cleanup** build with `NORASTOCK_POST_CUTOVER=true` | NoraMedi production | Code: yes (redeploy the integration build — it still contains the legacy code and the data tables are untouched; the cleanup build drops no table) | Full hosted CI of the cleanup head; the start-up gate itself verifies every inventory clinic is linked (fails closed, lists clinic ids) |
+| 11 | **Post-cutover verification**: section 10 watch list, `reconcile.ts --post-live` after day 1, UX smoke of inventory screens per role, VEM/DHBS export dry-runs | Production | — | All green |
+| 12 | Later, separately authorized: NoraMedi table cleanup (forward-only drop migration), only after step 9 evidence and a final export + `pg_dump` | NoraMedi production | **Irreversible** (data drop) | [AUTH], own change |
+
+Rollback / recovery if a step fails: steps 1–3 redeploy the previous build; step 4 is staging only; steps 6–7 restore the pre-import
+NoraStock backup / tenant purge (9A) and repeat; step 8 → 9B (unlink) before the first live write, 9C (fix forward) after; step 10 →
+redeploy the integration build (the gate never needs to be disabled); never set `NORASTOCK_POST_CUTOVER=true` to get past a refusal —
+link or migrate the listed clinics instead. Irreversible operations: production writes after step 8 (live NoraStock data that NoraMedi does
+not hold), free-text erasure on BFF writes (by design, privacy), the step-12 table drop.
