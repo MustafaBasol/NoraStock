@@ -76,7 +76,8 @@ There is never more than one writable balance: after cutover, NoraMedi code path
   same 409 as today); the NoraMedi transaction records completion and enqueues a durable commit; failures release or
   let the reservation expire. `warn` mode enqueues a consume. Corrections enqueue reversals (compensating `in`).
   Deterministic idempotency keys (`noramedi:<clinic>:procedure:<id>:completion`) make retries safe; NoraStock also
-  rejects key reuse with a different payload.
+  rejects key reuse with a different payload. Reports/ABC/dashboard/exports are NET of reversals via
+  `services/inventory/netConsumption.ts` (explicit `reversesTransactionId` FK; netted against the original's period; decisions row 20).
 - **Events**: NoraStock transactional outbox → HMAC-signed webhooks (at-least-once, de-duplicated by event id);
   NoraMedi pulls the ordered movement feed for its regulatory projections (VEM, DHBS 102/302 — movement ids preserved).
 - **Degraded operation**: NoraStock unavailable → reserve fails fast with `NORASTOCK_UNAVAILABLE` (NoraMedi decides per

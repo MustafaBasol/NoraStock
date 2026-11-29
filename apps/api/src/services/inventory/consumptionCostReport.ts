@@ -23,6 +23,10 @@
  * "which practitioner / item / category / external service did this material and this money go to"
  * axis, and only that axis.
  *
+ * NET OF REVERSALS (decisions.md row 20): every line is the NET of its original ledger row — a
+ * compensating reversal (`reversesTransactionId`) is netted against the ORIGINAL's period; fully
+ * reversed originals are not reported, partial ones carry the remainder. See netConsumption.ts.
+ *
  * SOURCE OF TRUTH: `InventoryTransaction` rows with `type = 'out'` — the value-movement ledger every
  * consume path writes to, in the same transaction as the stock decrement. The custody layer's own
  * `InventoryCustodyEvent` is joined in as the SECONDARY source for the physical custodian at consume
@@ -52,6 +56,7 @@
  */
 
 import prisma from '../../db.js';
+import { computeNetConsumption, fetchReversedQuantities } from './netConsumption.js';
 import { getSiteTimezone, localDateTimeToClinicDate, getZonedDateTimeParts } from './siteTimezone.js';
 
 // ── Constants ────────────────────────────────────────────────────────────
@@ -88,7 +93,11 @@ export type ConsumptionCostBasis = 'SNAPSHOT' | 'UNPRICED';
 export type ConsumptionLine = {
   transactionId: string;
   occurredAt: Date;
+  /** NET quantity: original minus its reversals (netConsumption.ts). Never negative; fully reversed lines are not reported. */
   quantity: number;
+  /** The original ledger quantity and the part of it reversed (partial reversals leave `quantity` > 0). */
+  grossQuantity: number;
+  reversedQuantity: number;
   reason: string | null;
 
   itemId: string;
@@ -124,7 +133,7 @@ export type ConsumptionLine = {
   /** Movement-time snapshot. Null means genuinely unpriced — never guessed. */
   unitCost: number | null;
   costBasis: ConsumptionCostBasis;
-  /** quantity * unitCost, or null when unpriced. */
+  /** NET quantity * unitCost, or null when unpriced. */
   lineCost: number | null;
 };
 
@@ -452,7 +461,13 @@ export async function fetchConsumptionLines(
     : [];
   const custodyById = new Map(custodyEvents.map((e) => [e.id, e]));
 
-  const lines: ConsumptionLine[] = rows.map((t) => {
+  // NET consumption: reversals netted against the ORIGINAL row (and therefore its period).
+  const reversedByOriginal = await fetchReversedQuantities(filters.siteId, rows.map((t) => t.id));
+  const netRows = rows
+    .map((t) => ({ t, net: computeNetConsumption({ quantity: t.quantity, unitCost: t.unitCost }, reversedByOriginal.get(t.id) ?? []) }))
+    .filter(({ net }) => net.netQuantity > 0);
+
+  const lines: ConsumptionLine[] = netRows.map(({ t, net }) => {
     const custody = t.referenceType === 'CUSTODY_EVENT' && t.referenceId
       ? custodyById.get(t.referenceId)
       : undefined;
@@ -463,7 +478,7 @@ export async function fetchConsumptionLines(
       performedById: t.performedById,
     });
 
-    const { costBasis, lineCost } = resolveCostBasis({ quantity: t.quantity, unitCost: t.unitCost });
+    const { costBasis, lineCost } = resolveCostBasis({ quantity: net.netQuantity, unitCost: t.unitCost });
 
     const txLinked = t as { externalRefId?: string | null; externalGroupRef?: string | null };
     const custodyLinked = custody as
@@ -473,7 +488,9 @@ export async function fetchConsumptionLines(
     return {
       transactionId: t.id,
       occurredAt: t.createdAt,
-      quantity: t.quantity,
+      quantity: net.netQuantity,
+      grossQuantity: net.grossQuantity,
+      reversedQuantity: net.reversedQuantity,
       reason: t.reason,
       itemId: t.item.id,
       itemName: t.item.name,

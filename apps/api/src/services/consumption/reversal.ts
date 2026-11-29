@@ -1,5 +1,5 @@
 /**
- * Reversal = compensating 'in' movement (referenceType 'REVERSAL', referenceId
+ * Reversal = compensating 'in' movement (reversesTransactionId FK + referenceType 'REVERSAL', referenceId
  * = original movement id). Ported from NoraMedi's treatment-material reversal:
  * only `out` rows, original locked FOR UPDATE, never edited, at most once
  * (409 ALREADY_REVERSED). Additionally: only movements written by the SAME
@@ -48,6 +48,8 @@ export async function reverseMovement(input: {
         quantityInBaseUnit: original.quantityInBaseUnit,
         referenceType: 'REVERSAL',
         referenceId: original.id,
+        // Explicit FK linkage read by services/inventory/netConsumption.ts (net-consumption reporting).
+        reversesTransactionId: original.id,
         externalSource: original.externalSource,
         externalRefType: original.externalRefType,
         externalRefId: original.externalRefId,

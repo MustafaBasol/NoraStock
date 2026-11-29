@@ -36,6 +36,8 @@ function line(over: Partial<ConsumptionLine> = {}): ConsumptionLine {
     transactionId: 't1',
     occurredAt: new Date('2026-08-17T09:00:00.000Z'),
     quantity: 2,
+    grossQuantity: 2,
+    reversedQuantity: 0,
     reason: 'treatment_use',
     itemId: 'item-1',
     itemName: 'Bonding Agent',

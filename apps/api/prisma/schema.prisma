@@ -672,7 +672,17 @@ model InventoryTransaction {
 
   countLineAdjustment InventoryCountLine? @relation("InventoryCountLineAdjustment")
 
+  /// Explicit reversal linkage (NORASTOCK net-consumption semantics): set ONLY on a compensating
+  /// 'in' row (reason external_reversal) and points at the original 'out' row it cancels (same site
+  /// and item — DB trigger ns_assert_reversal_target). A row with this set is a reversal; the
+  /// original is never edited. Several (partial) reversals may point at one original; the netted
+  /// quantity per original is capped at its own quantity (services/inventory/netConsumption.ts).
+  reversesTransactionId String?
+  reversesTransaction   InventoryTransaction?  @relation("InventoryTransactionReversal", fields: [reversesTransactionId], references: [id], onDelete: NoAction)
+  reversals             InventoryTransaction[] @relation("InventoryTransactionReversal")
+
   @@unique([siteId, idempotencyKey])
+  @@index([siteId, reversesTransactionId])
   @@index([siteId, itemId, createdAt])
   @@index([siteId, type, createdAt])
   @@index([siteId, referenceType, referenceId])

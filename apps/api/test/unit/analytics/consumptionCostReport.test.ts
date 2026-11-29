@@ -181,6 +181,8 @@ function buildLines(
         transactionId: r.transactionId,
         occurredAt: r.createdAt,
         quantity: r.quantity,
+        grossQuantity: r.quantity,
+        reversedQuantity: 0,
         reason: r.reason,
         itemId: r.itemId,
         itemName: r.itemName,

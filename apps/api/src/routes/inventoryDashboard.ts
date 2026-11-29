@@ -38,36 +38,18 @@ import { safeErrorFields } from '../utils/safeError.js';
 import { isExpired, isExpiringSoon, DEFAULT_EXPIRY_WARNING_DAYS } from '../services/inventory/batchService.js';
 import { getSiteTimezone, getOrganizationTimezone, getZonedDateTimeParts, localDateTimeToClinicDate } from '../services/inventory/siteTimezone.js';
 import { requireInventoryProScope, inventoryReadScope, scopeSiteIds, scopeHasPermission } from '../services/inventory/aggregateScope.js';
+import { netQuantitySql, notFullyReversedSql } from '../services/inventory/netConsumption.js';
 
 const router = express.Router();
 
-// EPIC-05-TREATMENT-MATERIALS-001 — reversal-aware consumption.
-//
-// REPORTING SEMANTICS: EFFECTIVE consumption (option A). A reversal of a
-// treatment_use consumption never deletes the original 'out' row; it
-// appends a compensating 'in' row (referenceType TREATMENT_MATERIAL_REVERSAL,
-// referenceId = the original tx id). A reversed treatment_use was never
-// consumed — stock came back — so the original is EXCLUDED from whichever
-// period it was recorded in, and the reversal row itself is never counted
-// (this file only sums type = 'out'). Trend, top items and the cost KPI all
-// share this ONE predicate, so they cannot disagree. A reversal made in a
-// later month therefore restates the earlier month.
-//
-// Only the canonical relationship offsets: an ORIGINAL with reason
-// 'treatment_use', and an 'in' row of the SAME site and SAME item whose
-// (referenceType, referenceId) points at it. Unrelated inbound stock, or an
-// unrelated outbound row, never matches.
-const REVERSED_TREATMENT_USE_EXCLUSION = Prisma.sql`NOT (
-  t."reason" = 'treatment_use'
-  AND EXISTS (
-    SELECT 1 FROM "InventoryTransaction" rev
-    WHERE rev."siteId" = t."siteId"
-      AND rev."type" = 'in'
-      AND rev."itemId" = t."itemId"
-      AND rev."referenceType" = 'TREATMENT_MATERIAL_REVERSAL'
-      AND rev."referenceId" = t.id
-  )
-)`;
+// NET consumption (decisions.md row 20, services/inventory/netConsumption.ts): every KPI here sums
+// the NET quantity of each 'out' row — original quantity minus the reversals that explicitly
+// reference it (reversesTransactionId), capped at the original, netted against the ORIGINAL's
+// month. Fully reversed rows vanish, partial reversals leave their remainder at the original's
+// cost snapshot. Trend, top items and the cost KPI share this ONE primitive and the reports/ABC use
+// the same one, so dashboard == report.
+const NET_QTY = netQuantitySql('t');
+const NOT_FULLY_REVERSED = notFullyReversedSql('t');
 
 const TREND_MONTHS = 6;
 const TOP_ITEMS_LIMIT = 10;
@@ -160,12 +142,12 @@ router.get(
       // any legacy null row.
       const consumptionCostThisMonthPromise = canCost
         ? prisma.$queryRaw<{ cost: number | null }[]>(Prisma.sql`
-            SELECT SUM(t."quantity" * COALESCE(t."unitCost", b."unitCost", i."unitCost", 0))::float AS cost
+            SELECT SUM(${NET_QTY} * COALESCE(t."unitCost", b."unitCost", i."unitCost", 0))::float AS cost
             FROM "InventoryTransaction" t
             JOIN "InventoryItem" i ON i.id = t."itemId"
             LEFT JOIN "InventoryBatch" b ON b.id = t."batchId"
             WHERE t."siteId" ${siteIn} AND t."type" = 'out' AND t."createdAt" >= ${monthStart}
-              AND ${REVERSED_TREATMENT_USE_EXCLUSION}
+              AND ${NOT_FULLY_REVERSED}
           `)
         : null;
 
@@ -185,14 +167,14 @@ router.get(
         { month: string; quantity: number; treatment_use_quantity: number; cost: number | null }[]
       >(Prisma.sql`
         SELECT to_char(date_trunc('month', (t."createdAt" AT TIME ZONE 'UTC') AT TIME ZONE ${timezone}), 'YYYY-MM') AS month,
-               SUM(t."quantity")::float AS quantity,
-               SUM(CASE WHEN t."reason" = 'treatment_use' THEN t."quantity" ELSE 0 END)::float AS treatment_use_quantity,
-               SUM(t."quantity" * COALESCE(t."unitCost", b."unitCost", i."unitCost", 0))::float AS cost
+               SUM(${NET_QTY})::float AS quantity,
+               SUM(CASE WHEN t."reason" = 'treatment_use' THEN ${NET_QTY} ELSE 0 END)::float AS treatment_use_quantity,
+               SUM(${NET_QTY} * COALESCE(t."unitCost", b."unitCost", i."unitCost", 0))::float AS cost
         FROM "InventoryTransaction" t
         JOIN "InventoryItem" i ON i.id = t."itemId"
         LEFT JOIN "InventoryBatch" b ON b.id = t."batchId"
         WHERE t."siteId" ${siteIn} AND t."type" = 'out' AND t."createdAt" >= ${trendStart}
-          AND ${REVERSED_TREATMENT_USE_EXCLUSION}
+          AND ${NOT_FULLY_REVERSED}
         GROUP BY 1 ORDER BY 1
       `);
 
@@ -200,13 +182,13 @@ router.get(
         { itemId: string; name: string; quantity: number; cost: number | null }[]
       >(Prisma.sql`
         SELECT t."itemId" AS "itemId", i."name" AS name,
-               SUM(t."quantity")::float AS quantity,
-               SUM(t."quantity" * COALESCE(t."unitCost", b."unitCost", i."unitCost", 0))::float AS cost
+               SUM(${NET_QTY})::float AS quantity,
+               SUM(${NET_QTY} * COALESCE(t."unitCost", b."unitCost", i."unitCost", 0))::float AS cost
         FROM "InventoryTransaction" t
         JOIN "InventoryItem" i ON i.id = t."itemId"
         LEFT JOIN "InventoryBatch" b ON b.id = t."batchId"
         WHERE t."siteId" ${siteIn} AND t."type" = 'out' AND t."createdAt" >= ${trendStart}
-          AND ${REVERSED_TREATMENT_USE_EXCLUSION}
+          AND ${NOT_FULLY_REVERSED}
         GROUP BY t."itemId", i."name"
         ORDER BY quantity DESC
         LIMIT ${TOP_ITEMS_LIMIT}

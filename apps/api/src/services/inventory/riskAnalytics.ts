@@ -110,10 +110,12 @@
  * before/after row-snapshot proof.
  */
 
+import { Prisma } from '@prisma/client';
 import prisma from '../../db.js';
 import { getSiteTimezone, getZonedDateTimeParts, localDateTimeToClinicDate } from './siteTimezone.js';
 import { isExpired, isExpiringSoon, DEFAULT_EXPIRY_WARNING_DAYS } from './batchService.js';
 import { CLINICAL_CONSUMPTION_REASONS } from './consumptionCostReport.js';
+import { notFullyReversedSql } from './netConsumption.js';
 
 export { DEFAULT_EXPIRY_WARNING_DAYS };
 
@@ -317,11 +319,16 @@ export async function fetchInventoryRiskSourceData(filters: InventoryRiskSourceF
       where: { siteId: filters.siteId, status: { not: 'recalled' }, quantity: { gt: 0 } },
       select: { id: true, itemId: true, lotNo: true, serialNo: true, expiryDate: true, quantity: true, unitCost: true, status: true },
     }),
-    prisma.inventoryTransaction.groupBy({
-      by: ['itemId'],
-      where: { siteId: filters.siteId, type: 'out', reason: { in: [...CLINICAL_CONSUMPTION_REASONS] } },
-      _max: { createdAt: true },
-    }),
+    // Last consumption date ignores fully reversed originals (netConsumption.ts, decisions.md row 20):
+    // a cancelled consumption is not evidence the item moved.
+    prisma.$queryRaw<{ itemId: string; _max: { createdAt: Date | null } }[]>(Prisma.sql`
+      SELECT t."itemId" AS "itemId", MAX(t."createdAt") AS "maxCreatedAt"
+      FROM "InventoryTransaction" t
+      WHERE t."siteId" = ${filters.siteId} AND t."type" = 'out'
+        AND t."reason" IN (${Prisma.join([...CLINICAL_CONSUMPTION_REASONS])})
+        AND ${notFullyReversedSql('t')}
+      GROUP BY t."itemId"
+    `).then((rows) => (rows as unknown as { itemId: string; maxCreatedAt: Date | null }[]).map((r) => ({ itemId: r.itemId, _max: { createdAt: r.maxCreatedAt } }))),
     prisma.inventoryTransaction.groupBy({
       by: ['itemId'],
       where: { siteId: filters.siteId },

@@ -54,6 +54,11 @@
  *            a location move that never wrote a ledger row cannot leak into
  *            a query that only reads the ledger.
  *
+ * REVERSALS: usage is NET of reversals (netConsumption.ts, decisions.md row 20). A fully reversed
+ *            original contributes nothing (not even to usageEventCount); a partially reversed one
+ *            contributes its remainder at its own cost snapshot. The reversal is netted against the
+ *            ORIGINAL's window, so ABC classes can change when a reversal removes volume.
+ *
  * ── UNCLASSIFIED (contract §5) ────────────────────────────────────────────
  * An item lands in UNCLASSIFIED, never a fabricated A/B/C, when its
  * consumptionValue is 0 — which covers BOTH "no consumption in the window"
@@ -72,6 +77,7 @@ import { Prisma } from '@prisma/client';
 import prisma from '../../db.js';
 import { getSiteTimezone, localDateTimeToClinicDate } from './siteTimezone.js';
 import { CLINICAL_CONSUMPTION_REASONS } from './consumptionCostReport.js';
+import { netQuantitySql, notFullyReversedSql } from './netConsumption.js';
 
 const MS_PER_DAY = 24 * 60 * 60 * 1000;
 
@@ -228,10 +234,10 @@ export async function fetchAbcSourceRows(filters: AbcAnalysisFilters): Promise<A
 
   const aggregates = await (prisma.$queryRaw<AbcAggregateRow[]>(Prisma.sql`
         SELECT t."itemId" AS "itemId",
-               SUM(t."quantity")::float AS "usageQuantity",
+               SUM(${netQuantitySql('t')})::float AS "usageQuantity",
                COUNT(*)::int AS "usageEventCount",
-               SUM(CASE WHEN t."unitCost" IS NOT NULL THEN t."quantity" * t."unitCost" ELSE 0 END)::float AS "consumptionValue",
-               SUM(CASE WHEN t."unitCost" IS NULL THEN t."quantity" ELSE 0 END)::float AS "unpricedQuantity",
+               SUM(CASE WHEN t."unitCost" IS NOT NULL THEN ${netQuantitySql('t')} * t."unitCost" ELSE 0 END)::float AS "consumptionValue",
+               SUM(CASE WHEN t."unitCost" IS NULL THEN ${netQuantitySql('t')} ELSE 0 END)::float AS "unpricedQuantity",
                COUNT(*) FILTER (WHERE t."unitCost" IS NULL)::int AS "unpricedLines"
         FROM "InventoryTransaction" t
         WHERE t."siteId" = ${filters.siteId}
@@ -239,6 +245,7 @@ export async function fetchAbcSourceRows(filters: AbcAnalysisFilters): Promise<A
           AND t."reason" IN (${Prisma.join([...CLINICAL_CONSUMPTION_REASONS])})
           AND t."createdAt" >= ${filters.from}
           AND t."createdAt" < ${filters.to}
+          AND ${notFullyReversedSql('t')}
         GROUP BY t."itemId"
       `));
 
