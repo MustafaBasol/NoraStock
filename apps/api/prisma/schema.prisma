@@ -1,0 +1,1017 @@
+// NoraStock — authoritative persistence model.
+//
+// Ownership: NoraStock is the ONLY writer of every inventory balance below
+// (InventoryItem.currentStock, InventoryBatch.quantity, InventoryCustodyRecord
+// .quantity). Integrated products (NoraMedi, partners) never write these
+// tables; they call the versioned API (/api/v1, /api/integration/v1).
+//
+// Tenancy: Organization = tenant. Site = branch/clinic/store. Every inventory
+// row carries `siteId`; every site belongs to exactly one organization. All
+// inventory queries are scoped by a server-resolved siteId (see
+// src/tenancy/context.ts); cross-site references are additionally guarded by
+// database triggers (prisma/migrations/*_integrity_guards).
+//
+// Provenance: inventory models are ported from NoraMedi
+// (MustafaBasol/DisKlinikCRM @ 35fe2b53, server/prisma/schema.prisma).
+// `clinicId` became `siteId`; clinical foreign keys (patient, appointment,
+// treatment case/procedure, service, package) became opaque `external*`
+// references and an opaque `subjectRef` (data minimisation — NoraStock never
+// stores patient identity).
+
+generator client {
+  provider = "prisma-client-js"
+}
+
+datasource db {
+  provider = "postgresql"
+}
+
+// ───────────────────────────── Platform / SaaS ─────────────────────────────
+
+enum OrganizationStatus {
+  ACTIVE
+  SUSPENDED
+  CLOSED
+}
+
+enum MembershipStatus {
+  ACTIVE
+  DISABLED
+}
+
+/// Industry-neutral roles. Permission sets are the NoraMedi EPIC-05 matrix
+/// (src/permissions/inventoryPermissions.ts); NoraMedi role mapping:
+/// CLINIC_MANAGER→SITE_MANAGER, DENTIST→PRACTITIONER, RECEPTIONIST→FRONT_DESK,
+/// BILLING→FINANCE. VIEWER is NoraStock-only (read-only).
+enum StockRole {
+  OWNER
+  ORG_ADMIN
+  SITE_MANAGER
+  WAREHOUSE_MANAGER
+  WAREHOUSE_STAFF
+  PRACTITIONER
+  ASSISTANT
+  FRONT_DESK
+  FINANCE
+  VIEWER
+}
+
+model Organization {
+  id            String             @id @default(uuid())
+  name          String
+  slug          String             @unique
+  status        OrganizationStatus @default(ACTIVE)
+  /// GENERIC | HEALTHCARE | DENTAL | LABORATORY | BEAUTY | TECHNICAL_SERVICE | RETAIL | WAREHOUSE
+  industry      String             @default("GENERIC")
+  defaultLocale String             @default("tr")
+  currency      String             @default("TRY")
+  timezone      String             @default("Europe/Istanbul")
+  settings      Json               @default("{}")
+  createdAt     DateTime           @default(now())
+  updatedAt     DateTime           @updatedAt
+  suspendedAt   DateTime?
+  closedAt      DateTime?
+
+  sites        Site[]
+  memberships  Membership[]
+  invitations  Invitation[]
+  subscription OrganizationSubscription?
+  entitlements OrganizationEntitlement[]
+  apiKeys      ApiKey[]
+  tenantLinks  IntegrationTenantLink[]
+  items        InventoryItem[]
+}
+
+model Site {
+  id             String       @id @default(uuid())
+  organizationId String
+  organization   Organization @relation(fields: [organizationId], references: [id])
+  name           String
+  code           String?
+  address        String?
+  timezone       String?
+  isActive       Boolean      @default(true)
+  createdAt      DateTime     @default(now())
+  updatedAt      DateTime     @updatedAt
+
+  siteAccess SiteAccess[]
+  siteLinks  IntegrationSiteLink[]
+
+  items                InventoryItem[]
+  units                InventoryUnit[]
+  transactions         InventoryTransaction[]
+  suppliers            Supplier[]
+  supplierTransactions SupplierTransaction[]
+  purchaseInvoices     PurchaseInvoice[]
+  purchaseInvoiceItems PurchaseInvoiceItem[]
+  batches              InventoryBatch[]
+  locations            InventoryLocation[]
+  custodyRecords       InventoryCustodyRecord[]
+  custodyEvents        InventoryCustodyEvent[]
+  countSessions        InventoryCountSession[]
+  countLines           InventoryCountLine[]
+  kits                 ConsumptionKit[]
+  reservations         StockReservation[]
+
+  @@unique([organizationId, name])
+  @@unique([id, organizationId])
+  @@index([organizationId, isActive])
+}
+
+model User {
+  id              String    @id @default(uuid())
+  /// Lower-cased. Federated users provisioned by an integration get a
+  /// synthetic, non-routable address (`<subject>@<integration>.federated.invalid`).
+  email           String    @unique
+  passwordHash    String?
+  name            String
+  locale          String    @default("tr")
+  isPlatformAdmin Boolean   @default(false)
+  isActive        Boolean   @default(true)
+  emailVerifiedAt DateTime?
+  lastLoginAt     DateTime?
+  createdAt       DateTime  @default(now())
+  updatedAt       DateTime  @updatedAt
+
+  memberships         Membership[]
+  siteAccess          SiteAccess[]
+  sessions            AuthSession[]
+  passwordResetTokens PasswordResetToken[]
+  externalIdentities  ExternalIdentity[]
+  notifications       Notification[]
+
+  inventoryPerformed          InventoryTransaction[]   @relation("InventoryPerformedBy")
+  supplierTransactionsCreated SupplierTransaction[]    @relation("SupplierTransactionCreator")
+  purchaseInvoicesApproved    PurchaseInvoice[]        @relation("PurchaseInvoiceApprover")
+  purchaseInvoicesCancelled   PurchaseInvoice[]        @relation("PurchaseInvoiceCanceller")
+  purchaseInvoicesCreated     PurchaseInvoice[]        @relation("PurchaseInvoiceCreator")
+  custodyRecordsHeld          InventoryCustodyRecord[] @relation("InventoryCustodian")
+  custodyPendingAcceptance    InventoryCustodyRecord[] @relation("InventoryPendingAcceptance")
+  custodyEventsFrom           InventoryCustodyEvent[]  @relation("InventoryEventFromCustodian")
+  custodyEventsTo             InventoryCustodyEvent[]  @relation("InventoryEventToCustodian")
+  custodyEventsActor          InventoryCustodyEvent[]  @relation("InventoryCustodyActor")
+  countSessionsStarted        InventoryCountSession[]  @relation("InventoryCountStarter")
+  countSessionsApproved       InventoryCountSession[]  @relation("InventoryCountApprover")
+}
+
+/// Organization membership. OWNER / ORG_ADMIN (or allSites=true) apply the
+/// membership role to every site of the organization; otherwise the user's
+/// role at a site is the SiteAccess row for that site (no row = no access).
+model Membership {
+  id             String           @id @default(uuid())
+  organizationId String
+  organization   Organization     @relation(fields: [organizationId], references: [id])
+  userId         String
+  user           User             @relation(fields: [userId], references: [id])
+  role           StockRole
+  allSites       Boolean          @default(false)
+  status         MembershipStatus @default(ACTIVE)
+  createdAt      DateTime         @default(now())
+  updatedAt      DateTime         @updatedAt
+
+  siteAccess SiteAccess[]
+
+  @@unique([organizationId, userId])
+  @@index([userId, status])
+}
+
+model SiteAccess {
+  id             String     @id @default(uuid())
+  membershipId   String
+  membership     Membership @relation(fields: [membershipId], references: [id], onDelete: Cascade)
+  organizationId String
+  siteId         String
+  site           Site       @relation(fields: [siteId], references: [id])
+  userId         String
+  user           User       @relation(fields: [userId], references: [id])
+  role           StockRole
+  createdAt      DateTime   @default(now())
+  updatedAt      DateTime   @updatedAt
+
+  @@unique([membershipId, siteId])
+  @@index([userId, siteId])
+  @@index([siteId])
+}
+
+model Invitation {
+  id             String       @id @default(uuid())
+  organizationId String
+  organization   Organization @relation(fields: [organizationId], references: [id])
+  email          String
+  role           StockRole
+  allSites       Boolean      @default(false)
+  siteIds        String[]     @default([])
+  tokenHash      String       @unique
+  invitedById    String
+  expiresAt      DateTime
+  acceptedAt     DateTime?
+  revokedAt      DateTime?
+  createdAt      DateTime     @default(now())
+
+  @@index([organizationId, email])
+}
+
+model AuthSession {
+  id               String    @id @default(uuid())
+  userId           String
+  user             User      @relation(fields: [userId], references: [id])
+  refreshTokenHash String    @unique
+  /// PASSWORD | FEDERATED
+  kind             String    @default("PASSWORD")
+  integrationId    String?
+  userAgent        String?
+  ip               String?
+  createdAt        DateTime  @default(now())
+  lastUsedAt       DateTime  @default(now())
+  expiresAt        DateTime
+  revokedAt        DateTime?
+
+  @@index([userId, revokedAt])
+}
+
+model PasswordResetToken {
+  id        String    @id @default(uuid())
+  userId    String
+  user      User      @relation(fields: [userId], references: [id])
+  tokenHash String    @unique
+  expiresAt DateTime
+  usedAt    DateTime?
+  createdAt DateTime  @default(now())
+}
+
+/// Commercial foundation only — no payment provider is wired. `planCode` is
+/// an opaque catalogue key; entitlements below are the enforcement input.
+model OrganizationSubscription {
+  id                 String       @id @default(uuid())
+  organizationId     String       @unique
+  organization       Organization @relation(fields: [organizationId], references: [id])
+  planCode           String       @default("trial")
+  /// TRIALING | ACTIVE | PAST_DUE | CANCELED
+  status             String       @default("TRIALING")
+  trialEndsAt        DateTime?
+  currentPeriodEnd   DateTime?
+  externalBillingRef String?
+  createdAt          DateTime     @default(now())
+  updatedAt          DateTime     @updatedAt
+}
+
+/// Feature keys: inventory (core), inventory.pro (custody/lots/QR/analytics),
+/// procurement, api.access, integration.noramedi. `source`: PLAN | MANUAL | INTEGRATION.
+model OrganizationEntitlement {
+  id             String       @id @default(uuid())
+  organizationId String
+  organization   Organization @relation(fields: [organizationId], references: [id])
+  featureKey     String
+  enabled        Boolean      @default(true)
+  limitValue     Int?
+  source         String       @default("PLAN")
+  updatedAt      DateTime     @updatedAt
+  createdAt      DateTime     @default(now())
+
+  @@unique([organizationId, featureKey])
+}
+
+/// Append-only. UPDATE/DELETE are rejected by a database trigger.
+model AuditLog {
+  id             String   @id @default(uuid())
+  organizationId String?
+  siteId         String?
+  actorUserId    String?
+  /// USER | INTEGRATION | SYSTEM | PLATFORM_ADMIN | API_KEY
+  actorType      String   @default("USER")
+  integrationId  String?
+  action         String
+  entityType     String?
+  entityId       String?
+  metadata       Json?
+  ip             String?
+  userAgent      String?
+  requestId      String?
+  createdAt      DateTime @default(now())
+
+  @@index([organizationId, createdAt])
+  @@index([organizationId, entityType, entityId])
+  @@index([actorUserId, createdAt])
+}
+
+model Notification {
+  id             String    @id @default(uuid())
+  organizationId String
+  siteId         String?
+  userId         String
+  user           User      @relation(fields: [userId], references: [id])
+  type           String
+  title          String
+  body           String?
+  data           Json?
+  readAt         DateTime?
+  createdAt      DateTime  @default(now())
+
+  @@index([userId, readAt, createdAt])
+  @@index([organizationId, createdAt])
+}
+
+/// Request-level idempotency for mutating API calls (Idempotency-Key header).
+model IdempotencyRecord {
+  id             String   @id @default(uuid())
+  organizationId String
+  scope          String
+  key            String
+  requestHash    String
+  statusCode     Int
+  responseBody   Json
+  createdAt      DateTime @default(now())
+  expiresAt      DateTime
+
+  @@unique([organizationId, scope, key])
+  @@index([expiresAt])
+}
+
+model ApiKey {
+  id             String       @id @default(uuid())
+  organizationId String
+  organization   Organization @relation(fields: [organizationId], references: [id])
+  name           String
+  prefix         String
+  keyHash        String       @unique
+  /// Role the key acts with (same permission matrix as users). Ledger rows
+  /// written through a key are attributed to its dedicated service user.
+  role           StockRole    @default(VIEWER)
+  serviceUserId  String
+  scopes         String[]     @default([])
+  /// Site restriction; empty = all sites of the organization.
+  siteIds        String[]     @default([])
+  createdById    String
+  lastUsedAt     DateTime?
+  expiresAt      DateTime?
+  revokedAt      DateTime?
+  createdAt      DateTime     @default(now())
+
+  @@index([organizationId])
+}
+
+// ───────────────────────────── Integrations ────────────────────────────────
+
+/// A trusted external product installation (e.g. one NoraMedi deployment).
+/// It authenticates with signed assertions (RS256/ES256) verified against
+/// IntegrationKey. Tenants it may act for are ONLY those linked through
+/// IntegrationTenantLink — caller-supplied tenant claims are never trusted on
+/// their own.
+model IntegrationClient {
+  id                String    @id @default(uuid())
+  /// NORAMEDI | PARTNER
+  kind              String
+  name              String
+  /// Expected `iss` of assertions. Unique across installations.
+  issuer            String    @unique
+  /// ACTIVE | DISABLED
+  status            String    @default("ACTIVE")
+  /// Outbound webhook target (NoraStock → product). HMAC-SHA256 signed.
+  webhookUrl        String?
+  /// AES-256-GCM encrypted with NORASTOCK_SECRETS_KEY (never plaintext).
+  webhookSecretEnc  String?
+  /// Allowed scopes for service calls (e.g. stock.read, stock.consume).
+  scopes            String[]  @default([])
+  createdAt         DateTime  @default(now())
+  updatedAt         DateTime  @updatedAt
+  disabledAt        DateTime?
+
+  keys        IntegrationKey[]
+  tenantLinks IntegrationTenantLink[]
+  siteLinks   IntegrationSiteLink[]
+  identities  ExternalIdentity[]
+}
+
+model IntegrationKey {
+  id            String            @id @default(uuid())
+  integrationId String
+  integration   IntegrationClient @relation(fields: [integrationId], references: [id])
+  kid           String
+  /// SPKI PEM public key.
+  publicKeyPem  String
+  /// ACTIVE | RETIRED
+  status        String            @default("ACTIVE")
+  createdAt     DateTime          @default(now())
+  retiredAt     DateTime?
+
+  @@unique([integrationId, kid])
+}
+
+model IntegrationTenantLink {
+  id                     String            @id @default(uuid())
+  integrationId          String
+  integration            IntegrationClient @relation(fields: [integrationId], references: [id])
+  externalOrganizationId String
+  organizationId         String
+  organization           Organization      @relation(fields: [organizationId], references: [id])
+  /// ACTIVE | SUSPENDED
+  status                 String            @default("ACTIVE")
+  createdAt              DateTime          @default(now())
+  updatedAt              DateTime          @updatedAt
+
+  siteLinks IntegrationSiteLink[]
+
+  @@unique([integrationId, externalOrganizationId])
+  @@unique([integrationId, organizationId])
+}
+
+model IntegrationSiteLink {
+  id             String                @id @default(uuid())
+  integrationId  String
+  integration    IntegrationClient     @relation(fields: [integrationId], references: [id])
+  tenantLinkId   String
+  tenantLink     IntegrationTenantLink @relation(fields: [tenantLinkId], references: [id])
+  externalSiteId String
+  siteId         String
+  site           Site                  @relation(fields: [siteId], references: [id])
+  createdAt      DateTime              @default(now())
+
+  @@unique([integrationId, externalSiteId])
+  @@unique([integrationId, siteId])
+}
+
+model ExternalIdentity {
+  id              String            @id @default(uuid())
+  integrationId   String
+  integration     IntegrationClient @relation(fields: [integrationId], references: [id])
+  externalSubject String
+  userId          String
+  user            User              @relation(fields: [userId], references: [id])
+  organizationId  String
+  lastSeenAt      DateTime          @default(now())
+  createdAt       DateTime          @default(now())
+
+  @@unique([integrationId, externalSubject])
+  @@index([userId])
+}
+
+/// One row per accepted assertion `jti` (replay protection), pruned after expiry.
+model IntegrationReplayGuard {
+  jti           String   @id
+  integrationId String
+  expiresAt     DateTime
+  createdAt     DateTime @default(now())
+
+  @@index([expiresAt])
+}
+
+/// One-time, short-lived code that turns a server-to-server launch into a
+/// browser session without exposing tokens in URLs.
+model LaunchCode {
+  id             String    @id @default(uuid())
+  codeHash       String    @unique
+  integrationId  String
+  userId         String
+  organizationId String
+  siteId         String?
+  returnPath     String?
+  expiresAt      DateTime
+  usedAt         DateTime?
+  createdAt      DateTime  @default(now())
+}
+
+/// Inbound event de-duplication (transactional inbox).
+model InboxEvent {
+  id            String    @id @default(uuid())
+  integrationId String
+  eventId       String
+  eventType     String
+  organizationId String?
+  /// RECEIVED | PROCESSED | REJECTED
+  status        String    @default("RECEIVED")
+  resultRef     String?
+  error         String?
+  receivedAt    DateTime  @default(now())
+  processedAt   DateTime?
+
+  @@unique([integrationId, eventId])
+}
+
+/// Transactional outbox: written in the same DB transaction as the business
+/// change, dispatched by the worker with retries/backoff (at-least-once).
+model OutboxEvent {
+  id             String    @id @default(uuid())
+  organizationId String
+  siteId         String?
+  integrationId  String?
+  eventType      String
+  aggregateType  String
+  aggregateId    String
+  payload        Json
+  /// PENDING | DISPATCHED | DEAD
+  status         String    @default("PENDING")
+  attempts       Int       @default(0)
+  nextAttemptAt  DateTime  @default(now())
+  lastError      String?
+  createdAt      DateTime  @default(now())
+  dispatchedAt   DateTime?
+
+  @@index([status, nextAttemptAt])
+  @@index([organizationId, createdAt])
+}
+
+// ───────────────────────────── Inventory core ──────────────────────────────
+
+model InventoryItem {
+  id              String       @id @default(uuid())
+  siteId          String
+  site            Site         @relation(fields: [siteId], references: [id])
+  organizationId  String
+  organization    Organization @relation(fields: [organizationId], references: [id])
+  name            String
+  category        String       @default("consumable")
+  /// Legacy free-text display unit, superseded by purchaseUnit/consumptionUnit where set.
+  unit            String       @default("piece")
+  /// Total owned stock, ALWAYS in the consumption (base) unit. Written only by
+  /// canonical stock movements (see modules/inventory). Custody movement never
+  /// changes it.
+  currentStock    Float        @default(0)
+  minimumStock    Float        @default(0)
+  maximumStock    Float?
+  unitCost        Float?
+  supplier        String?
+  barcode         String?
+  gtin            String?
+  productIdScheme String?
+  productIdValue  String?
+  notes           String?
+  isActive        Boolean      @default(true)
+  createdAt       DateTime     @default(now())
+  updatedAt       DateTime     @updatedAt
+
+  purchaseUnitId    String?
+  purchaseUnit      InventoryUnit? @relation("InventoryItemPurchaseUnit", fields: [purchaseUnitId], references: [id])
+  consumptionUnitId String?
+  consumptionUnit   InventoryUnit? @relation("InventoryItemConsumptionUnit", fields: [consumptionUnitId], references: [id])
+  /// 1 purchaseUnit = conversionFactor consumptionUnit; must be > 0.
+  conversionFactor  Float?
+  /// QUANTITY | LOT | SERIAL | LOT_SERIAL (see trackingType.ts)
+  trackingType      String         @default("QUANTITY")
+
+  transactions         InventoryTransaction[]
+  purchaseInvoiceItems PurchaseInvoiceItem[]
+  batches              InventoryBatch[]
+  custodyRecords       InventoryCustodyRecord[]
+  custodyEvents        InventoryCustodyEvent[]
+  countLines           InventoryCountLine[]
+  kitLines             ConsumptionKitLine[]
+  reservations         StockReservation[]
+
+  @@unique([siteId, gtin])
+  @@unique([siteId, productIdScheme, productIdValue])
+  @@unique([id, siteId])
+  @@index([siteId, category, isActive])
+  @@index([siteId, purchaseUnitId])
+  @@index([siteId, consumptionUnitId])
+  @@index([organizationId])
+}
+
+model InventoryUnit {
+  id                       String   @id @default(uuid())
+  siteId                   String
+  site                     Site     @relation(fields: [siteId], references: [id])
+  name                     String
+  abbreviation             String
+  isActive                 Boolean  @default(true)
+  allowsFractionalQuantity Boolean  @default(true)
+  createdAt                DateTime @default(now())
+  updatedAt                DateTime @updatedAt
+
+  purchaseUnitItems    InventoryItem[]        @relation("InventoryItemPurchaseUnit")
+  consumptionUnitItems InventoryItem[]        @relation("InventoryItemConsumptionUnit")
+  transactions         InventoryTransaction[]
+  purchaseInvoiceItems PurchaseInvoiceItem[]
+
+  @@unique([siteId, name])
+  @@unique([siteId, abbreviation])
+  @@index([siteId, isActive])
+}
+
+/// Immutable stock ledger. Rows are never updated or deleted (trigger-guarded);
+/// corrections are new compensating rows.
+model InventoryTransaction {
+  id        String        @id @default(uuid())
+  siteId    String
+  site      Site          @relation(fields: [siteId], references: [id])
+  itemId    String
+  item      InventoryItem @relation(fields: [itemId], references: [id])
+  /// in | out | adjustment
+  type      String
+  quantity  Float
+  unitCost  Float?
+  reason    String?
+  performedById String
+  performedBy   User      @relation("InventoryPerformedBy", fields: [performedById], references: [id])
+  notes     String?
+  createdAt DateTime      @default(now())
+
+  unitId             String?
+  unit               InventoryUnit?  @relation(fields: [unitId], references: [id])
+  quantityInBaseUnit Float?
+  batchId            String?
+  batch              InventoryBatch? @relation(fields: [batchId], references: [id])
+  locationId         String?
+  location           InventoryLocation? @relation("InventoryTransactionLocation", fields: [locationId], references: [id])
+
+  /// Internal reference (purchase_invoice, count_session, custody_event, kit, reservation…).
+  referenceType String?
+  referenceId   String?
+
+  /// Opaque external context, e.g. externalSource=noramedi,
+  /// externalRefType=treatment_procedure, externalRefId=<opaque id>.
+  externalSource     String?
+  externalRefType    String?
+  externalRefId      String?
+  /// Opaque external grouping (e.g. treatment case / work order).
+  externalGroupRef   String?
+  /// Opaque external service/catalogue key (e.g. NoraMedi service id).
+  externalServiceRef String?
+  kitId              String?
+  kit                ConsumptionKit? @relation(fields: [kitId], references: [id])
+
+  /// Duplicate-deduction guard for integration/API calls (unique per site).
+  idempotencyKey String?
+
+  countLineAdjustment InventoryCountLine? @relation("InventoryCountLineAdjustment")
+
+  @@unique([siteId, idempotencyKey])
+  @@index([siteId, itemId, createdAt])
+  @@index([siteId, type, createdAt])
+  @@index([siteId, referenceType, referenceId])
+  @@index([siteId, externalSource, externalRefType, externalRefId])
+  @@index([siteId, batchId])
+  @@index([siteId, locationId])
+}
+
+model Supplier {
+  id              String   @id @default(uuid())
+  siteId          String
+  site            Site     @relation(fields: [siteId], references: [id])
+  name            String
+  taxNumber       String?
+  taxOffice       String?
+  contactName     String?
+  phone           String?
+  email           String?
+  address         String?
+  paymentTermDays Int?
+  notes           String?
+  isActive        Boolean  @default(true)
+  createdAt       DateTime @default(now())
+  updatedAt       DateTime @updatedAt
+
+  batches              InventoryBatch[]
+  purchaseInvoices     PurchaseInvoice[]
+  supplierTransactions SupplierTransaction[]
+
+  @@unique([siteId, name])
+  @@index([siteId, isActive])
+}
+
+model SupplierTransaction {
+  id            String    @id @default(uuid())
+  siteId        String
+  site          Site      @relation(fields: [siteId], references: [id])
+  supplierId    String
+  supplier      Supplier  @relation(fields: [supplierId], references: [id])
+  /// invoice | payment | adjustment | cancellation
+  type          String
+  amount        Float
+  currency      String    @default("TRY")
+  description   String?
+  referenceType String?
+  referenceId   String?
+  dueDate       DateTime?
+  createdById   String
+  createdBy     User      @relation("SupplierTransactionCreator", fields: [createdById], references: [id])
+  createdAt     DateTime  @default(now())
+
+  @@index([siteId, supplierId, createdAt])
+  @@index([siteId, referenceType, referenceId])
+}
+
+model PurchaseInvoice {
+  id                  String             @id @default(uuid())
+  siteId              String
+  site                Site               @relation(fields: [siteId], references: [id])
+  supplierId          String
+  supplier            Supplier           @relation(fields: [supplierId], references: [id])
+  invoiceNo           String
+  invoiceDate         DateTime
+  dueDate             DateTime?
+  subtotal            Float              @default(0)
+  vatAmount           Float              @default(0)
+  total               Float              @default(0)
+  currency            String             @default("TRY")
+  /// draft | approved | cancelled
+  status              String             @default("draft")
+  notes               String?
+  documentKey         String?
+  approvedAt          DateTime?
+  approvedById        String?
+  approvedBy          User?              @relation("PurchaseInvoiceApprover", fields: [approvedById], references: [id])
+  cancelledAt         DateTime?
+  cancelledById       String?
+  cancelledBy         User?              @relation("PurchaseInvoiceCanceller", fields: [cancelledById], references: [id])
+  cancellationReason  String?
+  createdById         String
+  createdBy           User               @relation("PurchaseInvoiceCreator", fields: [createdById], references: [id])
+  createdAt           DateTime           @default(now())
+  updatedAt           DateTime           @updatedAt
+  receivingLocationId String?
+  receivingLocation   InventoryLocation? @relation(fields: [receivingLocationId], references: [id])
+
+  items PurchaseInvoiceItem[]
+
+  @@unique([siteId, supplierId, invoiceNo])
+  @@index([siteId, status, invoiceDate])
+  @@index([siteId, supplierId])
+  @@index([siteId, receivingLocationId])
+}
+
+model PurchaseInvoiceItem {
+  id                 String          @id @default(uuid())
+  siteId             String
+  site               Site            @relation(fields: [siteId], references: [id])
+  invoiceId          String
+  invoice            PurchaseInvoice @relation(fields: [invoiceId], references: [id], onDelete: Cascade)
+  inventoryItemId    String
+  inventoryItem      InventoryItem   @relation(fields: [inventoryItemId], references: [id])
+  description        String?
+  quantity           Float
+  unitId             String?
+  unit               InventoryUnit?  @relation(fields: [unitId], references: [id])
+  quantityInBaseUnit Float?
+  unitPrice          Float
+  vatRate            Float           @default(0)
+  lineTotal          Float
+  batchLotNo         String?
+  serialNo           String?
+  serialNumbers      String[]        @default([])
+  expiryDate         DateTime?
+  manufactureDate    DateTime?
+  createdAt          DateTime        @default(now())
+  updatedAt          DateTime        @updatedAt
+
+  @@index([siteId, invoiceId])
+  @@index([siteId, inventoryItemId])
+}
+
+model InventoryBatch {
+  id                  String        @id @default(uuid())
+  siteId              String
+  site                Site          @relation(fields: [siteId], references: [id])
+  itemId              String
+  item                InventoryItem @relation(fields: [itemId], references: [id])
+  lotNo               String?
+  serialNo            String?
+  manufacturerBarcode String?
+  manufactureDate     DateTime?
+  expiryDate          DateTime?
+  quantity            Float         @default(0)
+  receivedQuantity    Float         @default(0)
+  unitCost            Float?
+  supplierId          String?
+  supplier            Supplier?     @relation(fields: [supplierId], references: [id])
+  receivedAt          DateTime      @default(now())
+  /// active | quarantined | recalled | depleted | expired (see batchService.ts)
+  status              String        @default("active")
+  recalledAt          DateTime?
+  recallReference     String?
+  notes               String?
+  createdAt           DateTime      @default(now())
+  updatedAt           DateTime      @updatedAt
+
+  custodyRecords InventoryCustodyRecord[]
+  custodyEvents  InventoryCustodyEvent[]
+  transactions   InventoryTransaction[]
+  countLines     InventoryCountLine[]
+  reservations   StockReservation[]
+
+  @@unique([siteId, itemId, serialNo])
+  @@index([siteId, itemId, expiryDate])
+  @@index([siteId, itemId, lotNo])
+  @@index([siteId, expiryDate, status])
+  @@index([siteId, manufacturerBarcode])
+}
+
+model InventoryLocation {
+  id             String   @id @default(uuid())
+  siteId         String
+  site           Site     @relation(fields: [siteId], references: [id])
+  name           String
+  normalizedName String
+  isActive       Boolean  @default(true)
+  isDefault      Boolean  @default(false)
+  createdAt      DateTime @default(now())
+  updatedAt      DateTime @updatedAt
+
+  custodyRecords    InventoryCustodyRecord[]
+  purchaseInvoices  PurchaseInvoice[]
+  countSessions     InventoryCountSession[]
+  custodyEventsFrom InventoryCustodyEvent[]  @relation("InventoryEventFromLocation")
+  custodyEventsTo   InventoryCustodyEvent[]  @relation("InventoryEventToLocation")
+  transactions      InventoryTransaction[]   @relation("InventoryTransactionLocation")
+
+  @@unique([siteId, normalizedName])
+  @@unique([id, siteId])
+  @@index([siteId, isActive])
+  @@index([siteId, isDefault])
+}
+
+model InventoryCustodyRecord {
+  id                         String             @id @default(uuid())
+  siteId                     String
+  site                       Site               @relation(fields: [siteId], references: [id])
+  itemId                     String
+  item                       InventoryItem      @relation(fields: [itemId], references: [id])
+  batchId                    String?
+  batch                      InventoryBatch?    @relation(fields: [batchId], references: [id])
+  qrCode                     String
+  /// WAREHOUSE | STAFF | PRACTITIONER | IN_TRANSIT | RETURN_PENDING | CONSUMED | LOST | DAMAGED | EXPIRED
+  location                   String             @default("WAREHOUSE")
+  physicalLocationId         String?
+  physicalLocation           InventoryLocation? @relation(fields: [physicalLocationId], references: [id])
+  custodianUserId            String?
+  custodian                  User?              @relation("InventoryCustodian", fields: [custodianUserId], references: [id])
+  quantity                   Float              @default(1)
+  isActive                   Boolean            @default(true)
+  pendingAcceptanceForUserId String?
+  pendingAcceptanceFor       User?              @relation("InventoryPendingAcceptance", fields: [pendingAcceptanceForUserId], references: [id])
+  lastEventAt                DateTime           @default(now())
+  createdAt                  DateTime           @default(now())
+  updatedAt                  DateTime           @updatedAt
+
+  events InventoryCustodyEvent[]
+
+  @@unique([siteId, qrCode])
+  @@index([siteId, location, isActive])
+  @@index([siteId, custodianUserId, isActive])
+  @@index([siteId, itemId, isActive])
+  @@index([siteId, batchId])
+  @@index([siteId, physicalLocationId])
+}
+
+/// Immutable custody history (trigger-guarded against UPDATE/DELETE).
+model InventoryCustodyEvent {
+  id                     String                 @id @default(uuid())
+  siteId                 String
+  site                   Site                   @relation(fields: [siteId], references: [id])
+  custodyRecordId        String
+  custodyRecord          InventoryCustodyRecord @relation(fields: [custodyRecordId], references: [id])
+  itemId                 String
+  item                   InventoryItem          @relation(fields: [itemId], references: [id])
+  batchId                String?
+  batch                  InventoryBatch?        @relation(fields: [batchId], references: [id])
+  type                   String
+  fromLocation           String?
+  fromCustodianUserId    String?
+  fromCustodian          User?                  @relation("InventoryEventFromCustodian", fields: [fromCustodianUserId], references: [id])
+  toLocation             String
+  toCustodianUserId      String?
+  toCustodian            User?                  @relation("InventoryEventToCustodian", fields: [toCustodianUserId], references: [id])
+  fromPhysicalLocationId String?
+  fromPhysicalLocation   InventoryLocation?     @relation("InventoryEventFromLocation", fields: [fromPhysicalLocationId], references: [id])
+  toPhysicalLocationId   String?
+  toPhysicalLocation     InventoryLocation?     @relation("InventoryEventToLocation", fields: [toPhysicalLocationId], references: [id])
+  quantity               Float
+  reason                 String?
+  peerCustodyRecordId    String?
+  requestId              String?
+
+  /// Opaque, pseudonymous subject reference supplied by an integrated product
+  /// (e.g. NoraMedi patient token). NoraStock cannot resolve it to a person.
+  subjectRef         String?
+  externalSource     String?
+  externalRefType    String?
+  externalRefId      String?
+  externalGroupRef   String?
+  /// Opaque visit/appointment/work-order reference.
+  externalVisitRef   String?
+
+  overrideReason String?
+  isOverride     Boolean  @default(false)
+  actorUserId    String
+  actor          User     @relation("InventoryCustodyActor", fields: [actorUserId], references: [id])
+  createdAt      DateTime @default(now())
+
+  @@unique([custodyRecordId, requestId])
+  @@index([siteId, custodyRecordId, createdAt])
+  @@index([siteId, type, createdAt])
+  @@index([siteId, batchId, type])
+  @@index([siteId, subjectRef])
+  @@index([siteId, externalSource, externalRefType, externalRefId])
+  @@index([siteId, actorUserId, createdAt])
+  @@index([siteId, fromPhysicalLocationId])
+  @@index([siteId, toPhysicalLocationId])
+}
+
+model InventoryCountSession {
+  id                   String             @id @default(uuid())
+  siteId               String
+  site                 Site               @relation(fields: [siteId], references: [id])
+  /// open | submitted | approved | cancelled
+  status               String             @default("open")
+  notes                String?
+  startedById          String
+  startedBy            User               @relation("InventoryCountStarter", fields: [startedById], references: [id])
+  submittedAt          DateTime?
+  approvedAt           DateTime?
+  approvedById         String?
+  approvedBy           User?              @relation("InventoryCountApprover", fields: [approvedById], references: [id])
+  createdAt            DateTime           @default(now())
+  updatedAt            DateTime           @updatedAt
+  /// SITE | LOCATION | CATEGORY
+  scopeType            String             @default("SITE")
+  locationId           String?
+  location             InventoryLocation? @relation(fields: [locationId], references: [id])
+  category             String?
+  reconciliationReason String?
+
+  lines InventoryCountLine[]
+
+  @@index([siteId, status, createdAt])
+  @@index([siteId, locationId])
+}
+
+model InventoryCountLine {
+  id                      String                @id @default(uuid())
+  siteId                  String
+  site                    Site                  @relation(fields: [siteId], references: [id])
+  sessionId               String
+  session                 InventoryCountSession @relation(fields: [sessionId], references: [id], onDelete: Cascade)
+  itemId                  String
+  item                    InventoryItem         @relation(fields: [itemId], references: [id])
+  batchId                 String?
+  batch                   InventoryBatch?       @relation(fields: [batchId], references: [id])
+  expectedQuantity        Float
+  countedQuantity         Float
+  note                    String?
+  createdAt               DateTime              @default(now())
+  updatedAt               DateTime              @updatedAt
+  adjustmentTransactionId String?               @unique
+  adjustmentTransaction   InventoryTransaction? @relation("InventoryCountLineAdjustment", fields: [adjustmentTransactionId], references: [id])
+
+  @@index([siteId, sessionId])
+  @@index([siteId, itemId])
+}
+
+/// Bill of materials consumed together (NoraMedi: AppointmentTypeMaterial /
+/// TreatmentPackageMaterial). `externalKey` lets an integrated product map
+/// its own service/package to a kit without NoraStock knowing the catalogue.
+model ConsumptionKit {
+  id          String   @id @default(uuid())
+  siteId      String
+  site        Site     @relation(fields: [siteId], references: [id])
+  name        String
+  externalKey String?
+  isActive    Boolean  @default(true)
+  createdAt   DateTime @default(now())
+  updatedAt   DateTime @updatedAt
+
+  lines        ConsumptionKitLine[]
+  transactions InventoryTransaction[]
+
+  @@unique([siteId, name])
+  @@unique([siteId, externalKey])
+}
+
+model ConsumptionKitLine {
+  id       String         @id @default(uuid())
+  kitId    String
+  kit      ConsumptionKit @relation(fields: [kitId], references: [id], onDelete: Cascade)
+  itemId   String
+  item     InventoryItem  @relation(fields: [itemId], references: [id])
+  /// In the item's consumption (base) unit.
+  quantity Float
+
+  @@unique([kitId, itemId])
+}
+
+/// Soft reservation of base-unit quantity (e.g. planned procedure). A
+/// reservation never changes currentStock; it lowers `available` for new
+/// reservations/consumption checks and is released or fulfilled exactly once.
+model StockReservation {
+  id             String          @id @default(uuid())
+  siteId         String
+  site           Site            @relation(fields: [siteId], references: [id])
+  itemId         String
+  item           InventoryItem   @relation(fields: [itemId], references: [id])
+  batchId        String?
+  batch          InventoryBatch? @relation(fields: [batchId], references: [id])
+  quantity       Float
+  /// ACTIVE | FULFILLED | RELEASED | EXPIRED
+  status         String          @default("ACTIVE")
+  externalSource String?
+  externalRefType String?
+  externalRefId  String?
+  idempotencyKey String?
+  expiresAt      DateTime?
+  createdById    String
+  createdAt      DateTime        @default(now())
+  updatedAt      DateTime        @updatedAt
+  closedAt       DateTime?
+
+  @@unique([siteId, idempotencyKey])
+  @@index([siteId, itemId, status])
+}
