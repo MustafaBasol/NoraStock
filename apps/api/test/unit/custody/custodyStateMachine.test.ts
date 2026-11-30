@@ -444,6 +444,54 @@ test('the complete forward custody chain is legal at every hop', () => {
 
 section('── EPIC-05-INV-CUSTODY-UX-RBAC-001 (Section C) — HANDOVER must originate from a custodied location ──');
 
+test('SEC (H3 follow-up): a HANDOVER out of RETURN_PENDING is rejected, also to oneself (the warehouse receipt leg cannot be skipped)', () => {
+  for (const target of ['assistant-1', 'dentist-1']) {
+    const result = evaluateTransition(req({
+      eventType: 'HANDOVER',
+      from: { location: 'RETURN_PENDING', custodianUserId: null },
+      to: { location: 'IN_TRANSIT', custodianUserId: target },
+      actorUserId: 'assistant-1',
+    }));
+    assert.equal(result.ok, false);
+    if (!result.ok) assert.equal(result.code, 'HANDOVER_REQUIRES_CUSTODIED_SOURCE');
+  }
+});
+
+test('SEC (H3 follow-up): a RETURN of un-held WAREHOUSE stock is rejected; only an inventory.adjust override may do it', () => {
+  const plain = evaluateTransition(req({
+    eventType: 'RETURN',
+    from: { location: 'WAREHOUSE', custodianUserId: null },
+    to: { location: 'RETURN_PENDING', custodianUserId: null },
+    actorUserId: 'dentist-1',
+  }));
+  assert.equal(plain.ok, false);
+  if (!plain.ok) assert.equal(plain.code, 'RETURN_REQUIRES_HELD_SOURCE');
+  const override = evaluateTransition(req({
+    eventType: 'RETURN',
+    from: { location: 'WAREHOUSE', custodianUserId: null },
+    to: { location: 'RETURN_PENDING', custodianUserId: null },
+    actorUserId: 'manager-1',
+    actorPermissions: new Set(['inventory.adjust']),
+    isOverride: true,
+    overrideReason: 'physical return correction',
+  }));
+  assert.equal(override.ok, true);
+  const held = evaluateTransition(req({
+    eventType: 'RETURN',
+    from: { location: 'PRACTITIONER', custodianUserId: 'dentist-1' },
+    to: { location: 'RETURN_PENDING', custodianUserId: null },
+    actorUserId: 'dentist-1',
+  }));
+  assert.equal(held.ok, true);
+  const receipt = evaluateTransition(req({
+    eventType: 'RETURN',
+    from: { location: 'RETURN_PENDING', custodianUserId: null },
+    to: { location: 'WAREHOUSE', custodianUserId: null },
+    actorUserId: 'warehouse-1',
+  }));
+  assert.equal(receipt.ok, true);
+});
+
 test('a HANDOVER straight off WAREHOUSE is rejected (HANDOVER_REQUIRES_CUSTODIED_SOURCE) — moving stock out of the warehouse is TRANSFER\'s job', () => {
   const result = evaluateTransition(req({
     eventType: 'HANDOVER',

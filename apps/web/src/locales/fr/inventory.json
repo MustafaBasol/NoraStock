@@ -652,6 +652,7 @@
       "overrideNotAllowed": "Vous n'êtes pas autorisé à effectuer une correction de gestionnaire.",
       "consumedCannotReturn": "Un article consommé ne peut pas être retourné à l'entrepôt.",
       "handoverRequiresCustodied": "Une remise ne peut partir que d'un article détenu par une personne.",
+      "returnRequiresHeldSource": "Un retour ne peut partir que d'un article que vous détenez ; le stock de l'entrepôt n'est pas retourné.",
       "insufficientCustodyQuantity": "La quantité détenue est insuffisante. Actualisez la page et réessayez avec la quantité actuelle.",
       "notALossReport": "Cet enregistrement n'est pas un signalement de perte/dommage en attente.",
       "custodianNotInClinic": "La personne sélectionnée ne peut pas détenir d'articles dans ce site.",

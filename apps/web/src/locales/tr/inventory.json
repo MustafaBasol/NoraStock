@@ -652,6 +652,7 @@
       "overrideNotAllowed": "Yönetici düzeltmesi için yetkiniz yok.",
       "consumedCannotReturn": "Kullanılmış bir ürün depoya geri döndürülemez.",
       "handoverRequiresCustodied": "Devir yalnızca bir kişinin zimmetindeki üründen yapılabilir.",
+      "returnRequiresHeldSource": "İade yalnızca zimmetinizdeki üründen başlatılabilir; depo stoğu iade edilmez.",
       "insufficientCustodyQuantity": "Zimmetteki miktar yetersiz. Sayfayı yenileyip güncel miktarla tekrar deneyin.",
       "notALossReport": "Bu kayıt onay bekleyen bir kayıp/hasar bildirimi değil.",
       "custodianNotInClinic": "Seçilen kişi bu şubede zimmet alamaz.",

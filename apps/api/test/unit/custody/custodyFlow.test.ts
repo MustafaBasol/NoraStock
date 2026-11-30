@@ -1164,7 +1164,7 @@ section('── HANDOVER_REQUIRES_CUSTODIED_SOURCE (Section C state-machine guar
 test('CustodyTransitionErrorCode / evaluateTransition source actually rejects a WAREHOUSE-origin HANDOVER (covered end-to-end by inventoryCustodyStateMachine.test.ts; this only pins the source shape)', () => {
   const stateMachineSrc = src('../services/inventory/custodyStateMachine.ts');
   assert.match(stateMachineSrc, /'HANDOVER_REQUIRES_CUSTODIED_SOURCE'/);
-  assert.match(stateMachineSrc, /eventType === 'HANDOVER' && from\.location === 'WAREHOUSE'/);
+  assert.match(stateMachineSrc, /eventType === 'HANDOVER' && !isCustodied\(from\.location\)/);
 });
 
 section('── EPIC-05-PROD-REMEDIATION-BATCH-001 (Finding 3) — no live write path can land a non-eligible holder at PRACTITIONER ──');

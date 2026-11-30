@@ -652,6 +652,7 @@
       "overrideNotAllowed": "You are not allowed to make a manager correction.",
       "consumedCannotReturn": "A consumed item cannot be returned to the warehouse.",
       "handoverRequiresCustodied": "A handover can only start from an item held by a person.",
+      "returnRequiresHeldSource": "A return can only start from an item you hold; warehouse stock is not returned.",
       "insufficientCustodyQuantity": "The quantity held is not enough. Refresh and try again with the current quantity.",
       "notALossReport": "This record is not a pending loss/damage report.",
       "custodianNotInClinic": "The selected person cannot hold custody in this site.",

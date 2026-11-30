@@ -107,7 +107,8 @@ export type CustodyTransitionErrorCode =
   | 'CONSUMED_CANNOT_RETURN_TO_WAREHOUSE'
   | 'NOT_HOLDER'
   | 'CONSUME_REQUIRES_PERMISSION'
-  | 'HANDOVER_REQUIRES_CUSTODIED_SOURCE';
+  | 'HANDOVER_REQUIRES_CUSTODIED_SOURCE'
+  | 'RETURN_REQUIRES_HELD_SOURCE';
 
 export type TransitionResult =
   | { ok: true }
@@ -217,11 +218,27 @@ export function evaluateTransition(req: TransitionRequest): TransitionResult {
   // chain is WAREHOUSE -[TRANSFER]-> STAFF -[HANDOVER]-> PRACTITIONER), so
   // this is an absolute rule, not gated on role/override — no accepted
   // workflow ever originates a HANDOVER from WAREHOUSE.
-  if (eventType === 'HANDOVER' && from.location === 'WAREHOUSE') {
+  // SEC (H3 follow-up, NoraMedi hotfix parity): the same holds for every other NON-custodied source, RETURN_PENDING included: a
+  // pending return has no individual custodian, so a `handover.create` holder could otherwise hand a parcel awaiting warehouse
+  // receipt to anyone (even to themselves, then accept it), skipping the receipt leg. Terminal locations are locked above, so the
+  // effective rule is: HANDOVER only from STAFF / PRACTITIONER / IN_TRANSIT.
+  if (eventType === 'HANDOVER' && !isCustodied(from.location)) {
     return fail(
       'HANDOVER_REQUIRES_CUSTODIED_SOURCE',
       'A handover must originate from a custodied location (STAFF/PRACTITIONER/IN_TRANSIT); use a transfer to move stock out of the warehouse.',
     );
+  }
+
+  // ── SEC (H3 follow-up): RETURN starts from a held parcel (STAFF / PRACTITIONER / IN_TRANSIT, holder-checked above) or is the
+  // warehouse receipt leg out of RETURN_PENDING; un-held WAREHOUSE stock is returned only as an inventory.adjust override.
+  if (eventType === 'RETURN' && !isCustodied(from.location) && from.location !== 'RETURN_PENDING') {
+    const canOverride = isOverride === true && actorPermissions.has('inventory.adjust');
+    if (!canOverride) {
+      return fail(
+        'RETURN_REQUIRES_HELD_SOURCE',
+        'A return must start from a parcel you hold (STAFF/PRACTITIONER/IN_TRANSIT); warehouse stock is not returned.',
+      );
+    }
   }
 
   // ── CONSUME requires inventory.consume — a warehouse role never holds it.

@@ -150,6 +150,7 @@ const CUSTODY_ERROR_KEYS: Record<string, string> = {
   CUSTODIAN_MUST_BE_NULL: 'inventory:custody.errors.custodianNotAllowed',
   CONSUMED_CANNOT_RETURN_TO_WAREHOUSE: 'inventory:custody.errors.consumedCannotReturn',
   HANDOVER_REQUIRES_CUSTODIED_SOURCE: 'inventory:custody.errors.handoverRequiresCustodied',
+  RETURN_REQUIRES_HELD_SOURCE: 'inventory:custody.errors.returnRequiresHeldSource',
   INSUFFICIENT_CUSTODY_QUANTITY: 'inventory:custody.errors.insufficientCustodyQuantity',
   NOT_A_LOSS_REPORT: 'inventory:custody.errors.notALossReport',
   INVENTORY_CUSTODIAN_NOT_IN_CLINIC: 'inventory:custody.errors.custodianNotInClinic',

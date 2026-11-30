@@ -652,6 +652,7 @@
       "overrideNotAllowed": "Sie sind nicht berechtigt, eine Manager-Korrektur vorzunehmen.",
       "consumedCannotReturn": "Ein verbrauchter Artikel kann nicht ins Lager zurückgegeben werden.",
       "handoverRequiresCustodied": "Eine Übergabe ist nur für einen Artikel möglich, der von einer Person verwahrt wird.",
+      "returnRequiresHeldSource": "Eine Rückgabe ist nur für einen Artikel möglich, den Sie verwahren; Lagerbestand wird nicht zurückgegeben.",
       "insufficientCustodyQuantity": "Die verwahrte Menge reicht nicht aus. Laden Sie die Seite neu und versuchen Sie es mit der aktuellen Menge erneut.",
       "notALossReport": "Dieser Eintrag ist keine ausstehende Verlust-/Schadensmeldung.",
       "custodianNotInClinic": "Die ausgewählte Person kann in dieser Filiale keine Verwahrung übernehmen.",
