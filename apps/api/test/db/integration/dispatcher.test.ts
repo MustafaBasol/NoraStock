@@ -76,7 +76,7 @@ describe('outbox dispatcher', () => {
     expect(verifyWebhookSignature('wrong-secret', headers[WEBHOOK_SIGNATURE_HEADER] as string, body)).toMatchObject({ ok: false, reason: 'BAD_SIGNATURE' });
     expect(verifyWebhookSignature(SECRET, headers[WEBHOOK_SIGNATURE_HEADER] as string, body + ' ')).toMatchObject({ ok: false });
     const env = JSON.parse(body) as WebhookEnvelope;
-    expect(env).toMatchObject({ id: row.id, type: 'stock.movement.recorded', contractVersion: '1.2.0', organizationRef: t.extOrg, siteRef: 's1' });
+    expect(env).toMatchObject({ id: row.id, type: 'stock.movement.recorded', contractVersion: '1.3.0', organizationRef: t.extOrg, siteRef: 's1' });
     expect(env.data).toMatchObject({ movementId: 'm1', type: 'out' });
     expect(await dispatchOutboxBatch()).toMatchObject({ claimed: 0 });
   });

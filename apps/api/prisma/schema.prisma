@@ -795,6 +795,8 @@ model Supplier {
 
   @@unique([siteId, name])
   @@index([siteId, isActive])
+  /// GET /integration/v1/procurement keyset (changedAt = updatedAt, id)
+  @@index([siteId, updatedAt, id])
 }
 
 model SupplierTransaction {
@@ -856,6 +858,8 @@ model PurchaseInvoice {
   @@index([siteId, status, invoiceDate])
   @@index([siteId, supplierId])
   @@index([siteId, receivingLocationId])
+  /// GET /integration/v1/procurement candidate scan (changedAt >= cursor)
+  @@index([siteId, updatedAt])
 }
 
 model PurchaseInvoiceItem {
@@ -884,6 +888,8 @@ model PurchaseInvoiceItem {
 
   @@index([siteId, invoiceId])
   @@index([siteId, inventoryItemId])
+  /// GET /integration/v1/procurement: a line change re-surfaces its invoice
+  @@index([siteId, updatedAt, invoiceId])
 }
 
 model InventoryBatch {
@@ -946,6 +952,8 @@ model InventoryLocation {
   @@unique([id, siteId])
   @@index([siteId, isActive])
   @@index([siteId, isDefault])
+  /// GET /integration/v1/procurement keyset (changedAt = updatedAt, id)
+  @@index([siteId, updatedAt, id])
 }
 
 model InventoryCustodyRecord {

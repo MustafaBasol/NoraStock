@@ -26,6 +26,8 @@ import {
   type ItemLookupResponse,
   type ServiceScope,
   type MovementFeedResponse,
+  ProcurementFeedQuery,
+  type ProcurementFeedResponse,
   type TokenExchangeResponse,
 } from '@norastock/contracts';
 import prisma from '../db.js';
@@ -55,6 +57,7 @@ import { consumeStock } from '../services/consumption/consume.js';
 import { commitReservation, releaseReservation, reserveStock } from '../services/consumption/reservations.js';
 import { reverseMovement } from '../services/consumption/reversal.js';
 import { SCALE, subRound } from '../lib/decimalMath.js';
+import { decodeProcurementCursor, readProcurementPage } from './procurementFeed.js';
 
 const router = Router();
 
@@ -514,7 +517,7 @@ export function decodeCursor(c: string): { createdAt: Date; id: string } | null 
   }
 }
 
-/** Organization + linked-site scope shared by the read feeds (movements, batches): SERVICE = asserted still-linked sites; DELEGATED = linked AND accessible sites. */
+/** Organization + linked-site scope shared by the read feeds (movements, batches, procurement): SERVICE = asserted still-linked sites; DELEGATED = linked AND accessible sites. */
 async function resolveFeedScope(req: IntReq): Promise<{
   orgId: string;
   allowedSiteLinks: Array<{ siteId: string; externalSiteId: string }>;
@@ -666,6 +669,35 @@ router.get(
         createdAt: b.createdAt.toISOString(),
         updatedAt: b.updatedAt.toISOString(),
       })),
+    };
+    res.json(out);
+  }),
+);
+
+// GET /procurement?siteRef=&entity=suppliers|locations|purchaseInvoices&cursor=&limit=1..200&overlapSeconds=0..300 (contract v1.3.0).
+// Same guard, service scope (stock.read) and organization/site scope as /movements (resolveFeedScope); the feed is per site:
+// siteRef must be one of the caller's readable linked sites, otherwise 403 SITE_NOT_LINKED (unlinked / foreign / not asserted /
+// not accessible all answer the same). Money fields only with the cost permission at that site (as the movement feed's unitCost).
+router.get(
+  '/procurement',
+  guard,
+  requireServiceScope('stock.read'),
+  h(async (req, res) => {
+    const { allowedSiteLinks, canCostAt } = await resolveFeedScope(req);
+    const q = ProcurementFeedQuery.parse(req.query);
+    const decoded = q.cursor ? decodeProcurementCursor(q.cursor) : null;
+    if (q.cursor && !decoded) throw new HttpError(400, 'INVALID_CURSOR', 'Invalid cursor');
+    if (!q.siteRef) throw new HttpError(400, 'SITE_SELECTION_REQUIRED', 'Specify siteRef');
+    const link = allowedSiteLinks.find((l) => l.externalSiteId === q.siteRef);
+    if (!link) throw forbidden('SITE_NOT_LINKED', 'Site is not linked to this integration');
+    // Overlap window: the lower bound moves back by overlapSeconds and becomes inclusive of that instant (id '').
+    const lowerBound = decoded && q.overlapSeconds > 0 ? { t: new Date(decoded.t.getTime() - q.overlapSeconds * 1000), i: '' } : decoded;
+    const page = await readProcurementPage({ siteId: link.siteId, entity: q.entity, lowerBound, limit: q.limit, canCost: canCostAt(link.siteId) });
+    const out: ProcurementFeedResponse = {
+      entity: q.entity,
+      rows: page.rows,
+      nextCursor: page.lastCursor ?? q.cursor ?? null,
+      hasMore: page.hasMore,
     };
     res.json(out);
   }),

@@ -18,7 +18,7 @@
  */
 import { z } from 'zod';
 
-export const INTEGRATION_CONTRACT_VERSION = '1.2.0';
+export const INTEGRATION_CONTRACT_VERSION = '1.3.0';
 export const ASSERTION_AUDIENCE = 'norastock';
 export const ASSERTION_MAX_LIFETIME_SECONDS = 120;
 
@@ -46,7 +46,7 @@ export const SERVICE_SCOPES = {
   release: 'stock.release',
   /** POST /reversals */
   reverse: 'stock.reverse',
-  /** GET /items, GET /movements (no cost data) */
+  /** GET /items, GET /movements, GET /batches, GET /procurement (no cost data) */
   read: 'stock.read',
   /** Cost fields in reads. */
   costRead: 'stock.cost.read',
@@ -316,6 +316,116 @@ export type BatchLookupResponse = {
   }>;
 };
 
+// ── GET /api/integration/v1/procurement?siteRef=&entity=&cursor=&limit=&overlapSeconds=  (v1.3.0, additive)
+// Procurement projection feed for ONE linked site (siteRef = the product's external site id). Same authentication, token kinds,
+// service scope (stock.read) and site scope as GET /movements; a siteRef that is not a linked site the token may read → 403.
+// Rows are ordered ascending by (changedAt, id); changedAt = the row's updatedAt, for purchaseInvoices
+// GREATEST(invoice.updatedAt, max(item.updatedAt)) so any line change re-surfaces the invoice. Keyset pagination: the cursor is
+// opaque (base64url JSON {"t": changedAt ISO ms, "i": id}) and EXCLUSIVE; `overlapSeconds` moves the lower bound back by that
+// many seconds (at-least-once, consumers upsert by id). purchaseInvoices never include drafts (status <> 'draft'); an approved
+// invoice is never deleted, only cancelled (re-surfaces with status 'cancelled').
+// Privacy: rows carry NO NoraStock-owned free text (no notes, documentKey, cancellationReason).
+// Money fields (subtotal / vatAmount / total, line unitPrice / lineTotal) are null unless the caller holds stock.cost.read
+// (SERVICE) / inventory.cost.read (DELEGATED) at the site — the same cost projection as the movement feed's unitCost.
+export const PROCUREMENT_FEED_ENTITIES = ['suppliers', 'locations', 'purchaseInvoices'] as const;
+export type ProcurementFeedEntity = (typeof PROCUREMENT_FEED_ENTITIES)[number];
+export const PROCUREMENT_FEED_DEFAULT_LIMIT = 100;
+export const PROCUREMENT_FEED_MAX_LIMIT = 200;
+export const PROCUREMENT_FEED_MAX_OVERLAP_SECONDS = 300;
+const intParam = (min: number, max: number) =>
+  z.preprocess((v) => (Array.isArray(v) ? v[0] : v), z.coerce.number().int().min(min).max(max));
+/** Query of GET /procurement (strings coerced; out-of-range / non-integer values are a 400). */
+export const ProcurementFeedQuery = z.object({
+  siteRef: z.preprocess((v) => (Array.isArray(v) ? v[0] : v), z.string().min(1).max(200).optional()),
+  entity: z.preprocess((v) => (Array.isArray(v) ? v[0] : v), z.enum(PROCUREMENT_FEED_ENTITIES)),
+  cursor: z.preprocess((v) => (Array.isArray(v) ? v[0] : v === '' ? undefined : v), z.string().min(1).max(500).optional()),
+  limit: intParam(1, PROCUREMENT_FEED_MAX_LIMIT).default(PROCUREMENT_FEED_DEFAULT_LIMIT),
+  overlapSeconds: intParam(0, PROCUREMENT_FEED_MAX_OVERLAP_SECONDS).default(0),
+});
+export type ProcurementFeedQuery = z.infer<typeof ProcurementFeedQuery>;
+
+export type ProcurementSupplierRow = {
+  id: string;
+  name: string;
+  taxNumber: string | null;
+  taxOffice: string | null;
+  contactName: string | null;
+  phone: string | null;
+  email: string | null;
+  address: string | null;
+  paymentTermDays: number | null;
+  isActive: boolean;
+  createdAt: string;
+  updatedAt: string;
+};
+export type ProcurementLocationRow = {
+  id: string;
+  name: string;
+  normalizedName: string;
+  isActive: boolean;
+  isDefault: boolean;
+  createdAt: string;
+  updatedAt: string;
+};
+export type ProcurementInvoiceItemRow = {
+  id: string;
+  inventoryItemId: string;
+  description: string | null;
+  quantity: number;
+  unitId: string | null;
+  quantityInBaseUnit: number | null;
+  /** null without cost permission. */
+  unitPrice: number | null;
+  vatRate: number;
+  /** null without cost permission. */
+  lineTotal: number | null;
+  batchLotNo: string | null;
+  serialNo: string | null;
+  serialNumbers: string[];
+  expiryDate: string | null;
+  manufactureDate: string | null;
+  createdAt: string;
+  updatedAt: string;
+};
+export type ProcurementInvoiceRow = {
+  id: string;
+  supplierId: string;
+  invoiceNo: string;
+  invoiceDate: string;
+  dueDate: string | null;
+  /** null without cost permission (subtotal / vatAmount / total). */
+  subtotal: number | null;
+  vatAmount: number | null;
+  total: number | null;
+  currency: string;
+  /** 'approved' | 'cancelled' (drafts are never projected). */
+  status: string;
+  approvedAt: string | null;
+  approvedById: string | null;
+  cancelledAt: string | null;
+  cancelledById: string | null;
+  createdById: string;
+  receivingLocationId: string | null;
+  createdAt: string;
+  updatedAt: string;
+  /** GREATEST(updatedAt, max(items.updatedAt)) — the ordering / cursor key. */
+  changedAt: string;
+  items: ProcurementInvoiceItemRow[];
+};
+export type ProcurementFeedRow<E extends ProcurementFeedEntity = ProcurementFeedEntity> = E extends 'suppliers'
+  ? ProcurementSupplierRow
+  : E extends 'locations'
+    ? ProcurementLocationRow
+    : ProcurementInvoiceRow;
+export type ProcurementFeedResponse<E extends ProcurementFeedEntity = ProcurementFeedEntity> = {
+  entity: E;
+  rows: Array<ProcurementFeedRow<E>>;
+  /** Cursor of the last row of this page; the request cursor (or null) when the page is empty. Persist it as the resume point. */
+  nextCursor: string | null;
+  /** true when another page is available now. */
+  hasMore: boolean;
+};
+
 // ── Webhooks (NoraStock → product)
 // POST {webhookUrl}; headers: X-NoraStock-Event-Id, X-NoraStock-Signature: t=<unix>,v1=<hex hmac_sha256(secret, `${t}.${rawBody}`)>
 // Receivers MUST verify signature, reject |now - t| > 300 s, and de-duplicate by event id.
@@ -348,6 +458,8 @@ export const IntegrationPaths = {
   items: '/items',
   batches: '/batches',
   movements: '/movements',
+  /** v1.3.0: GET procurement projection feed (suppliers / locations / purchaseInvoices). */
+  procurement: '/procurement',
   consume: '/consume',
   reserve: '/reservations',
   commit: (groupId: string) => `/reservations/${groupId}/commit`,
