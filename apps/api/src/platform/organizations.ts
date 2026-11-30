@@ -140,8 +140,19 @@ router.get('/organizations/:id/audit-logs', async (req: AuthRequest, res) => {
   const rows = await prisma.auditLog.findMany({ where, orderBy: [{ createdAt: 'desc' }, { id: 'desc' }], take: limit + 1 });
   const page = rows.slice(0, limit);
   const last = page[page.length - 1];
+  // Actor resolution for the Settings > Audit log page (it renders actorName / actorEmail). A name and e-mail are only disclosed for users who
+  // are (or were) members of THIS organization; any other actor (platform admin, deleted membership, integration / system rows) stays
+  // anonymous here and the row keeps its actorType / integrationId. The raw row fields are unchanged (additive response fields only).
+  const actorIds = [...new Set(page.map((r) => r.actorUserId).filter((x): x is string => !!x))];
+  const members = actorIds.length
+    ? await prisma.membership.findMany({ where: { organizationId: ctx.organizationId, userId: { in: actorIds } }, select: { user: { select: { id: true, name: true, email: true } } } })
+    : [];
+  const actors = new Map(members.map((m) => [m.user.id, m.user]));
   res.json({
-    items: page,
+    items: page.map((r) => {
+      const a = r.actorUserId ? actors.get(r.actorUserId) : undefined;
+      return { ...r, actorName: a?.name ?? null, actorEmail: a?.email ?? null };
+    }),
     nextCursor: rows.length > limit && last ? encodeCursor({ id: last.id, createdAt: last.createdAt.toISOString() }) : null,
   });
 });

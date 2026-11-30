@@ -75,6 +75,23 @@ describe('organizations / context / sites', () => {
     expect((await api(t.members.SITE_MANAGER.token).get(url)).status).toBe(403);
   });
 
+  it('audit-logs: actor name / e-mail resolved only for members of this organization', async () => {
+    const t = await createTenantWithRoles(['OWNER', 'WAREHOUSE_MANAGER']);
+    const other = await createTenantWithRoles(['OWNER']);
+    const wm = t.members.WAREHOUSE_MANAGER.user;
+    const outsider = other.members.OWNER.user;
+    await prisma.auditLog.create({ data: { organizationId: t.org.id, actorUserId: wm.id, action: 'stock.adjust' } });
+    await prisma.auditLog.create({ data: { organizationId: t.org.id, actorUserId: outsider.id, action: 'platform.touch' } });
+    await prisma.auditLog.create({ data: { organizationId: t.org.id, actorType: 'SYSTEM', action: 'system.job' } });
+    const res = await api(t.members.OWNER.token).get(`/api/v1/organizations/${t.org.id}/audit-logs`);
+    expect(res.status).toBe(200);
+    const by = new Map((res.body.items as Array<{ action: string; actorName: string | null; actorEmail: string | null; actorUserId: string | null }>).map((x) => [x.action, x]));
+    const own = await prisma.user.findUniqueOrThrow({ where: { id: wm.id } });
+    expect(by.get('stock.adjust')).toMatchObject({ actorUserId: wm.id, actorName: own.name, actorEmail: own.email });
+    expect(by.get('platform.touch')).toMatchObject({ actorUserId: outsider.id, actorName: null, actorEmail: null });
+    expect(by.get('system.job')).toMatchObject({ actorName: null, actorEmail: null });
+  });
+
   it('close: OWNER only, sets CLOSED, then everything is 403 ORGANIZATION_CLOSED', async () => {
     const t = await createTenantWithRoles(['OWNER', 'ORG_ADMIN']);
     const url = `/api/v1/organizations/${t.org.id}/close`;
