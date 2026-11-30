@@ -84,7 +84,10 @@ There is never more than one writable balance: after cutover, NoraMedi code path
   organization not CLOSED, and writes on a SUSPENDED organization answer **423** (callers park and retry; reads keep working).
   Attribution: `InventoryTransaction.externalActorRef` and audit `actorType=INTEGRATION_SERVICE` with
   `metadata.onBehalfOf=<act>` ("NoraMedi service on behalf of <ref>"); the movement feed reports it as
-  `performedByExternalSubject`. Owners can switch the whole path off per link
+  `performedByExternalSubject` (own-source rows only) and, additively (contract 1.2), as `actorExternalSubject` for every row that is
+  not another integration's (native rows: the performer's ExternalIdentity subject of the calling integration, e.g. the NoraMedi
+  user id; null for NoraStock-only users). The feed also carries each row's `notes` (null for another integration's row), `unitId`
+  and `quantityInBaseUnit`, so a consumer's projection keeps the movement's own attribution, text and unit. Owners can switch the whole path off per link
   (`POST /organizations/:id/integrations/:integrationId/service-access {enabled}`, revokes live service sessions, audited);
   suspending a link or disabling the client revokes them too. DELEGATED/FEDERATED/launch flows are unchanged and remain the
   path for interactive (user-in-the-loop) calls such as block-mode reserve.

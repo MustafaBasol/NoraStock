@@ -265,7 +265,22 @@ export type MovementFeedResponse = {
       referenceType: string | null;
       referenceId: string | null;
       external: Partial<ExternalContext> | null;
+      /** Originating human of a row written by THIS integration (`act` reference or the performer's external subject); null otherwise. */
       performedByExternalSubject: string | null;
+      /**
+       * v1.2 additive (feed actor). The human who performed the movement, as this integration's external subject, for EVERY row
+       * that was not written by another integration: own-source service rows -> the `act` reference (externalActorRef); any other
+       * own-source or native row -> the performer's ExternalIdentity subject of this integration (e.g. the NoraMedi user id of a
+       * federated / migrated user). null when unknown (a NoraStock-only user, a service row without `act`) or when the row belongs
+       * to another integration. Consumers older than this field ignore it.
+       */
+      actorExternalSubject: string | null;
+      /** v1.2 additive. The movement's notes (NoraStock-generated or user text); null for another integration's row. */
+      notes: string | null;
+      /** v1.2 additive. Unit of measure the movement quantity was recorded in (InventoryUnit id), as stored. */
+      unitId: string | null;
+      /** v1.2 additive. Quantity normalized to the item's base (consumption) unit, as stored; null on rows recorded before conversion. */
+      quantityInBaseUnit: number | null;
     }
   >;
   /** Cursor of the next page; null on the last page. */

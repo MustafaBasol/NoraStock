@@ -140,9 +140,13 @@ describe('M2 / L8: feed and outbox only expose what belongs to the integration',
     const t = await provisionTenant(integ);
     const fed = await federatedToken(integ, { org: t.extOrg, orgRole: 'OWNER', sub: 'ext-user' });
     const item = await prisma.inventoryItem.create({ data: { siteId: t.s1, organizationId: t.organizationId, name: 'Glove', currentStock: 9 } });
+    const unit = await prisma.inventoryUnit.create({ data: { siteId: t.s1, name: 'Box', abbreviation: 'bx' } });
     const mk = (externalSource: string | null, refId: string) =>
       prisma.inventoryTransaction.create({
-        data: { siteId: t.s1, itemId: item.id, type: 'out', quantity: 1, performedById: fed.userId, externalSource, externalRefType: externalSource ? 'treatment_procedure' : null, externalRefId: externalSource ? refId : null, externalGroupRef: externalSource ? `grp-${refId}` : null },
+        data: {
+          siteId: t.s1, itemId: item.id, type: 'out', quantity: 1, performedById: fed.userId, externalSource, externalRefType: externalSource ? 'treatment_procedure' : null, externalRefId: externalSource ? refId : null, externalGroupRef: externalSource ? `grp-${refId}` : null,
+          notes: `notes ${refId}`, unitId: unit.id, quantityInBaseUnit: 10,
+        },
       });
     const own = await mk(integrationSource({ kind: 'NORAMEDI', id: integ.id }), 'OWN');
     const partner = await mk('partner-deadbeef', 'PARTNER-SECRET');
@@ -154,6 +158,18 @@ describe('M2 / L8: feed and outbox only expose what belongs to the integration',
     expect(byId[partner.id]).toMatchObject({ external: null, performedByExternalSubject: null });
     expect(byId[native.id]).toMatchObject({ external: null, performedByExternalSubject: null });
     expect(JSON.stringify(res.body)).not.toContain('PARTNER-SECRET');
+    // v1.2 feed actor / notes / unit: own-source AND native rows carry the human (this integration's subject of the performer), their
+    // notes, unit and base quantity; another integration's row reveals neither its actor nor its notes (unit / quantity are not external).
+    expect(byId[own.id]).toMatchObject({ actorExternalSubject: 'ext-user', notes: 'notes OWN', unitId: unit.id, quantityInBaseUnit: 10 });
+    expect(byId[native.id]).toMatchObject({ actorExternalSubject: 'ext-user', notes: 'notes NATIVE', unitId: unit.id, quantityInBaseUnit: 10 });
+    expect(byId[partner.id]).toMatchObject({ actorExternalSubject: null, notes: null, unitId: unit.id, quantityInBaseUnit: 10 });
+    // a NoraStock-only user (no ExternalIdentity of this integration) is never guessed: null, the consumer falls back
+    const local = await prisma.user.create({ data: { email: `n-${randomUUID()}@x.test`, name: 'Native only', passwordHash: null } });
+    const nativeOnly = await prisma.inventoryTransaction.create({ data: { siteId: t.s1, itemId: item.id, type: 'in', quantity: 2, performedById: local.id, reason: 'purchase', notes: null } });
+    const again = await api(fed.token).get('/api/integration/v1/movements');
+    const row = (again.body.movements as Array<Record<string, unknown>>).find((m) => m.movementId === nativeOnly.id)!;
+    expect(row).toMatchObject({ actorExternalSubject: null, performedByExternalSubject: null, notes: null, unitId: null, quantityInBaseUnit: null });
+    expect(JSON.stringify(again.body)).not.toContain(local.id);
   });
 
   it('outbox fan-out with a siteId only reaches integrations linked to that site', async () => {
