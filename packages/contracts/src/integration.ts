@@ -317,17 +317,19 @@ export type BatchLookupResponse = {
 };
 
 // ── GET /api/integration/v1/procurement?siteRef=&entity=&cursor=&limit=&overlapSeconds=  (v1.3.0, additive)
-// Procurement projection feed for ONE linked site (siteRef = the product's external site id). Same authentication, token kinds,
+// Procurement / stock master-data projection feed for ONE linked site (siteRef = the product's external site id). Entities:
+// suppliers, locations, purchaseInvoices (with items), units, countSessions (with lines), custodyRecords. Same authentication, token kinds,
 // service scope (stock.read) and site scope as GET /movements; a siteRef that is not a linked site the token may read → 403.
-// Rows are ordered ascending by (changedAt, id); changedAt = the row's updatedAt, for purchaseInvoices
-// GREATEST(invoice.updatedAt, max(item.updatedAt)) so any line change re-surfaces the invoice. Keyset pagination: the cursor is
+// Rows are ordered ascending by (changedAt, id); changedAt = the row's updatedAt, for purchaseInvoices / countSessions
+// GREATEST(header.updatedAt, max(line.updatedAt)) so any line change re-surfaces the header. Keyset pagination: the cursor is
 // opaque (base64url JSON {"t": changedAt ISO ms, "i": id}) and EXCLUSIVE; `overlapSeconds` moves the lower bound back by that
 // many seconds (at-least-once, consumers upsert by id). purchaseInvoices never include drafts (status <> 'draft'); an approved
-// invoice is never deleted, only cancelled (re-surfaces with status 'cancelled').
-// Privacy: rows carry NO NoraStock-owned free text (no notes, documentKey, cancellationReason).
+// invoice is never deleted, only cancelled (re-surfaces with status 'cancelled'). countSessions only with status 'approved' (terminal;
+// the only state that writes adjustment movements — line.adjustmentTransactionId). custodyRecords include inactive records.
+// Privacy: rows carry NO NoraStock-owned free text (no notes, documentKey, cancellationReason, reconciliationReason, line note).
 // Money fields (subtotal / vatAmount / total, line unitPrice / lineTotal) are null unless the caller holds stock.cost.read
 // (SERVICE) / inventory.cost.read (DELEGATED) at the site — the same cost projection as the movement feed's unitCost.
-export const PROCUREMENT_FEED_ENTITIES = ['suppliers', 'locations', 'purchaseInvoices'] as const;
+export const PROCUREMENT_FEED_ENTITIES = ['suppliers', 'locations', 'purchaseInvoices', 'units', 'countSessions', 'custodyRecords'] as const;
 export type ProcurementFeedEntity = (typeof PROCUREMENT_FEED_ENTITIES)[number];
 export const PROCUREMENT_FEED_DEFAULT_LIMIT = 100;
 export const PROCUREMENT_FEED_MAX_LIMIT = 200;
@@ -412,11 +414,69 @@ export type ProcurementInvoiceRow = {
   changedAt: string;
   items: ProcurementInvoiceItemRow[];
 };
-export type ProcurementFeedRow<E extends ProcurementFeedEntity = ProcurementFeedEntity> = E extends 'suppliers'
-  ? ProcurementSupplierRow
-  : E extends 'locations'
-    ? ProcurementLocationRow
-    : ProcurementInvoiceRow;
+export type ProcurementUnitRow = {
+  id: string;
+  name: string;
+  abbreviation: string;
+  isActive: boolean;
+  allowsFractionalQuantity: boolean;
+  createdAt: string;
+  updatedAt: string;
+};
+export type ProcurementCountLineRow = {
+  id: string;
+  itemId: string;
+  batchId: string | null;
+  expectedQuantity: number;
+  countedQuantity: number;
+  /** The adjustment movement written at approval (null when the line had no variance). */
+  adjustmentTransactionId: string | null;
+  createdAt: string;
+  updatedAt: string;
+};
+export type ProcurementCountSessionRow = {
+  id: string;
+  /** always 'approved' */
+  status: string;
+  /** SITE | LOCATION | CATEGORY */
+  scopeType: string;
+  locationId: string | null;
+  category: string | null;
+  startedById: string;
+  submittedAt: string | null;
+  approvedAt: string | null;
+  approvedById: string | null;
+  createdAt: string;
+  updatedAt: string;
+  /** GREATEST(updatedAt, max(lines.updatedAt)) — the ordering / cursor key. */
+  changedAt: string;
+  lines: ProcurementCountLineRow[];
+};
+export type ProcurementCustodyRecordRow = {
+  id: string;
+  itemId: string;
+  batchId: string | null;
+  qrCode: string;
+  /** WAREHOUSE | STAFF | PRACTITIONER | IN_TRANSIT | RETURN_PENDING | CONSUMED | LOST | DAMAGED | EXPIRED */
+  location: string;
+  physicalLocationId: string | null;
+  custodianUserId: string | null;
+  quantity: number;
+  isActive: boolean;
+  pendingAcceptanceForUserId: string | null;
+  lastEventAt: string;
+  createdAt: string;
+  updatedAt: string;
+};
+type ProcurementRowByEntity = {
+  suppliers: ProcurementSupplierRow;
+  locations: ProcurementLocationRow;
+  purchaseInvoices: ProcurementInvoiceRow;
+  units: ProcurementUnitRow;
+  countSessions: ProcurementCountSessionRow;
+  custodyRecords: ProcurementCustodyRecordRow;
+};
+export type ProcurementFeedRow<E extends ProcurementFeedEntity = ProcurementFeedEntity> = ProcurementRowByEntity[E];
 export type ProcurementFeedResponse<E extends ProcurementFeedEntity = ProcurementFeedEntity> = {
   entity: E;
   rows: Array<ProcurementFeedRow<E>>;
@@ -458,7 +518,7 @@ export const IntegrationPaths = {
   items: '/items',
   batches: '/batches',
   movements: '/movements',
-  /** v1.3.0: GET procurement projection feed (suppliers / locations / purchaseInvoices). */
+  /** v1.3.0: GET procurement projection feed (suppliers / locations / purchaseInvoices / units / countSessions / custodyRecords). */
   procurement: '/procurement',
   consume: '/consume',
   reserve: '/reservations',

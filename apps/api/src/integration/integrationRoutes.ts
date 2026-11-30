@@ -674,7 +674,7 @@ router.get(
   }),
 );
 
-// GET /procurement?siteRef=&entity=suppliers|locations|purchaseInvoices&cursor=&limit=1..200&overlapSeconds=0..300 (contract v1.3.0).
+// GET /procurement?siteRef=&entity=suppliers|locations|purchaseInvoices|units|countSessions|custodyRecords&cursor=&limit=1..200&overlapSeconds=0..300 (contract v1.3.0).
 // Same guard, service scope (stock.read) and organization/site scope as /movements (resolveFeedScope); the feed is per site:
 // siteRef must be one of the caller's readable linked sites, otherwise 403 SITE_NOT_LINKED (unlinked / foreign / not asserted /
 // not accessible all answer the same). Money fields only with the cost permission at that site (as the movement feed's unitCost).

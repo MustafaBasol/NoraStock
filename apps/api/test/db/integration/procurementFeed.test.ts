@@ -42,6 +42,43 @@ const supplier = (siteId = t.s1, over: Record<string, unknown> = {}) =>
 const location = (siteId = t.s1, name = `Loc ${randomUUID().slice(0, 8)}`) =>
   prisma.inventoryLocation.create({ data: { siteId, name, normalizedName: name.toLowerCase() } });
 
+const UNIT_KEYS = ['abbreviation', 'allowsFractionalQuantity', 'createdAt', 'id', 'isActive', 'name', 'updatedAt'];
+const CUSTODY_KEYS = ['batchId', 'createdAt', 'custodianUserId', 'id', 'isActive', 'itemId', 'lastEventAt', 'location', 'pendingAcceptanceForUserId', 'physicalLocationId', 'qrCode', 'quantity', 'updatedAt'];
+const SESSION_KEYS = ['approvedAt', 'approvedById', 'category', 'changedAt', 'createdAt', 'id', 'lines', 'locationId', 'scopeType', 'startedById', 'status', 'submittedAt', 'updatedAt'];
+const LINE_KEYS = ['adjustmentTransactionId', 'batchId', 'countedQuantity', 'createdAt', 'expectedQuantity', 'id', 'itemId', 'updatedAt'];
+const ALL_ENTITIES = ['suppliers', 'locations', 'purchaseInvoices', 'units', 'countSessions', 'custodyRecords'] as const;
+
+const unit = (siteId = t.s1) => {
+  const n = randomUUID().slice(0, 8);
+  return prisma.inventoryUnit.create({ data: { siteId, name: `Unit ${n}`, abbreviation: `u${n}` } });
+};
+async function custody(siteId = t.s1, over: Record<string, unknown> = {}) {
+  const orgId = siteId === t.s1 || siteId === t.s2 ? t.organizationId : (await prisma.site.findUniqueOrThrow({ where: { id: siteId } })).organizationId;
+  const item = await createItem(siteId, orgId);
+  return prisma.inventoryCustodyRecord.create({ data: { siteId, itemId: item.id, qrCode: `QR-${randomUUID()}`, quantity: 1.5, ...over } });
+}
+async function countSession(opts: { siteId?: string; status?: string; lines?: number } = {}) {
+  const siteId = opts.siteId ?? t.s1;
+  const orgId = siteId === t.s1 || siteId === t.s2 ? t.organizationId : (await prisma.site.findUniqueOrThrow({ where: { id: siteId } })).organizationId;
+  const item = await createItem(siteId, orgId);
+  const status = opts.status ?? 'approved';
+  return prisma.inventoryCountSession.create({
+    data: {
+      siteId,
+      status,
+      notes: SECRET,
+      reconciliationReason: SECRET,
+      startedById: owner.userId,
+      ...(status !== 'open' ? { submittedAt: new Date() } : {}),
+      ...(status === 'approved' ? { approvedAt: new Date(), approvedById: owner.userId } : {}),
+      lines: {
+        create: Array.from({ length: opts.lines ?? 1 }, () => ({ siteId, itemId: item.id, expectedQuantity: 10, countedQuantity: 8.25, note: SECRET })),
+      },
+    },
+    include: { lines: true },
+  });
+}
+
 async function invoice(opts: { siteId?: string; status?: string; lines?: number } = {}) {
   const siteId = opts.siteId ?? t.s1;
   const orgId = siteId === t.s1 || siteId === t.s2 ? t.organizationId : (await prisma.site.findUniqueOrThrow({ where: { id: siteId } })).organizationId;
@@ -79,7 +116,7 @@ async function invoice(opts: { siteId?: string; status?: string; lines?: number 
   });
 }
 
-async function setUpdatedAt(table: 'Supplier' | 'InventoryLocation' | 'PurchaseInvoice' | 'PurchaseInvoiceItem', ids: string[], at: Date) {
+async function setUpdatedAt(table: 'Supplier' | 'InventoryLocation' | 'PurchaseInvoice' | 'PurchaseInvoiceItem' | 'InventoryUnit' | 'InventoryCountSession' | 'InventoryCountLine' | 'InventoryCustodyRecord', ids: string[], at: Date) {
   await prisma.$executeRaw`UPDATE ${Prisma.raw(`"${table}"`)} SET "updatedAt" = (${at.toISOString()}::timestamptz AT TIME ZONE 'UTC') WHERE id = ANY(${ids}::text[])`;
 }
 
@@ -103,7 +140,7 @@ async function readAll(token: string, q: Record<string, unknown>, limit: number)
   }
   return { rows, pages, finalCursor: last.nextCursor };
 }
-const keyOf = (r: Record<string, unknown>, entity: string) => [String(entity === 'purchaseInvoices' ? r.changedAt : r.updatedAt), String(r.id)] as const;
+const keyOf = (r: Record<string, unknown>, entity: string) => [String(entity === 'purchaseInvoices' || entity === 'countSessions' ? r.changedAt : r.updatedAt), String(r.id)] as const;
 function expectStrictlyAscending(rows: Page['rows'], entity: string) {
   for (let i = 1; i < rows.length; i++) {
     const [ta, ia] = keyOf(rows[i - 1]!, entity);
@@ -299,17 +336,130 @@ describe('purchaseInvoices', () => {
   });
 });
 
+describe('units / countSessions / custodyRecords', () => {
+  it('units: keyset across equal timestamps, exact shape, site-scoped, overlap, update re-surfaces', async () => {
+    const T0 = new Date('2026-07-01T10:00:00.000Z');
+    const before = await prisma.inventoryUnit.count({ where: { siteId: t.s1 } });
+    const same = await Promise.all(Array.from({ length: 4 }, () => unit()));
+    await setUpdatedAt('InventoryUnit', same.map((u) => u.id), T0);
+    const fresh = await unit();
+    await unit(t.s2);
+    const t2 = await provisionTenant(integ, 'org-2', 'b-');
+    await unit(t2.s1);
+    for (const limit of [1, 3, 200]) {
+      const { rows } = await readAll(owner.token, { siteRef: 's1', entity: 'units' }, limit);
+      expect(rows).toHaveLength(before + 5);
+      expect(new Set(rows.map((r) => r.id)).size).toBe(before + 5);
+      expectStrictlyAscending(rows, 'units');
+      for (const r of rows) expect(Object.keys(r).sort()).toEqual(UNIT_KEYS);
+    }
+    const all = await readAll(owner.token, { siteRef: 's1', entity: 'units' }, 200);
+    expect(all.rows.at(-1)).toMatchObject({ id: fresh.id, isActive: true, allowsFractionalQuantity: true });
+    const cursor = all.finalCursor!;
+    expect((await feed(owner.token, { siteRef: 's1', entity: 'units', cursor })).body).toEqual({ entity: 'units', rows: [], nextCursor: cursor, hasMore: false });
+    expect((await feed(owner.token, { siteRef: 's1', entity: 'units', cursor, overlapSeconds: 300 })).body.rows.map((r: { id: string }) => r.id)).toContain(fresh.id);
+    await prisma.inventoryUnit.update({ where: { id: same[0]!.id }, data: { isActive: false } });
+    const next = await feed(owner.token, { siteRef: 's1', entity: 'units', cursor });
+    expect(next.body.rows).toEqual([expect.objectContaining({ id: same[0]!.id, isActive: false })]);
+  });
+
+  it('custodyRecords: active and inactive, exact shape, equal timestamps, deactivation re-surfaces, quantities as numbers', async () => {
+    const T0 = new Date('2026-07-01T10:00:00.000Z');
+    const loc = await location();
+    const recs = await Promise.all(Array.from({ length: 3 }, () => custody(t.s1, { physicalLocationId: loc.id })));
+    const staff = await custody(t.s1, { location: 'STAFF', custodianUserId: owner.userId, pendingAcceptanceForUserId: owner.userId });
+    const gone = await custody(t.s1, { location: 'CONSUMED', isActive: false });
+    await setUpdatedAt('InventoryCustodyRecord', recs.map((r) => r.id), T0);
+    await custody(t.s2);
+    for (const limit of [1, 2, 200]) {
+      const { rows } = await readAll(owner.token, { siteRef: 's1', entity: 'custodyRecords' }, limit);
+      expect(rows).toHaveLength(5);
+      expect(new Set(rows.map((r) => r.id))).toEqual(new Set([...recs, staff, gone].map((r) => r.id)));
+      expectStrictlyAscending(rows, 'custodyRecords');
+      for (const r of rows) expect(Object.keys(r).sort()).toEqual(CUSTODY_KEYS);
+    }
+    const { rows, finalCursor } = await readAll(owner.token, { siteRef: 's1', entity: 'custodyRecords' }, 200);
+    expect(rows.find((r) => r.id === recs[0]!.id)).toMatchObject({ location: 'WAREHOUSE', physicalLocationId: loc.id, quantity: 1.5, isActive: true, qrCode: recs[0]!.qrCode });
+    expect(rows.find((r) => r.id === staff.id)).toMatchObject({ location: 'STAFF', custodianUserId: owner.userId, pendingAcceptanceForUserId: owner.userId });
+    expect(rows.find((r) => r.id === gone.id)).toMatchObject({ location: 'CONSUMED', isActive: false });
+    expect(typeof rows[0]!.quantity).toBe('number');
+    await prisma.inventoryCustodyRecord.update({ where: { id: recs[1]!.id }, data: { isActive: false, location: 'CONSUMED', lastEventAt: new Date() } });
+    const next = await feed(owner.token, { siteRef: 's1', entity: 'custodyRecords', cursor: finalCursor });
+    expect(next.body.rows).toEqual([expect.objectContaining({ id: recs[1]!.id, isActive: false, location: 'CONSUMED' })]);
+  });
+
+  it('countSessions: only approved ones, ordered by GREATEST(session, lines) across equal timestamps, exact shape, no free text', async () => {
+    const T0 = new Date('2026-07-01T10:00:00.000Z');
+    const eq = await Promise.all(Array.from({ length: 3 }, () => countSession({ lines: 2 })));
+    for (const s of eq) {
+      await setUpdatedAt('InventoryCountSession', [s.id], T0);
+      await setUpdatedAt('InventoryCountLine', s.lines.map((l) => l.id), new Date(T0.getTime() - 60_000));
+    }
+    const lineNewer = await countSession({ lines: 2 });
+    await setUpdatedAt('InventoryCountSession', [lineNewer.id], new Date(T0.getTime() - 3_600_000));
+    await setUpdatedAt('InventoryCountLine', [lineNewer.lines[0]!.id], new Date(T0.getTime() - 3_600_000));
+    await setUpdatedAt('InventoryCountLine', [lineNewer.lines[1]!.id], new Date(T0.getTime() + 5_000));
+    const open = await countSession({ status: 'open' });
+    const submitted = await countSession({ status: 'submitted' });
+    const cancelled = await countSession({ status: 'cancelled' });
+    await countSession({ siteId: t.s2 });
+    for (const limit of [1, 2, 200]) {
+      const { rows } = await readAll(owner.token, { siteRef: 's1', entity: 'countSessions' }, limit);
+      expect(rows.map((r) => r.id)).toHaveLength(4);
+      expect(new Set(rows.map((r) => r.id))).toEqual(new Set([...eq, lineNewer].map((s) => s.id)));
+      expectStrictlyAscending(rows, 'countSessions');
+      expect(rows.slice(0, 3).every((r) => r.changedAt === T0.toISOString())).toBe(true);
+      expect(rows[3]).toMatchObject({ id: lineNewer.id, changedAt: new Date(T0.getTime() + 5_000).toISOString(), updatedAt: new Date(T0.getTime() - 3_600_000).toISOString() });
+    }
+    const { rows } = await readAll(owner.token, { siteRef: 's1', entity: 'countSessions' }, 200);
+    for (const r of rows) {
+      expect(Object.keys(r).sort()).toEqual(SESSION_KEYS);
+      expect(r.status).toBe('approved');
+      for (const l of r.lines as Array<Record<string, unknown>>) expect(Object.keys(l).sort()).toEqual(LINE_KEYS);
+    }
+    expect(JSON.stringify(rows)).not.toContain(SECRET);
+    expect(rows.some((r) => [open.id, submitted.id, cancelled.id].includes(r.id))).toBe(false);
+    expect((rows[0]!.lines as Array<Record<string, unknown>>)[0]).toMatchObject({ expectedQuantity: 10, countedQuantity: 8.25, adjustmentTransactionId: null, batchId: null });
+    expect(rows[0]).toMatchObject({ scopeType: 'SITE', startedById: owner.userId, approvedById: owner.userId, locationId: null, category: null });
+  });
+
+  it('countSessions: a session appears once it is approved; a later line change re-surfaces it with the header untouched', async () => {
+    const s = await countSession({ status: 'submitted', lines: 2 });
+    const first = await readAll(owner.token, { siteRef: 's1', entity: 'countSessions' }, 200);
+    expect(first.rows).toHaveLength(0);
+    expect(first.finalCursor).toBeNull();
+    await prisma.inventoryCountSession.update({ where: { id: s.id }, data: { status: 'approved', approvedAt: new Date(), approvedById: owner.userId } });
+    const p1 = await readAll(owner.token, { siteRef: 's1', entity: 'countSessions' }, 200);
+    expect(p1.rows.map((r) => r.id)).toEqual([s.id]);
+    expect((await feed(owner.token, { siteRef: 's1', entity: 'countSessions', cursor: p1.finalCursor })).body.rows).toHaveLength(0);
+    const headerAt = (await prisma.inventoryCountSession.findUniqueOrThrow({ where: { id: s.id } })).updatedAt;
+    await new Promise((r) => setTimeout(r, 5));
+    const line = await prisma.inventoryCountLine.update({ where: { id: s.lines[0]!.id }, data: { countedQuantity: 9 } });
+    expect((await prisma.inventoryCountSession.findUniqueOrThrow({ where: { id: s.id } })).updatedAt).toEqual(headerAt);
+    const p2 = await feed(owner.token, { siteRef: 's1', entity: 'countSessions', cursor: p1.finalCursor });
+    expect(p2.body.rows).toHaveLength(1);
+    expect(p2.body.rows[0]).toMatchObject({ id: s.id, changedAt: line.updatedAt.toISOString(), updatedAt: headerAt.toISOString() });
+    expect(p2.body.rows[0].lines.find((l: { id: string }) => l.id === line.id).countedQuantity).toBe(9);
+    // overlap re-delivers it again (at-least-once)
+    expect((await feed(owner.token, { siteRef: 's1', entity: 'countSessions', cursor: p2.body.nextCursor, overlapSeconds: 60 })).body.rows.map((r: { id: string }) => r.id)).toEqual([s.id]);
+  });
+});
+
 describe('auth and isolation (mirrors /movements)', () => {
   it('a DELEGATED user token and a SERVICE token with the same reach get identical pages', async () => {
     await supplier();
     await location();
     await invoice({ lines: 2 });
+    await unit();
+    await countSession({ lines: 2 });
+    await custody();
     const svc = await serviceToken(integ, { org: t.extOrg, scopes: ['stock.read', 'stock.cost.read'] });
-    for (const entity of ['suppliers', 'locations', 'purchaseInvoices']) {
+    for (const entity of ALL_ENTITIES) {
       const u = await feed(owner.token, { siteRef: 's1', entity, limit: 1 });
       const s = await feed(svc.token, { siteRef: 's1', entity, limit: 1 });
       expect(u.status).toBe(200);
       expect(s.status).toBe(200);
+      expect(u.body.rows.length, entity).toBe(1);
       expect(s.body).toEqual(u.body);
     }
   });
@@ -357,7 +507,7 @@ describe('auth and isolation (mirrors /movements)', () => {
       [svcS1.token, 's2'], // own tenant, site not asserted in the service session
       [svcS1.token, 'b-s1'],
     ] as const) {
-      for (const entity of ['suppliers', 'locations', 'purchaseInvoices']) {
+      for (const entity of ALL_ENTITIES) {
         const r = await feed(token, { siteRef, entity });
         expect(r.status, `${siteRef}/${entity}`).toBe(403);
         expect(r.body.code).toBe('SITE_NOT_LINKED');
@@ -403,6 +553,8 @@ describe('validation', () => {
     await bad({ siteRef: 's1' }, 'VALIDATION_ERROR');
     await bad({ siteRef: 's1', entity: 'movements' }, 'VALIDATION_ERROR');
     await bad({ siteRef: 's1', entity: 'Suppliers' }, 'VALIDATION_ERROR');
+    await bad({ siteRef: 's1', entity: 'countLines' }, 'VALIDATION_ERROR');
+    for (const entity of ALL_ENTITIES) expect((await feed(owner.token, { siteRef: 's1', entity })).status, entity).toBe(200);
     for (const limit of ['0', '201', '-1', '1.5', 'abc', '']) await bad({ ...ok, limit }, 'VALIDATION_ERROR');
     for (const overlapSeconds of ['-1', '301', '2.5', 'x']) await bad({ ...ok, overlapSeconds }, 'VALIDATION_ERROR');
     const enc = (v: unknown) => Buffer.from(JSON.stringify(v)).toString('base64url');

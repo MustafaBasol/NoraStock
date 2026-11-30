@@ -698,6 +698,8 @@ model InventoryUnit {
   @@unique([siteId, name])
   @@unique([siteId, abbreviation])
   @@index([siteId, isActive])
+  /// GET /integration/v1/procurement keyset (changedAt = updatedAt, id)
+  @@index([siteId, updatedAt, id])
 }
 
 /// Immutable stock ledger. Rows are never updated or deleted (trigger-guarded);
@@ -987,6 +989,8 @@ model InventoryCustodyRecord {
   @@index([siteId, itemId, isActive])
   @@index([siteId, batchId])
   @@index([siteId, physicalLocationId])
+  /// GET /integration/v1/procurement keyset (changedAt = updatedAt, id)
+  @@index([siteId, updatedAt, id])
 }
 
 /// Immutable custody history (trigger-guarded against UPDATE/DELETE).
@@ -1069,6 +1073,8 @@ model InventoryCountSession {
 
   @@index([siteId, status, createdAt])
   @@index([siteId, locationId])
+  /// GET /integration/v1/procurement candidate scan (changedAt >= cursor)
+  @@index([siteId, updatedAt])
 }
 
 model InventoryCountLine {
@@ -1091,6 +1097,8 @@ model InventoryCountLine {
 
   @@index([siteId, sessionId])
   @@index([siteId, itemId])
+  /// GET /integration/v1/procurement: a line change re-surfaces its session
+  @@index([siteId, updatedAt, sessionId])
 }
 
 /// Bill of materials consumed together (NoraMedi: AppointmentTypeMaterial /

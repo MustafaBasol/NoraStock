@@ -96,13 +96,16 @@ There is never more than one writable balance: after cutover, NoraMedi code path
   accessible sites. Ids outside that scope or unknown are silently absent (no existence oracle); `unitCost` is null without
   `stock.cost.read` / `inventory.cost.read`. Returns id, itemId, siteId/externalSiteId, lotNo, serialNo, expiryDate, manufactureDate,
   status, manufacturerBarcode, itemGtin, unitCost, createdAt/updatedAt. Batches carry no subject, so erasure does not apply.
-- **Procurement feed (contract 1.3, additive)**: `GET /api/integration/v1/procurement?siteRef=&entity=suppliers|locations|purchaseInvoices`
-  projects the procurement master data NoraMedi's VEM views read after the cutover. Same guard, `stock.read` scope and
+- **Procurement feed (contract 1.3, additive)**: `GET /api/integration/v1/procurement?siteRef=&entity=suppliers|locations|purchaseInvoices|units|countSessions|custodyRecords`
+  projects the procurement / stock master data NoraMedi's VEM views read after the cutover (vem_firma, vem_depo, vem_stok_fis,
+  vem_stok_hareket, vem_stok_durum, vem_referans_kodlar, vem_sterilizasyon_paket_detay). Same guard, `stock.read` scope and
   `resolveFeedScope` as the movement feed, but per site: `siteRef` must be one of the caller's readable linked sites (else 403
   `SITE_NOT_LINKED`). Keyset on (changedAt, id), exclusive opaque cursor + `overlapSeconds` (0..300), `limit` 1..200 (400 outside);
-  for invoices changedAt = GREATEST(invoice.updatedAt, max(item.updatedAt)) so a line change re-surfaces the invoice; drafts are never
-  projected. No NoraStock-owned free text (notes, documentKey, cancellationReason); money fields null without cost permission.
-  Indexes `(siteId, updatedAt, …)` on the four tables (migration `20261212140000_procurement_feed_indexes`).
+  for invoices and count sessions changedAt = GREATEST(header.updatedAt, max(line.updatedAt)) so a line change re-surfaces the
+  header; invoice drafts are never projected, count sessions only once `approved` (terminal, the only state with adjustment
+  movements); custody records include inactive ones. No NoraStock-owned free text (notes, documentKey, cancellationReason,
+  reconciliationReason, count line note); invoice money fields null without cost permission. Indexes `(siteId, updatedAt, …)` on the
+  seven tables (migrations `20261212140000_procurement_feed_indexes`, `20261212150000_procurement_feed_stock_indexes`).
 - **Seamless UI**: "Stok" in NoraMedi → `POST /api/norastock/launch` → NoraStock one-time code (60 s) → browser lands
   in the NoraStock app already signed in (federated session, 12 h). No password, no tokens in URLs beyond the
   single-use code.
