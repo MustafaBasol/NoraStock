@@ -567,3 +567,51 @@ describe('validation', () => {
     expect((await feed(owner.token, { ...ok, cursor: enc({ t: '2026-07-01T10:00:00.000Z', i: 'x' }) })).status).toBe(200);
   });
 });
+
+describe('GET /items: structural unit / stock-level / identifier fields (v1.3.0, additive)', () => {
+  const ITEM_LOOKUP_KEYS = [
+    'availableStock', 'barcode', 'category', 'consumptionUnitId', 'conversionFactor', 'currentStock', 'gtin', 'id', 'isActive', 'maximumStock',
+    'minimumStock', 'name', 'productIdScheme', 'productIdValue', 'purchaseUnitId', 'trackingType', 'unit', 'unitCost',
+  ];
+
+  it('carries purchaseUnitId / consumptionUnitId / conversionFactor / minimumStock / maximumStock / barcode / productId*, no free text; scope unchanged', async () => {
+    const box = await unit();
+    const piece = await unit();
+    const a = await createItem(t.s1, t.organizationId, {
+      purchaseUnitId: box.id, consumptionUnitId: piece.id, conversionFactor: 12.5, minimumStock: 2, maximumStock: 50.25,
+      barcode: '8690000000024', gtin: '08690000000017', productIdScheme: 'GS1', productIdValue: '08690000000017', notes: SECRET, supplier: SECRET,
+    });
+    const plain = await createItem(t.s1, t.organizationId);
+    const other = await createItem(t.s2, t.organizationId);
+    const t2 = await provisionTenant(integ, 'org-2', 'b-');
+    const foreign = await createItem(t2.s1, t2.organizationId);
+    const svc = await serviceToken(integ, { org: t.extOrg, scopes: ['stock.read', 'stock.cost.read'] });
+
+    const byOwner = await api(owner.token).get('/api/integration/v1/items').query({ siteRef: 's1', ids: [a.id, plain.id, other.id, foreign.id].join(',') });
+    expect(byOwner.status).toBe(200);
+    expect(byOwner.body.items.map((i: { id: string }) => i.id).sort()).toEqual([a.id, plain.id].sort()); // other site / tenant absent
+    for (const i of byOwner.body.items) expect(Object.keys(i).sort()).toEqual(ITEM_LOOKUP_KEYS);
+    expect(JSON.stringify(byOwner.body)).not.toContain(SECRET);
+    const ra = byOwner.body.items.find((i: { id: string }) => i.id === a.id);
+    expect(ra).toMatchObject({
+      purchaseUnitId: box.id, consumptionUnitId: piece.id, conversionFactor: 12.5, minimumStock: 2, maximumStock: 50.25,
+      barcode: '8690000000024', gtin: '08690000000017', productIdScheme: 'GS1', productIdValue: '08690000000017', unitCost: 2.5,
+    });
+    expect(byOwner.body.items.find((i: { id: string }) => i.id === plain.id)).toMatchObject({
+      purchaseUnitId: null, consumptionUnitId: null, conversionFactor: null, minimumStock: 0, maximumStock: null, barcode: null, productIdScheme: null, productIdValue: null,
+    });
+    // SERVICE token: same fields and values
+    const bySvc = await api(svc.token).get('/api/integration/v1/items').query({ siteRef: 's1', ids: [a.id, plain.id].join(',') });
+    expect(bySvc.status).toBe(200);
+    expect(bySvc.body).toEqual(byOwner.body);
+    // the unit ids resolve through the procurement feed of the same site
+    const units = await readAll(svc.token, { siteRef: 's1', entity: 'units' }, 200);
+    expect(units.rows.map((u) => u.id)).toEqual(expect.arrayContaining([box.id, piece.id]));
+    // practitioner: structural fields present, cost still hidden; site scope unchanged
+    const byDentist = await api(dentist).get('/api/integration/v1/items').query({ siteRef: 's1', ids: a.id });
+    expect(byDentist.body.items[0]).toMatchObject({ consumptionUnitId: piece.id, conversionFactor: 12.5, unitCost: null });
+    expect((await api(dentist).get('/api/integration/v1/items').query({ siteRef: 's2' })).status).toBe(403);
+    expect((await api(svc.token).get('/api/integration/v1/items').query({ siteRef: 's2' })).status).toBe(403);
+    expect((await api(owner.token).get('/api/integration/v1/items').query({ siteRef: 'b-s1' })).status).toBe(403);
+  });
+});

@@ -277,19 +277,39 @@ export type MovementFeedResponse = {
 };
 
 // ── GET /api/integration/v1/items?siteRef=&q=&ids=  (lookup for clinical UIs)
+// v1.3.0 (additive): structural unit / stock-level / identifier fields so a product projection keeps the item's unit link
+// (consumption unit = the base unit currentStock is held in; 1 purchase unit = conversionFactor consumption units). Unit ids
+// resolve through GET /procurement?entity=units. No free text (notes, legacy supplier text) is exposed.
+export type ItemLookupItem = {
+  id: string;
+  name: string;
+  category: string;
+  trackingType: 'QUANTITY' | 'LOT' | 'SERIALIZED';
+  unit: string;
+  currentStock: number;
+  availableStock: number; // currentStock - active reservations
+  unitCost: number | null; // only when caller role holds inventory.cost.read
+  gtin: string | null;
+  isActive: boolean;
+  /** v1.3.0 */
+  purchaseUnitId: string | null;
+  /** v1.3.0 — the base unit of currentStock / minimumStock / maximumStock. */
+  consumptionUnitId: string | null;
+  /** v1.3.0 — 1 purchase unit = conversionFactor consumption units. */
+  conversionFactor: number | null;
+  /** v1.3.0 */
+  minimumStock: number;
+  /** v1.3.0 */
+  maximumStock: number | null;
+  /** v1.3.0 */
+  barcode: string | null;
+  /** v1.3.0 */
+  productIdScheme: string | null;
+  /** v1.3.0 */
+  productIdValue: string | null;
+};
 export type ItemLookupResponse = {
-  items: Array<{
-    id: string;
-    name: string;
-    category: string;
-    trackingType: 'QUANTITY' | 'LOT' | 'SERIALIZED';
-    unit: string;
-    currentStock: number;
-    availableStock: number; // currentStock - active reservations
-    unitCost: number | null; // only when caller role holds inventory.cost.read
-    gtin: string | null;
-    isActive: boolean;
-  }>;
+  items: ItemLookupItem[];
 };
 
 // ── GET /api/integration/v1/batches?ids=a,b,c  (v1.2.0, additive; batch lookup for the projection feed)

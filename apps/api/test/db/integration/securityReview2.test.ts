@@ -136,7 +136,10 @@ describe('M3: /movements never reflects another integration\'s external context'
     const batches = await api(s.token).get(`/api/integration/v1/batches?ids=${batch.id}`);
     expect(items.status).toBe(200);
     expect(batches.status).toBe(200);
-    for (const key of Object.keys(items.body.items[0])) expect(key).not.toMatch(/external|reference|actor|notes/i);
+    // `(?<!f)actor`: still rejects any actor key (actor, actorRef, externalActorRef, ...); only the structural v1.3.0 field
+    // `conversionFactor` (a unit conversion ratio, not an actor) contains the letters "actor" and is excluded from the match.
+    for (const key of Object.keys(items.body.items[0])) expect(key).not.toMatch(/external|reference|(?<!f)actor|notes/i);
+    expect(Object.keys(items.body.items[0])).not.toContain('supplier');
     for (const key of Object.keys(batches.body.batches[0])) expect(key).not.toMatch(/external(?!SiteId)|reference|actor|notes/i);
   });
 });
