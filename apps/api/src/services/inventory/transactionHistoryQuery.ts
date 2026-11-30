@@ -10,6 +10,8 @@
  * existing caller keeps working). Nothing here imports Prisma or Express.
  *
  * FILTER WHITELIST: from, to, type, reason, itemId, performedById, search.
+ * Additive (integration history parity): reasons, ownIntegrationReasons, excludeOwnIntegrationReasons, actorSubject (see
+ * buildTransactionHistoryWhere; the own-integration ones need the calling integration's context, else 400).
  * SORT WHITELIST:   date, item, type, reason, quantity, performedBy.
  * Cost is never sortable or filterable — no cost figure is exposed here.
  *
@@ -109,11 +111,52 @@ function nextCalendarDay(day: string): string {
  * contributes nothing. `timeZone` is the site's when the scope is a single
  * site (calendar days are site-local), otherwise 'UTC'.
  */
+/**
+ * The calling integration of a FEDERATED / DELEGATED session (null for native sessions): its `externalSource` and id, and - for
+ * `actorSubject` - the NoraStock user its ExternalIdentity of that subject resolves to (null when the subject has none).
+ */
+export type TransactionHistoryIntegrationContext = { source: string; integrationId: string; actorUserId?: string | null };
+
+const MAX_LIST = 20;
+type ReasonEntry = { reason: string; refType: string | null };
+function reasonList(raw: unknown, param: string, withRefType: boolean): ReasonEntry[] | undefined {
+  const v = scalar(raw);
+  if (v === undefined) return undefined;
+  const parts = v.split(',').map((x) => x.trim()).filter((x) => x !== '');
+  if (parts.length === 0 || parts.length > MAX_LIST) throw new TransactionHistoryFilterError(`\`${param}\` is invalid`);
+  return parts.map((part) => {
+    const [reason, refType, extra] = part.split(':');
+    if (!reason || !REASON_PATTERN.test(reason) || extra !== undefined || (refType !== undefined && (!withRefType || !REASON_PATTERN.test(refType)))) {
+      throw new TransactionHistoryFilterError(`\`${param}\` is invalid`);
+    }
+    return { reason, refType: refType ?? null };
+  });
+}
+const entryWhere = (e: ReasonEntry) => (e.refType ? { reason: e.reason, externalRefType: e.refType } : { reason: e.reason });
+/** Rows written by the calling integration (its source; written by it, or by no recorded integration = rows from before the column). */
+const ownWhere = (c: TransactionHistoryIntegrationContext) => ({ AND: [{ externalSource: c.source }, { OR: [{ writtenByIntegrationId: null }, { writtenByIntegrationId: c.integrationId }] }] });
+/**
+ * NOT(own AND (match OR ...)), written positively: Prisma's `NOT` over nullable columns would also drop the NULL rows (native rows have
+ * externalSource NULL), so every escape is spelled out.
+ */
+function notOwnWhere(c: TransactionHistoryIntegrationContext, extra: Array<Record<string, unknown>>): Record<string, unknown> {
+  return {
+    OR: [
+      { externalSource: null },
+      { externalSource: { not: c.source } },
+      { AND: [{ writtenByIntegrationId: { not: null } }, { writtenByIntegrationId: { not: c.integrationId } }] },
+      ...extra,
+    ],
+  };
+}
+
 export function buildTransactionHistoryWhere(
   query: Record<string, unknown>,
   timeZone: string,
+  integration: TransactionHistoryIntegrationContext | null = null,
 ): Record<string, unknown> {
   const where: Record<string, unknown> = {};
+  const and: Array<Record<string, unknown>> = [];
 
   const from = scalar(query.from);
   const to = scalar(query.to);
@@ -143,11 +186,46 @@ export function buildTransactionHistoryWhere(
     where.reason = reason;
   }
 
+  // Reason as an INTEGRATED PRODUCT shows it (its own vocabulary for the rows it wrote), additive:
+  //   (reason IN reasons AND NOT own-row-matching excludeOwnIntegrationReasons) OR (own row matching ownIntegrationReasons)
+  // entries are `reason` or `reason:externalRefType`. "own" = written by the CALLING integration; another integration's rows can match
+  // only through the plain `reasons` list, exactly like `reason`.
+  const reasons = reasonList(query.reasons, 'reasons', false);
+  const ownReasons = reasonList(query.ownIntegrationReasons, 'ownIntegrationReasons', true);
+  const excludeOwn = reasonList(query.excludeOwnIntegrationReasons, 'excludeOwnIntegrationReasons', true);
+  if (reasons && reason !== undefined) throw new TransactionHistoryFilterError('`reason` and `reasons` are exclusive');
+  if ((ownReasons || excludeOwn) && !integration) throw new TransactionHistoryFilterError('integration reason filters need an integration session');
+  if (excludeOwn && !reasons && reason === undefined) throw new TransactionHistoryFilterError('`excludeOwnIntegrationReasons` narrows `reasons`');
+  if (reasons || ownReasons || excludeOwn) {
+    let base: Record<string, unknown> | null = reasons ? { reason: { in: reasons.map((r) => r.reason) } } : reason !== undefined ? { reason } : null;
+    delete where.reason;
+    if (base && excludeOwn) {
+      // NOT any entry: reason differs, or (entry with a ref type) the ref type differs / is absent
+      const notAny = { AND: excludeOwn.map((e) => ({ OR: [{ reason: { not: e.reason } }, ...(e.refType ? [{ externalRefType: null }, { externalRefType: { not: e.refType } }] : [])] })) };
+      base = { AND: [base, notOwnWhere(integration!, [notAny])] };
+    }
+    const own = ownReasons ? { AND: [ownWhere(integration!), { OR: ownReasons.map(entryWhere) }] } : null;
+    and.push(base && own ? { OR: [base, own] } : (base ?? own)!);
+  }
+
   for (const [param, field] of [['itemId', 'itemId'], ['performedById', 'performedById']] as const) {
     const value = scalar(query[param]);
     if (value === undefined) continue;
     if (value.length > MAX_ID_LENGTH) throw new TransactionHistoryFilterError(`\`${param}\` is invalid`);
     where[field] = value;
+  }
+
+  // The human who acted, as the calling integration knows him (its external subject), additive: rows he performed himself - except the
+  // calling integration's SERVICE rows, which are attributed to their `act` reference - plus the calling integration's rows written on
+  // his behalf (externalActorRef = subject). Another integration's service rows never match through their act reference.
+  const actorSubject = scalar(query.actorSubject);
+  if (actorSubject !== undefined) {
+    if (actorSubject.length > MAX_ID_LENGTH) throw new TransactionHistoryFilterError('`actorSubject` is invalid');
+    if (!integration) throw new TransactionHistoryFilterError('`actorSubject` needs an integration session');
+    if (where.performedById !== undefined) throw new TransactionHistoryFilterError('`performedById` and `actorSubject` are exclusive');
+    const onBehalf = { AND: [ownWhere(integration), { externalActorRef: actorSubject }] };
+    const self = integration.actorUserId ? { AND: [{ performedById: integration.actorUserId }, notOwnWhere(integration, [{ externalActorRef: null }])] } : null;
+    and.push(self ? { OR: [self, onBehalf] } : onBehalf);
   }
 
   const search = normalizeSearchTerm(query.search);
@@ -158,5 +236,6 @@ export function buildTransactionHistoryWhere(
     ];
   }
 
+  if (and.length) where.AND = and;
   return where;
 }

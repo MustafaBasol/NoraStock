@@ -34,6 +34,7 @@ import {
 } from '../services/inventory/manualStockOutReconciliation.js';
 import { writeAuditLogInTx, auditFromRequest } from '../audit/auditLog.js';
 import { enqueueOutboxEvent } from '../integration/outbox.js';
+import { integrationSource } from '../integration/source.js';
 import { enqueueLowStockEvent, notifyLowStock } from '../services/inventory/inventoryAlerts.js';
 import { safeErrorFields } from '../utils/safeError.js';
 import { MAX_MOVEMENT_QUANTITY } from '../services/consumption/consume.js';
@@ -66,6 +67,7 @@ import {
 import { normalizeGtin } from '../services/inventory/gs1.js';
 import {
   buildTransactionHistoryWhere,
+  type TransactionHistoryIntegrationContext,
   TransactionHistoryFilterError,
   TX_HISTORY_SORTS,
   TX_HISTORY_DEFAULT_ORDER_BY,
@@ -360,6 +362,23 @@ router.get('/inventory/alerts', requireInventoryPermission('inventory.read'), as
   }
 });
 
+/**
+ * Integration context of the history filters (transactionHistoryQuery.ts): only for a session issued by an integration (FEDERATED /
+ * DELEGATED); null for native sessions and API keys. `actorSubject` resolves through THIS integration's ExternalIdentity only (the
+ * route's site scope is ANDed with the whole filter, so the resolved user can only narrow the caller's own site).
+ */
+async function historyIntegrationContext(req: AuthRequest): Promise<TransactionHistoryIntegrationContext | null> {
+  const integrationId = req.user?.kind === 'session' ? req.user.integrationId ?? null : null;
+  if (!integrationId) return null;
+  const client = await prisma.integrationClient.findUnique({ where: { id: integrationId }, select: { id: true, kind: true } });
+  if (!client) return null;
+  const subject = typeof req.query.actorSubject === 'string' ? req.query.actorSubject.trim() : '';
+  const identity = subject && subject.length <= 64
+    ? await prisma.externalIdentity.findUnique({ where: { integrationId_externalSubject: { integrationId, externalSubject: subject } }, select: { userId: true } })
+    : null;
+  return { source: integrationSource(client), integrationId, actorUserId: identity?.userId ?? null };
+}
+
 // ── GET /inventory/transactions ──────────────────────────────────────────────
 // Site-wide, recency-ordered movement feed (EPIC-05-INV-PROC-CONSISTENCY-001
 // Group G / UX-CONV-001F): bounded paging + sort + filters, `X-Total-Count`,
@@ -379,7 +398,7 @@ router.get('/inventory/transactions', requireInventoryPermission('inventory.move
     // never merged into — the tenant scope, so a foreign itemId/performedById
     // can only narrow to zero rows.
     const timeZone = await siteTimezone(siteId);
-    const filterWhere = buildTransactionHistoryWhere(req.query as Record<string, unknown>, timeZone);
+    const filterWhere = buildTransactionHistoryWhere(req.query as Record<string, unknown>, timeZone, await historyIntegrationContext(req));
     const where: Prisma.InventoryTransactionWhereInput = { AND: [{ siteId }, filterWhere as Prisma.InventoryTransactionWhereInput] };
 
     const { orderBy, appliedSort, appliedOrder } = resolveSort<Prisma.InventoryTransactionOrderByWithRelationInput>({

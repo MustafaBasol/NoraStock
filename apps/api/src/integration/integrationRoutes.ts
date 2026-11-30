@@ -632,6 +632,13 @@ router.get(
             : null,
           // A service-written row reports the originating human's opaque reference (act); human rows their external subject.
           performedByExternalSubject: t.externalSource === ownSource ? (t.externalActorRef ?? subjByUser.get(t.performedById) ?? null) : null,
+          // v1.2 additive (feed actor / notes / unit). The human who acted, as THIS integration's subject, for every row that is not
+          // another integration's: own-source service rows -> the `act` reference, otherwise the performer's external identity of this
+          // integration (a native NoraStock user without one -> null). Another integration's row reveals neither actor nor notes.
+          actorExternalSubject: foreign ? null : (t.externalSource === ownSource ? t.externalActorRef : null) ?? subjByUser.get(t.performedById) ?? null,
+          notes: foreign ? null : t.notes,
+          unitId: t.unitId,
+          quantityInBaseUnit: t.quantityInBaseUnit,
         };
       }),
       nextCursor: rows.length > limit && page.length > 0 ? encodeCursor(page[page.length - 1]!.createdAt, page[page.length - 1]!.id) : null,

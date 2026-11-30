@@ -70,6 +70,34 @@ await test('filters: type, reason, itemId, performedById, notes/name search', ()
     { item: { name: { contains: 'gloves', mode: 'insensitive' } } },
   ]);
 });
+await test('integration reason views: (reasons [minus own excluded]) OR own-integration entries; source + integration identity both required', () => {
+  const c = { source: 'noramedi', integrationId: 'int-1', actorUserId: 'u-mina' };
+  const own = { AND: [{ externalSource: 'noramedi' }, { OR: [{ writtenByIntegrationId: null }, { writtenByIntegrationId: 'int-1' }] }] };
+  const w: any = tx.buildTransactionHistoryWhere({ reasons: 'treatment_completed', ownIntegrationReasons: 'reservation_committed:treatment_procedure' }, 'UTC', c);
+  assert.equal(w.reason, undefined);
+  assert.deepEqual(w.AND, [{ OR: [{ reason: { in: ['treatment_completed'] } }, { AND: [own, { OR: [{ reason: 'reservation_committed', externalRefType: 'treatment_procedure' }] }] }] }]);
+  const x: any = tx.buildTransactionHistoryWhere({ reasons: 'external_reversal', excludeOwnIntegrationReasons: 'external_reversal' }, 'UTC', c);
+  assert.deepEqual(x.AND[0].AND[0], { reason: { in: ['external_reversal'] } });
+  assert.deepEqual(x.AND[0].AND[1].OR.slice(0, 2), [{ externalSource: null }, { externalSource: { not: 'noramedi' } }], 'native rows (NULL source) are never dropped by the exclusion');
+  const a: any = tx.buildTransactionHistoryWhere({ actorSubject: 'mina-sub' }, 'UTC', c);
+  assert.deepEqual(a.AND[0].OR[1], { AND: [own, { externalActorRef: 'mina-sub' }] });
+  assert.equal(a.AND[0].OR[0].AND[0].performedById, 'u-mina');
+  const unknown: any = tx.buildTransactionHistoryWhere({ actorSubject: 'nobody' }, 'UTC', { ...c, actorUserId: null });
+  assert.deepEqual(unknown.AND, [{ AND: [own, { externalActorRef: 'nobody' }] }], 'an unknown subject only matches rows written on its behalf');
+  // search keeps its own OR next to the new AND
+  const both: any = tx.buildTransactionHistoryWhere({ reasons: 'usage', search: 'x' }, 'UTC', null);
+  assert.ok(Array.isArray(both.OR) && Array.isArray(both.AND));
+});
+await test('integration reason views: integration-only params without an integration session, exclusive or malformed values -> 400', () => {
+  const c = { source: 'noramedi', integrationId: 'int-1' };
+  for (const [q, ctx] of [
+    [{ ownIntegrationReasons: 'external_reversal' }, null], [{ reasons: 'usage', excludeOwnIntegrationReasons: 'external_reversal' }, null], [{ actorSubject: 's' }, null],
+    [{ reason: 'usage', reasons: 'usage' }, c], [{ excludeOwnIntegrationReasons: 'external_reversal' }, c], [{ reasons: 'a,B' }, c], [{ reasons: 'usage:treatment_procedure' }, c],
+    [{ ownIntegrationReasons: 'a:b:c' }, c], [{ actorSubject: 's', performedById: 'u' }, c], [{ reasons: ',' }, c],
+  ] as const) {
+    assert.throws(() => tx.buildTransactionHistoryWhere(q as Record<string, unknown>, 'UTC', ctx as never), tx.TransactionHistoryFilterError, JSON.stringify(q));
+  }
+});
 await test('filters: blank values contribute nothing', () => assert.deepEqual(tx.buildTransactionHistoryWhere({ type: '', search: '  ', itemId: '' }, 'UTC'), {}));
 await test('filters: malformed values are rejected (400), never passed to the query', () => {
   for (const q of [{ from: '01/03/2026' }, { to: 'x' }, { type: 'delete' }, { reason: 'a b' }, { reason: 'DROP' }, { itemId: 'x'.repeat(65) }, { from: '2026-04-01', to: '2026-03-01' }]) {

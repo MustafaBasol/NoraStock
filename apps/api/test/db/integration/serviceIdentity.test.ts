@@ -165,6 +165,9 @@ describe('service session calls', () => {
     expect(feed.status).toBe(200);
     expect(feed.body.movements).toHaveLength(1);
     expect(feed.body.movements[0].performedByExternalSubject).toBe('noramedi-user-7');
+    // v1.2 feed actor: the human (act), never the service user; NoraStock's own notes, unit and base quantity as stored
+    expect(feed.body.movements[0]).toMatchObject({ actorExternalSubject: 'noramedi-user-7', notes: tx.notes, unitId: tx.unitId, quantityInBaseUnit: 3 });
+    expect(feed.body.movements[0].actorExternalSubject).not.toBe(userId);
     expect(feed.body.movements[0].unitCost).toBeNull(); // no stock.cost.read
   });
 

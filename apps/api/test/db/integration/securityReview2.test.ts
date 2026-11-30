@@ -123,6 +123,8 @@ describe('M3: /movements never reflects another integration\'s external context'
     expect(foreign).toBeTruthy();
     expect(foreign.referenceType).toBeNull();
     expect(foreign.external).toBeNull();
+    expect(foreign.notes).toBeNull(); // v1.2 notes: never another integration's text
+    expect(foreign.actorExternalSubject).toBeNull();
     expect(byRef('INV-9')).toHaveLength(1); // native row keeps its non-external reference
     expect(byRef('PROC-SECRET-123')).toHaveLength(1); // own-source row keeps its reference
     expect(byRef('PROC-SECRET-123')[0].reason).toBe('treatment');
