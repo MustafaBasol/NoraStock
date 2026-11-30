@@ -196,7 +196,7 @@ ledgers on every column), `--strict` (compare every column of mutable rows when 
 
 ## 7. Switching a clinic to managed mode (NoraMedi side) [AUTH]
 
-1. Deploy a NoraMedi build that contains the adapter (`server/src/services/norastock/**`, migration `20271214090000_norastock_integration`).
+1. Deploy a NoraMedi build that contains the adapter (`server/src/services/norastock/**`, migration `20271215094000_norastock_integration`).
 2. Configure (names from `server/.env.example`): `NORASTOCK_INTEGRATION_ENABLED=true`, `NORASTOCK_BASE_URL`, `NORASTOCK_PUBLIC_URL`,
    `NORASTOCK_ISSUER` (= the issuer used in `--integration-issuer`), `NORASTOCK_KEY_ID`, `NORASTOCK_SIGNING_KEY_PEM|_FILE`,
    `NORASTOCK_WEBHOOK_SECRET`, `NORASTOCK_SUBJECT_REF_KEY` (same as the export), and `OUTBOX_DISPATCH_ENABLED=true`.
@@ -402,9 +402,9 @@ and linked.
 
 | # | Step | Where | Reversible? | Gate / evidence |
 |---|---|---|---|---|
-| 1 | Merge + deploy the NoraMedi **security hotfix** (H3 custody return/handover authorization, M4 cost/expiry projection, L8 data fix migration `20271213140000`) | NoraMedi production | Code: yes (redeploy previous). L8 migration: forward-only flag fix (`isActive` of terminal split parcels), no information lost; affected ids recoverable from the pre-deploy backup | Full hosted CI of the hotfix head; `pg_dump` before the migration [AUTH] |
+| 1 | Merge + deploy the NoraMedi **security hotfix** (H3 custody return/handover authorization, M4 cost/expiry projection, L8 data fix migration `20271215093000`) | NoraMedi production | Code: yes (redeploy previous). L8 migration: forward-only flag fix (`isActive` of terminal split parcels), no information lost; affected ids recoverable from the pre-deploy backup | Full hosted CI of the hotfix head; `pg_dump` before the migration [AUTH] |
 | 2 | **NoraStock staging**: deploy NoraStock `main` to an isolated staging (own DB, own secrets, `docs/operations/*`), run migrations, smoke (`/readyz`, CI smoke), restore drill | NoraStock staging | Yes (disposable) | NoraStock CI green at the exact commit |
-| 3 | Merge + deploy the NoraMedi **integration** build with `NORASTOCK_INTEGRATION_ENABLED` unset/false | NoraMedi production | Yes (redeploy; integration migrations are additive: `20271214090000`, `20271215100000`, `20271215110000`) | Full hosted CI of the integration head; behaviour identical for every clinic (no links exist) |
+| 3 | Merge + deploy the NoraMedi **integration** build with `NORASTOCK_INTEGRATION_ENABLED` unset/false | NoraMedi production | Yes (redeploy; integration migrations are additive: `20271215094000`, `20271215100000`, `20271215110000`, `20271216090000`, `20271216120000`) | Full hosted CI of the integration head; behaviour identical for every clinic (no links exist) |
 | 4 | **Isolated staging integration**: staging NoraMedi (synthetic data) ↔ staging NoraStock; run `norastock-integration-validation` equivalent (synthetic chain 35/35 incl. privacy), adapter E2E, UX-parity harness (`npm run parity:*`), VEM/DHBS regression on the projection | Staging only | Yes | All green; no Ministry endpoint configured in staging |
 | 5 | **Production readiness**: NoraStock production deployed (empty tenant), backups + PITR verified on both DBs, key ceremony (issuer key, `NORASTOCK_SUBJECT_REF_KEY`), read-only export role, freeze window agreed with the clinics | Both productions | Yes until 6.4 | Section 2 prerequisites; [AUTH] |
 | 6 | **Controlled migration** per organization: freeze (6.0) → export (6.1) → privacy scan CLEAN (6.1b) → provision NoraStock side only (6.2 *safer*) → dry-run (6.3) → apply (6.4) | NoraStock production | 6.3: nothing written. 6.4: reversible by restoring the pre-import NoraStock backup or tenant purge (section 9A) while no clinic is linked | Manifest hash pinned; dry-run CLEAN |
