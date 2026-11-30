@@ -7,8 +7,13 @@ import { createItem } from '../procurement/_fixtures.js';
 import { addOut, binaryParser } from './_fixtures.js';
 
 const ROLES = ['OWNER', 'SITE_MANAGER', 'WAREHOUSE_MANAGER', 'WAREHOUSE_STAFF', 'FINANCE', 'FRONT_DESK', 'VIEWER', 'PRACTITIONER'] as const;
-const today = () => new Date().toISOString().slice(0, 10);
-const from = () => new Date(Date.now() - 5 * 86_400_000).toISOString().slice(0, 10);
+// Report windows are calendar days in the SITE timezone (Site.timezone ?? Organization.timezone, default Europe/Istanbul;
+// consumptionCostReport resolveReportWindow). Building them from the UTC date made these suites fail whenever UTC and the site
+// were on different days (e.g. after 21:00 UTC): the movement written "now" fell after the window's end.
+const SITE_TZ = 'Europe/Istanbul';
+const siteDay = (ms: number) => new Intl.DateTimeFormat('en-CA', { timeZone: SITE_TZ, year: 'numeric', month: '2-digit', day: '2-digit' }).format(new Date(ms));
+const today = () => siteDay(Date.now());
+const from = () => siteDay(Date.now() - 5 * 86_400_000);
 
 describe('consumption reports + export', () => {
   beforeEach(resetDatabase);
