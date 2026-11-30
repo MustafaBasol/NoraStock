@@ -44,7 +44,7 @@ export function serviceUserEmail(integrationId: string, organizationId: string):
   return `svc-${sha256(`${integrationId}|${organizationId}`).slice(0, 24)}@${SERVICE_EMAIL_DOMAIN}`;
 }
 
-async function ensureServiceUser(tx: Tx, client: IntegrationClient, organizationId: string): Promise<string> {
+export async function ensureServiceUser(tx: Tx, client: IntegrationClient, organizationId: string): Promise<string> {
   const existing = await tx.integrationServiceUser.findUnique({ where: { integrationId_organizationId: { integrationId: client.id, organizationId } } });
   if (existing) {
     const u = await tx.user.findUnique({ where: { id: existing.userId }, select: { isActive: true } });
