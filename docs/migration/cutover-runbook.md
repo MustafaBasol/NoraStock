@@ -474,3 +474,65 @@ psql "$NORAMEDI_READONLY_URL" -c 'SELECT l."clinicId", l.status, c.completeness,
 Rollback additions: the VEM gate migration is reversible by redeploying the previous build only together with a forward migration that
 restores the previous `vem.vem_scope_clinic_ids()` body (the added column is harmless); never clear `vemProjectionInitializedAt` by hand to
 "hide" a clinic, use the Ministry role setting.
+
+## 16. Bulk activation, pacing, user communication and backup pairing (NORASTOCK-007, learned at staging)
+
+Staging cutover of 174 organizations (NORASTOCK-006) showed that the data phases scale, but the **activation step does not tolerate being
+driven back-to-back**. Activation = `POST /api/norastock/provision` on NoraMedi **as the organization OWNER**, so every organization needs an
+owner login first. NoraMedi's auth login rate limit answered `429` for 74 of the 174 organizations when the activations were fired in a tight
+loop. Rules for any bulk run (staging rehearsal and production):
+
+1. **The auth rate limit is not a knob.** Never raise, disable, allow-list or bypass it (not for the cutover window either), and never reuse
+   one owner session across organizations. If it blocks the run, the run is too fast.
+2. **Serialize.** One organization at a time, one phase at a time (freeze -> export -> privacy scan -> dry-run -> apply -> reconcile ->
+   activation -> projection OK). No parallel owner logins.
+3. **Pace.** A fixed delay between organizations (start with 5-10 s; derive it from the configured login limit so that the sustained rate stays
+   below it with headroom), plus **exponential backoff with full jitter on `429`** (e.g. 2 s, 4 s, 8 s ... capped at 5 min, `sleep = rand(0, cap)`),
+   always **honouring `Retry-After`** when present (use `max(Retry-After, backoff)`). A bounded retry count per organization; after that the organization
+   is recorded as failed and the run continues with the next one (or stops, operator's choice) - it never retries forever.
+4. **Checkpoint per organization and phase.** One state file per (organization, phase), written only after the phase's own verification passed
+   (e.g. `<work>/<orgId>/activate.done`). A failure writes `<orgId>/<phase>.fail` with the error code / HTTP status and timestamp (no secrets, no
+   patient data). Failures are **never silently skipped**: the end-of-run summary lists every `.fail` and the run exits non-zero if any exists.
+5. **Resumable reruns.** A rerun only processes organizations whose previous phase completed (`.done` present) and whose current phase is not
+   `.done`; a `.fail` is retried only by an explicit operator decision (remove the `.fail` after reading it). Phases are never reordered or skipped
+   for an organization (activation requires reconciliation CLEAN; section 15 gate).
+6. **Idempotency.** Re-applying an import is a NO-OP (existing ids skipped, nothing overwritten, no new audit row - exercised in section 13 and
+   section 16.3); activation is idempotent (`{created:false, clinicsLinked:n}` on a repeat), so a rerun after a `429` or a lost response is
+   safe. After an ambiguous failure, verify with the read-only queries of section 8 / 15 before retrying.
+7. **Do not widen blast radius to hurry.** If the pacing makes the window too long, split the organizations into waves (pilot wave first), not
+   into parallel workers.
+
+### 16.1 Dashboard / analytics during the bulk window (U-9) and user communication
+
+While a clinic's projection is not fresh (before its first OK sync, after a re-bootstrap, lag or suspension) NoraMedi's dashboard and analytics
+that depend on inventory projections answer **`409` fail-closed** (`INVENTORY_PROJECTION_NOT_CURRENT` for DHBS/VEM readers and exports) instead of
+showing numbers that might be stale. This is intended, not an incident. Plan for it:
+- Announce a **maintenance window per wave** in advance (Turkish and English): inventory screens are read-only from the freeze until the
+  organization is activated; inventory dashboards/analytics and DHBS/VEM exports can show an "updating" state until the first complete sync.
+- Tell clinic owners not to retry in a loop and not to enter stock movements in the old and the new system during the freeze.
+- Keep the support script ready: a `409` with the projection code during the window = wait for the next sync (run
+  `npx tsx src/scripts/norastockProjectionSync.ts --clinic <id>` on NoraMedi to speed it up); persistent `INCOMPLETE` = section 12 / the
+  `--rebootstrap` procedure, not a reason to bypass the gate.
+- Close the window only after the per-clinic status query of section 15 shows OK and one full VEM + DHBS cycle was observed.
+
+### 16.2 Backup pairing and restore reconciliation
+
+NoraMedi and NoraStock hold two halves of one inventory truth (NoraStock = authoritative ledger, NoraMedi = projection plus pending operations).
+- **Take the NoraMedi and the NoraStock backup in the same window** (consecutive, same maintenance slot, record both timestamps / PITR targets
+  together); a pre-import `pg_dump` / PITR point for the target database is mandatory before every apply (section 2.4 / 9A).
+- **After any restore of either side** (or of both to different points), run the reconciliation in **both directions** before reopening writes:
+  - NoraStock: `cd apps/api && npx tsx scripts/migration/reconcile.ts --bundle <bundleDir> --integration-issuer <iss> --post-live` (live writes after the
+    import are expected; the ledger is still verified; exit 0 clean, 1 error, 2 unusable arguments).
+  - NoraMedi: `cd server && npx tsx src/scripts/norastockReconcile.ts [--clinic <clinicId>] [--sync]` (read-only; exit 0 = nothing owed or inconsistent,
+    2 = findings, 1 = failure; `--redrive` replays stranded PENDING operations idempotently, parked operations are never touched), preceded by
+    `norastockProjectionSync.ts --clinic <id> [--rebootstrap]` when the projection is INCOMPLETE.
+  Findings are resolved before users are let back in; never "fix" by editing the append-only ledger.
+
+### 16.3 Local verification of the importer failure drills (NORASTOCK-007)
+
+Run on loopback disposable PostgreSQL 16 (synthetic data, 3 organizations; importer `--inject-failure-after-chunks` only accepts loopback targets).
+For one organization: provisioned baseline = 6 rows; `--apply --inject-failure-after-chunks 1|3|8` -> exit 2, `INJECTED_FAILURE`, footprint diff of the 24
+tracked tables = `{}` (zero rows left behind); the clean rerun applied (exit 0, +4518 rows); a second rerun was a NO-OP (exit 0, footprint diff `{}`,
+"NO-OP: every bundle row is already present and identical"). The cross-repo E2E additionally covers the pre-import backup restore + re-apply, the
+tamper drills, and privacy-deletion replay after a projection re-sync. Note: the E2E driver spawns `node_modules/.bin/tsx` directly and uses
+process-group SIGKILL, so on Windows hosts run it on Linux/CI (the SIGKILL drill and the API/provision phases are not meaningful there).
