@@ -440,6 +440,41 @@ async function assertCustodianInSite(
   }
 }
 
+/**
+ * SEC (staging finding, data integrity / regulatory) — a quarantined or recalled lot must not move ONWARD.
+ *
+ * assignFromStock and consume already refuse a non-active batch, but TRANSFER (WAREHOUSE -> STAFF) and HANDOVER
+ * (STAFF -> PRACTITIONER, and the accept leg IN_TRANSIT -> PRACTITIONER) of an EXISTING custody record never looked at
+ * the batch, so a quarantined/recalled parcel could still be pushed toward patient use.
+ *
+ * Rule: TRANSFER and HANDOVER (initiate AND accept) are refused when the record's batch status !== 'active'
+ * (409 BATCH_NOT_ASSIGNABLE, same error family as assign/consume). No override exists, exactly like consume.
+ * RETURN (held -> RETURN_PENDING -> WAREHOUSE) is deliberately NOT guarded: returning suspect stock to the warehouse is the
+ * remediation. A parcel stuck IN_TRANSIT toward a practitioner whose lot was quarantined cannot be accepted, but its
+ * holder can still RETURN it. Records without a batch are unaffected.
+ */
+async function assertBatchAllowsOnwardMovement(
+  tx: TxClient,
+  siteId: string,
+  row: { batchId: string | null },
+  eventType: CustodyEventType,
+): Promise<void> {
+  if (eventType !== 'TRANSFER' && eventType !== 'HANDOVER') return;
+  if (!row.batchId) return;
+  const batch = await tx.inventoryBatch.findFirst({
+    where: { id: row.batchId, siteId },
+    select: { status: true },
+  });
+  if (!batch) throw new CustodyServiceError('BATCH_NOT_FOUND', 'Batch not found in this site', 404);
+  if (batch.status !== 'active') {
+    throw new CustodyServiceError(
+      'BATCH_NOT_ASSIGNABLE',
+      `A ${batch.status} batch cannot be transferred into custody`,
+      409,
+    );
+  }
+}
+
 type ApplyTransitionOpts = {
   isOverride?: boolean;
   overrideReason?: string | null;
@@ -473,6 +508,7 @@ async function applyTransition(
 ): Promise<{ record: CustodyRow; event: { id: string }; before: CustodyRow }> {
   const row = await lockCustodyRecord(tx, custodyRecordId, ctx.siteId);
   opts.precondition?.(row);
+  await assertBatchAllowsOnwardMovement(tx, ctx.siteId, row, eventType);
 
   // EPIC-05-INV-CUSTODY-UX-RBAC-001 (Section D) — TRANSFER only: naming the
   // record's own current holder as the transfer target is a no-op the state
@@ -672,6 +708,9 @@ async function applyMovementOrSplit(
     const result = await applyTransition(tx, ctx, custodyRecordId, eventType, to, opts);
     return result;
   }
+
+  // Partial split: same batch-status refusal a full move gets (applyTransition).
+  await assertBatchAllowsOnwardMovement(tx, ctx.siteId, row, eventType);
 
   // Partial split. SERIALIZED items must move as one indivisible parcel.
   const item = await tx.inventoryItem.findUniqueOrThrow({

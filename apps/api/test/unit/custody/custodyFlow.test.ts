@@ -900,6 +900,28 @@ test('EPIC-05-INV-CUSTODY-UX-RBAC-001 (Section E) — consumeCustody refuses a n
   assert.ok(statusCheckIdx >= 0 && assertUsableIdx > statusCheckIdx, 'the status refusal must run BEFORE the expiry check, and with no override path');
 });
 
+test('SEC (staging) — TRANSFER/HANDOVER refuse a non-active batch (full move AND split); RETURN is never guarded', () => {
+  const serviceSrc = src('../services/inventory/custodyService.ts');
+  const helperStart = serviceSrc.indexOf('async function assertBatchAllowsOnwardMovement');
+  const helperEnd = serviceSrc.indexOf('type ApplyTransitionOpts', helperStart);
+  const helper = serviceSrc.slice(helperStart, helperEnd);
+  assert.match(helper, /eventType !== 'TRANSFER' && eventType !== 'HANDOVER'\) return/);
+  assert.match(helper, /batch\.status !== 'active'/);
+  assert.match(helper, /'BATCH_NOT_ASSIGNABLE'/);
+  assert.match(helper, /cannot be transferred into custody/);
+  // Wired into BOTH the full-move core and the partial-split path, before the state-machine decision.
+  const core = serviceSrc.slice(serviceSrc.indexOf('async function applyTransition('), serviceSrc.indexOf('async function applyMovementOrSplit('));
+  assert.match(core, /assertBatchAllowsOnwardMovement\(tx, ctx\.siteId, row, eventType\)/);
+  assert.ok(core.indexOf('assertBatchAllowsOnwardMovement') < core.indexOf('evaluateTransition('));
+  const splitStart = serviceSrc.indexOf('async function applyMovementOrSplit(');
+  const splitFn = serviceSrc.slice(splitStart, serviceSrc.indexOf('\n}\n', splitStart));
+  assert.match(splitFn, /assertBatchAllowsOnwardMovement\(tx, ctx\.siteId, row, eventType\)/);
+  assert.ok(splitFn.indexOf('assertBatchAllowsOnwardMovement') < splitFn.indexOf('evaluateTransition('));
+  // returnCustody calls applyTransition with 'RETURN', which the helper ignores.
+  const retStart = serviceSrc.indexOf('export async function returnCustody');
+  assert.doesNotMatch(serviceSrc.slice(retStart, retStart + 2500), /assertBatchAllowsOnwardMovement/);
+});
+
 test('the CONSUME InventoryTransaction carries referenceType/referenceId pointing back at the custody event that caused it', () => {
   const serviceSrc = src('../services/inventory/custodyService.ts');
   const fnStart = serviceSrc.indexOf('export async function consumeCustody');

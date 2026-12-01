@@ -294,6 +294,74 @@ describe('quarantined / recalled / expired batches', () => {
     expect(events.map((e) => (e.payload as { status: string }).status)).toEqual(['quarantined', 'active']);
   });
 
+  // Staging defect: a quarantined/recalled lot's WAREHOUSE parcel could still be transferred to STAFF (200).
+  it('a quarantined or recalled batch cannot be TRANSFERRED out of the warehouse (409 BATCH_NOT_ASSIGNABLE); an active one can', async () => {
+    const item = await makeItem(w, { currentStock: 9 });
+    const active = await makeBatch(w, item.id, { quantity: 3 });
+    const quarantined = await makeBatch(w, item.id, { quantity: 3, status: 'quarantined' });
+    const recalled = await makeBatch(w, item.id, { quantity: 3, status: 'recalled' });
+    const recA = await makeCustody(w, item.id, { batchId: active.id, quantity: 3 });
+    const recQ = await makeCustody(w, item.id, { batchId: quarantined.id, quantity: 3 });
+    const recR = await makeCustody(w, item.id, { batchId: recalled.id, quantity: 3 });
+    const to = w.m.staff!.user.id;
+
+    const q = await post('whManager', '/inventory/custody/transfer', { custodyRecordIds: [recQ.id], toCustodianUserId: to });
+    expect(q.body.results[0]).toMatchObject({ ok: false, code: 'BATCH_NOT_ASSIGNABLE' });
+    expect(q.body.results[0].message ?? q.body.results[0].error ?? '').toMatch(/quarantined batch cannot be transferred into custody/);
+    const rc = await post('whManager', '/inventory/custody/transfer', { custodyRecordIds: [recR.id], toCustodianUserId: to });
+    expect(rc.body.results[0]).toMatchObject({ ok: false, code: 'BATCH_NOT_ASSIGNABLE' });
+    // a partial (split) transfer is refused the same way, and an override does not bypass it
+    const split = await post('whManager', '/inventory/custody/transfer', { custodyRecordIds: [recQ.id], toCustodianUserId: to, quantities: { [recQ.id]: 1 } });
+    expect(split.body.results[0]).toMatchObject({ ok: false, code: 'BATCH_NOT_ASSIGNABLE' });
+    const forced = await post('manager', '/inventory/custody/transfer', { custodyRecordIds: [recQ.id], toCustodianUserId: to, isOverride: true, overrideReason: 'try anyway' });
+    expect(forced.body.results[0]).toMatchObject({ ok: false, code: 'BATCH_NOT_ASSIGNABLE' });
+    for (const id of [recQ.id, recR.id]) {
+      expect(await prisma.inventoryCustodyRecord.findUniqueOrThrow({ where: { id } })).toMatchObject({ location: 'WAREHOUSE', custodianUserId: null, quantity: 3 });
+    }
+    expect(await prisma.inventoryCustodyRecord.count({ where: { siteId: w.siteId, itemId: item.id } })).toBe(3);
+
+    const ok = await post('whManager', '/inventory/custody/transfer', { custodyRecordIds: [recA.id], toCustodianUserId: to });
+    expect(ok.status).toBe(200);
+    expect(ok.body.results[0]).toMatchObject({ ok: true });
+  });
+
+  it('a parcel already issued before its lot was quarantined cannot be handed over onward, but RETURN to the warehouse still works', async () => {
+    const item = await makeItem(w, { currentStock: 5 });
+    const batch = await makeBatch(w, item.id, { quantity: 5 });
+    const rec = await makeCustody(w, item.id, { batchId: batch.id, location: 'STAFF', custodianUserId: w.m.staff!.user.id, quantity: 5 });
+
+    const q = await api(w.m.manager!.token).patch(`/inventory/batches/${batch.id}/quarantine`).set(withSite(w)).send({ reason: 'suspect lot' });
+    expect(q.status).toBe(200);
+
+    const handover = await post('staff', '/inventory/custody/handover', { custodyRecordIds: [rec.id], toPractitionerUserId: w.m.dentist!.user.id });
+    expect(handover.body.results[0]).toMatchObject({ ok: false, code: 'BATCH_NOT_ASSIGNABLE' });
+    expect((await prisma.inventoryCustodyRecord.findUniqueOrThrow({ where: { id: rec.id } })).location).toBe('STAFF');
+
+    // remediation path stays open: holder returns, warehouse receives
+    let r = await post('staff', '/inventory/custody/return', { custodyRecordIds: [rec.id], reason: 'quarantined lot' });
+    expect(r.body.results[0]).toMatchObject({ ok: true });
+    r = await post('whManager', '/inventory/custody/return/receive', { custodyRecordIds: [rec.id] });
+    expect(r.body.results[0]).toMatchObject({ ok: true });
+    expect(await prisma.inventoryCustodyRecord.findUniqueOrThrow({ where: { id: rec.id } })).toMatchObject({ location: 'WAREHOUSE', custodianUserId: null });
+    expect(await stock(item.id)).toBe(5);
+
+    // ...and the (still quarantined) parcel cannot be re-issued, nor consumed
+    const again = await post('whManager', '/inventory/custody/transfer', { custodyRecordIds: [rec.id], toCustodianUserId: w.m.staff!.user.id });
+    expect(again.body.results[0]).toMatchObject({ ok: false, code: 'BATCH_NOT_ASSIGNABLE' });
+  });
+
+  it('an IN_TRANSIT parcel whose lot was quarantined cannot be accepted, but can be returned', async () => {
+    const item = await makeItem(w, { currentStock: 2 });
+    const batch = await makeBatch(w, item.id, { quantity: 2 });
+    const rec = await makeCustody(w, item.id, { batchId: batch.id, location: 'IN_TRANSIT', custodianUserId: w.m.dentist!.user.id, pendingAcceptanceForUserId: w.m.dentist!.user.id, quantity: 2 });
+    await api(w.m.manager!.token).patch(`/inventory/batches/${batch.id}/quarantine`).set(withSite(w)).send({ reason: 'suspect lot' });
+
+    const accept = await post('dentist', '/inventory/custody/accept', { custodyRecordIds: [rec.id] });
+    expect(accept.body.results[0]).toMatchObject({ ok: false, code: 'BATCH_NOT_ASSIGNABLE' });
+    const ret = await post('dentist', '/inventory/custody/return', { custodyRecordIds: [rec.id], reason: 'quarantined lot' });
+    expect(ret.body.results[0]).toMatchObject({ ok: true });
+  });
+
   it('a recalled batch cannot be consumed or assigned from stock, and a recalled lot cannot be released', async () => {
     const item = await makeItem(w, { currentStock: 5 });
     const batch = await makeBatch(w, item.id, { quantity: 5, lotNo: 'RECALL-1' });
