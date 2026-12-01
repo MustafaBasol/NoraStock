@@ -3,7 +3,7 @@ import { afterAll, describe, expect, it } from 'vitest';
 import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
-import { formatPrivacyReport, mergeSensitive, scanBundlePrivacy, subjectRefOf, type SensitiveValues } from '../../../scripts/migration/lib/privacy.js';
+import { formatPrivacyReport, mergeSensitive, scanBundlePrivacy, subjectRefOf, type SensitiveValues, type SourceDirectory } from '../../../scripts/migration/lib/privacy.js';
 
 const tmp = mkdtempSync(path.join(os.tmpdir(), 'ns-privacy-'));
 afterAll(() => rmSync(tmp, { recursive: true, force: true }));
@@ -74,5 +74,72 @@ describe('privacy scan', () => {
 
   it('mergeSensitive unions value lists and ignores non-list fields', () => {
     expect(mergeSensitive({ patientIds: ['a'] }, { patientIds: ['a', 'b'], synthetic: true } as unknown as SensitiveValues).patientIds).toEqual(['a', 'b']);
+  });
+});
+
+describe('privacy scan: source-verified contact waivers', () => {
+  const U1 = 'aaaaaaaa-0000-4000-8000-000000000001';
+  const S1 = 'bbbbbbbb-0000-4000-8000-000000000001';
+  const dirSrc: SourceDirectory = { users: { [U1]: { name: 'Cansu SynthName' } }, suppliers: { [S1]: { name: 'Acme Dental', contactName: 'Ali SynthName' } } };
+  const scan = (dir: string, withSource = true) => scanBundlePrivacy(dir, sensitive, { subjectRefKey: KEY, ...(withSource ? { sourceDirectory: dirSrc } : {}) });
+
+  it('(a) a staff name equal to its source user is CLEAN and the waiver is reported', async () => {
+    const dir = bundle('w-a', [ok], { users: [{ id: U1, name: 'Cansu SynthName', email: 'c@synthetic.test' }] });
+    const r = await scan(dir);
+    expect(r.ok).toBe(true);
+    expect(r.allowedContactMatches).toEqual([expect.objectContaining({ rule: 'known.patient-name', entity: 'users', field: 'name', count: 1 })]);
+    expect(formatPrivacyReport(r)).toContain('WAIVED known.patient-name in users.name x1');
+  });
+
+  it('(a2) a supplier name / contactName equal to its source row is CLEAN', async () => {
+    const dir = bundle('w-a2', [ok], { suppliers: [{ id: S1, name: 'Acme Dental', contactName: 'Ali SynthName', phone: null, email: null, notes: null }] });
+    expect((await scan(dir)).ok).toBe(true);
+  });
+
+  it('(b) the same patient name in another entity / field is still a LEAK', async () => {
+    const tx = bundle('w-b1', [ok], { users: [{ id: U1, name: 'Cansu SynthName', email: 'c@synthetic.test' }], transactions: [{ id: 't', reason: 'Cansu SynthName' }] });
+    expect((await scan(tx)).ok).toBe(false);
+    const cust = bundle('w-b2', [{ ...ok, reason: 'Cansu SynthName' }], { users: [{ id: U1, name: 'Cansu SynthName', email: 'c@synthetic.test' }] });
+    expect((await scan(cust)).ok).toBe(false);
+    const email = bundle('w-b3', [ok], { users: [{ id: U1, name: 'Cansu SynthName', email: 'synthname@synthetic.test' }] });
+    expect((await scan(email)).ok).toBe(false);
+  });
+
+  it('(c) a users row whose name differs from its source user (or has an unknown id) is a LEAK', async () => {
+    const diff = bundle('w-c1', [ok], { users: [{ id: U1, name: 'Cansu SynthName Extra', email: 'c@synthetic.test' }] });
+    expect((await scan(diff)).ok).toBe(false);
+    const unknown = bundle('w-c2', [ok], { users: [{ id: 'cccccccc-0000-4000-8000-000000000009', name: 'Cansu SynthName', email: 'c@synthetic.test' }] });
+    expect((await scan(unknown)).ok).toBe(false);
+  });
+
+  it('(d) a supplier phone with the trunk 0 (11 digits) is CLEAN and reported', async () => {
+    const dir = bundle('w-d', [ok], { suppliers: [{ id: S1, name: 'Acme Dental', contactName: null, phone: '05321234567', notes: null }] });
+    const r = await scan(dir);
+    expect(r.ok).toBe(true);
+    expect(r.allowedContactMatches).toEqual([expect.objectContaining({ rule: 'shape.identity-number-11-digits', entity: 'suppliers', field: 'phone', count: 1 })]);
+    expect((await scan(dir, false)).ok).toBe(true);
+  });
+
+  it('(e) an 11-digit non-phone number in suppliers.notes-like fields or transactions is a LEAK', async () => {
+    const sup = bundle('w-e1', [ok], { suppliers: [{ id: S1, name: 'Acme Dental', phone: '05321234567', contactName: 'ref 12345678901' }] });
+    expect((await scan(sup)).ok).toBe(false);
+    const nonPhone = bundle('w-e2', [ok], { suppliers: [{ id: S1, name: 'Acme Dental', phone: '12345678901' }] });
+    expect((await scan(nonPhone)).ok).toBe(false);
+    const tx = bundle('w-e3', [ok], { transactions: [{ id: 't', ref: '05321234567' }] });
+    expect((await scan(tx)).ok).toBe(false);
+  });
+
+  it('(f) a supplier phone equal to a known patient phone is a LEAK', async () => {
+    const same = bundle('w-f1', [ok], { suppliers: [{ id: S1, name: 'Acme Dental', phone: '+90 555 000 11 22' }] });
+    expect((await scan(same)).ok).toBe(false);
+    const trunk = bundle('w-f2', [ok], { suppliers: [{ id: S1, name: 'Acme Dental', phone: '05550001122' }] });
+    expect((await scan(trunk)).ok).toBe(false);
+  });
+
+  it('(g) file-only mode (no source directory) keeps the strict name rule', async () => {
+    const dir = bundle('w-g', [ok], { users: [{ id: U1, name: 'Cansu SynthName', email: 'c@synthetic.test' }] });
+    const r = await scan(dir, false);
+    expect(r.ok).toBe(false);
+    expect(r.allowedContactMatches).toEqual([]);
   });
 });

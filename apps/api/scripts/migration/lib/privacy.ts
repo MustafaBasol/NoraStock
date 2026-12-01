@@ -43,6 +43,17 @@ export interface PrivacyReport {
   findings: PrivacyFinding[];
   findingsTotal: number;
   subjectRefs: { distinct: number; allWellFormed: boolean; derivationChecked: boolean; unknownToSource: number };
+  /** Matches that were waived because the exact field value was verified against the NoraMedi source database (never in file-only mode). */
+  allowedContactMatches: Array<{ rule: string; entity: string; field: string; count: number; reason: string }>;
+}
+
+/**
+ * Source-verified directory of staff / supplier values, read from the NoraMedi database (never from the bundle). A bundle field is
+ * only waived when its exact value equals the source value of the SAME row id.
+ */
+export interface SourceDirectory {
+  users: Record<string, { name: string }>;
+  suppliers: Record<string, { name: string | null; contactName: string | null }>;
 }
 
 /** Columns the exporter writes as null on purpose (free text / patient-adjacent references). */
@@ -98,6 +109,28 @@ export async function loadSensitiveFromSource(databaseUrl: string, organizationI
   }
 }
 
+/** Staff display names (built exactly as the exporter does) and supplier names of the organization, keyed by row id. */
+export async function loadSourceDirectory(databaseUrl: string, organizationId: string): Promise<SourceDirectory> {
+  const c = new pg.Client({ connectionString: databaseUrl, application_name: 'norastock-privacy-scan' });
+  await c.connect();
+  try {
+    await c.query('BEGIN READ ONLY');
+    const users = (await c.query(`SELECT id, btrim(coalesce("firstName",'') || ' ' || coalesce("lastName",'')) AS name FROM "User" WHERE "organizationId" = $1`, [organizationId])).rows;
+    const sup = (await c.query('SELECT s.id, s.name, s."contactName" FROM "Supplier" s JOIN "Clinic" c ON c.id = s."clinicId" WHERE c."organizationId" = $1', [organizationId])).rows;
+    await c.query('ROLLBACK');
+    return {
+      users: Object.fromEntries(users.map((u) => [String(u.id), { name: String(u.name ?? '') }])),
+      suppliers: Object.fromEntries(sup.map((s) => [String(s.id), { name: s.name ?? null, contactName: s.contactName ?? null }])),
+    };
+  } finally {
+    await c.end();
+  }
+}
+
+/** A Turkish mobile number written with trunk 0 / 90 / 0090 prefix (separators ignored). */
+const isTurkishPhone = (v: string): boolean => /^(?:0|90|0090)?5[0-9]{9}$/.test(v.replace(/[\s\-()+]/g, ''));
+const digitsOf = (v: string): string => v.replace(/[^0-9]/g, '');
+
 export function mergeSensitive(...parts: SensitiveValues[]): SensitiveValues {
   const out: Record<string, string[]> = {};
   for (const part of parts) for (const [k, v] of Object.entries(part)) if (Array.isArray(v)) out[k] = [...new Set([...(out[k] ?? []), ...v])];
@@ -107,7 +140,7 @@ export function mergeSensitive(...parts: SensitiveValues[]): SensitiveValues {
 export async function scanBundlePrivacy(
   bundleDir: string,
   sensitive: SensitiveValues,
-  opts: { subjectRefKey?: string; extraSecrets?: string[]; maxFindings?: number } = {},
+  opts: { subjectRefKey?: string; extraSecrets?: string[]; maxFindings?: number; sourceDirectory?: SourceDirectory } = {},
 ): Promise<PrivacyReport> {
   const dir = path.resolve(bundleDir);
   const manifest = JSON.parse(readFileSync(path.join(dir, 'manifest.json'), 'utf8')) as { organizationId: string; privacy?: { rawPatientIdsExported?: number; distinctSubjects?: number } };
@@ -133,6 +166,15 @@ export async function scanBundlePrivacy(
     if (findings.length < cap) findings.push({ rule, entity, line, fingerprint: fp(matched) });
   };
 
+  const waived = new Map<string, { rule: string; entity: string; field: string; count: number; reason: string }>();
+  const waive = (rule: string, entity: string, field: string, reason: string): void => {
+    const k = `${rule}|${entity}|${field}`;
+    const w = waived.get(k) ?? { rule, entity, field, count: 0, reason };
+    w.count++;
+    waived.set(k, w);
+  };
+  const dir_ = opts.sourceDirectory;
+  const patientPhoneTails = new Set([...(sensitive.patientPhones ?? []), ...(sensitive.identityNumbers ?? [])].map(digitsOf).filter((d) => d.length >= 10).map((d) => d.slice(-10)));
   const patientIdSet = new Set((sensitive.patientIds ?? []).map((x) => x.toLowerCase()));
   const apptIdSet = new Set((sensitive.appointmentIds ?? []).map((x) => x.toLowerCase()));
   const refs = new Set<string>();
@@ -152,23 +194,48 @@ export async function scanBundlePrivacy(
       line++;
       bytes += Buffer.byteLength(text) + 1;
       if (!text.trim()) continue;
-      const lower = text.toLowerCase();
-      for (const n of lowered) if (lower.includes(n.lower)) hit(n.rule, entity, line, n.value);
+      let row: Record<string, unknown> | null = null;
+      if (name !== 'manifest.json') { try { row = JSON.parse(text) as Record<string, unknown>; } catch { row = null; } }
+      // Source-verified field waivers (only with a source directory): the field value must equal the source value of the same row id.
+      let needleText = text;
+      let shapeText = text;
+      const nameFields: string[] = [];
+      if (dir_ && row && typeof row.id === 'string') {
+        if (entity === 'users') {
+          const src = dir_.users[row.id];
+          if (src && typeof row.name === 'string' && row.name === src.name) nameFields.push('name');
+        } else if (entity === 'suppliers') {
+          const src = dir_.suppliers[row.id];
+          if (src) for (const f of ['name', 'contactName'] as const) if (typeof row[f] === 'string' && row[f] === src[f]) nameFields.push(f);
+        }
+        if (nameFields.length) needleText = JSON.stringify({ ...row, ...Object.fromEntries(nameFields.map((f) => [f, ''])) });
+      }
+      if (row && entity === 'suppliers' && typeof row.phone === 'string' && /(?<![0-9])[0-9]{11}(?![0-9])/.test(row.phone) && isTurkishPhone(row.phone)) {
+        // phones are intentionally exported in contact entities; a patient phone / identity value is still caught by the known-value rule below
+        shapeText = JSON.stringify({ ...row, phone: '' });
+        waive('shape.identity-number-11-digits', entity, 'phone', 'Turkish phone number with trunk prefix in an intentionally exported contact field');
+      }
+      if (row && CONTACT_ENTITIES.has(entity) && typeof row.phone === 'string' && patientPhoneTails.has(digitsOf(row.phone).slice(-10)) && digitsOf(row.phone).length >= 10) hit('known.patient-phone', entity, line, row.phone);
+      const lower = needleText.toLowerCase();
+      const fullLower = text.toLowerCase();
+      for (const n of lowered) {
+        if (lower.includes(n.lower)) hit(n.rule, entity, line, n.value);
+        else if (n.rule === 'known.patient-name' && fullLower.includes(n.lower)) waive(n.rule, entity, nameFields.join('/'), 'staff/supplier name field equals the NoraMedi source value of the same row id');
+      }
       // uuid-level check (covers ids that were reformatted or embedded in other strings)
       for (const m of text.match(UUID_RE) ?? []) {
         const l = m.toLowerCase();
         if (patientIdSet.has(l)) hit('uuid.patient-id', entity, line, m);
         if (apptIdSet.has(l)) hit('uuid.appointment-id', entity, line, m);
       }
-      const stripped = text.replace(UUID_RE, '00000000-0000-0000-0000-000000000000').replace(/"(?:\w*[sS]ha256|subjectRefKeyCheck|subjectRef|qrCode|lotNo|serialNo|barcode|gtin|manufacturerBarcode|productIdValue|invoiceNo|taxNumber|batchLotNo)":\s*"[^"]*"/g, '""');
+      const stripped = shapeText.replace(UUID_RE, '00000000-0000-0000-0000-000000000000').replace(/"(?:\w*[sS]ha256|subjectRefKeyCheck|subjectRef|qrCode|lotNo|serialNo|barcode|gtin|manufacturerBarcode|productIdValue|invoiceNo|taxNumber|batchLotNo)":\s*"[^"]*"/g, '""');
       for (const sh of SHAPES) {
         if (sh.contactOk && CONTACT_ENTITIES.has(entity)) continue;
         sh.re.lastIndex = 0;
         for (const m of stripped.match(sh.re) ?? []) hit(sh.rule, entity, line, m);
       }
       if (name === 'manifest.json') continue;
-      let row: Record<string, unknown>;
-      try { row = JSON.parse(text) as Record<string, unknown>; } catch { hit('structure.invalid-json', entity, line, text.slice(0, 20)); continue; }
+      if (!row) { hit('structure.invalid-json', entity, line, text.slice(0, 20)); continue; }
       for (const k of FORBIDDEN_KEYS) if (k in row) hit(`structure.forbidden-key.${k}`, entity, line, k);
       for (const col of MUST_BE_NULL[entity] ?? []) if (row[col] !== null && row[col] !== undefined) hit(`structure.redacted-column-not-null.${col}`, entity, line, String(row[col]).slice(0, 20));
       if (entity === 'custodyEvents') {
@@ -212,6 +279,7 @@ export async function scanBundlePrivacy(
     findings,
     findingsTotal,
     subjectRefs: { distinct: refs.size, allWellFormed: refsWellFormed, derivationChecked: !!expectedRefs, unknownToSource },
+    allowedContactMatches: [...waived.values()],
   };
 }
 
@@ -219,6 +287,7 @@ export function formatPrivacyReport(r: PrivacyReport): string {
   const lines = [`Privacy scan of ${r.bundle}: ${r.files} files, ${r.bytesScanned} bytes, ${r.knownValueCount} known sensitive values + shape detectors`];
   for (const c of r.checks) lines.push(`  [${c.status.toUpperCase()}] ${c.id}: ${c.title}${c.count ? ` (${c.count})` : ''}`);
   lines.push(`  subjectRef tokens: ${r.subjectRefs.distinct} distinct, well-formed=${r.subjectRefs.allWellFormed}, derivation ${r.subjectRefs.derivationChecked ? `verified against source patients (${r.subjectRefs.unknownToSource} unknown)` : 'not checked (no key given)'}`);
+  for (const w of r.allowedContactMatches) lines.push(`  WAIVED ${w.rule} in ${w.entity}.${w.field} x${w.count}: ${w.reason}`);
   for (const f of r.findings.slice(0, 20)) lines.push(`    FINDING ${f.rule} in ${f.entity}:${f.line} (fp ${f.fingerprint})`);
   lines.push(r.ok ? 'PRIVACY: CLEAN' : `PRIVACY: LEAK SUSPECTED (${r.findingsTotal} finding(s))`);
   return lines.join('\n');

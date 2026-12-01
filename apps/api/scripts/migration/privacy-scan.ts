@@ -13,13 +13,14 @@
  */
 import { readFileSync, writeFileSync } from 'node:fs';
 import { parseCli } from './lib/args.js';
-import { formatPrivacyReport, loadSensitiveFromSource, mergeSensitive, scanBundlePrivacy, type SensitiveValues } from './lib/privacy.js';
+import { formatPrivacyReport, loadSensitiveFromSource, loadSourceDirectory, mergeSensitive, scanBundlePrivacy, type SensitiveValues, type SourceDirectory } from './lib/privacy.js';
 
 async function main(): Promise<number> {
   const { flags, values } = parseCli(process.argv.slice(2), { booleans: ['--source-from-database'], strings: ['--bundle', '--sensitive-values', '--json-out'] });
   const bundle = values.get('--bundle');
   if (!bundle) throw new Error('--bundle <dir> is required');
   const parts: SensitiveValues[] = [];
+  let sourceDirectory: SourceDirectory | undefined;
   const sv = values.get('--sensitive-values');
   if (sv) parts.push(JSON.parse(readFileSync(sv, 'utf8')) as SensitiveValues);
   if (flags.has('--source-from-database')) {
@@ -27,10 +28,11 @@ async function main(): Promise<number> {
     if (!url) throw new Error('--source-from-database needs NORAMEDI_SCAN_SOURCE_DATABASE_URL');
     const manifest = JSON.parse(readFileSync(`${bundle}/manifest.json`, 'utf8')) as { organizationId: string };
     parts.push(await loadSensitiveFromSource(url, manifest.organizationId));
+    sourceDirectory = await loadSourceDirectory(url, manifest.organizationId);
   }
   if (parts.length === 0) throw new Error('give at least one of --sensitive-values / --source-from-database (a scan without known values only checks shapes)');
   const key = process.env.NORASTOCK_SUBJECT_REF_KEY;
-  const report = await scanBundlePrivacy(bundle, mergeSensitive(...parts), { subjectRefKey: key && key.length >= 16 ? key : undefined, extraSecrets: key ? [key] : [] });
+  const report = await scanBundlePrivacy(bundle, mergeSensitive(...parts), { subjectRefKey: key && key.length >= 16 ? key : undefined, extraSecrets: key ? [key] : [], sourceDirectory });
   console.log(formatPrivacyReport(report));
   const out = values.get('--json-out');
   if (out) writeFileSync(out, JSON.stringify(report, null, 2) + '\n');
