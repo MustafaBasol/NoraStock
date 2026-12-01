@@ -19,6 +19,7 @@ import { writeAuditLogInTx } from '../services/inventory/custodyAudit.js';
 import { enqueueOutboxEvent } from '../integration/outbox.js';
 import { loadErasedSubjectHashes, redactSubjectRef } from '../integration/subjectErasure.js';
 import { safeErrorFields } from '../utils/safeError.js';
+import { lockLotStatusForChange } from '../services/inventory/lotStatusLock.js';
 
 const router = express.Router();
 
@@ -172,8 +173,13 @@ router.post(
           throw err;
         }
 
-        const recalledAt = new Date();
         const batchIds = batches.map((b) => b.id);
+        // NORASTOCK-008: exclusive lot-status locks (sorted) before this transaction takes any row lock — the lookup above is a
+        // plain read. A custody decision on one of these lots in flight finishes first; a later one refuses with
+        // BATCH_STATUS_CHANGING until this commits and then reads 'recalled'.
+        await lockLotStatusForChange(tx, siteId, batchIds);
+
+        const recalledAt = new Date();
 
         await tx.inventoryBatch.updateMany({
           where: { id: { in: batchIds }, siteId },

@@ -45,6 +45,7 @@
 import { createHash } from 'crypto';
 import { Prisma } from '@prisma/client';
 import { runWithAuditedRawSql } from './custodyRawSql.js';
+import { tryHoldLotStatusForDecision, BATCH_STATUS_CHANGING_MESSAGE } from './lotStatusLock.js';
 import prisma, { type Tx } from '../../db.js';
 import { lockItemAndReadReserved } from '../consumption/common.js';
 import type { Tx as DbTx } from '../../db.js';
@@ -185,6 +186,7 @@ export type CustodyServiceErrorCode =
   | 'STOCK_ASSIGNMENT_REQUIRES_BATCH'
   | 'STOCK_ASSIGNMENT_BATCH_NOT_APPLICABLE'
   | 'BATCH_NOT_ASSIGNABLE'
+  | 'BATCH_STATUS_CHANGING'
   | 'SERIALIZED_BATCH_NOT_A_SINGLE_UNIT'
   // EPIC-05-TRACE-UNIT-001 — label generation. Fail-closed: ANY requested
   // id that is not this site's refuses the WHOLE request.
@@ -441,6 +443,17 @@ async function assertCustodianInSite(
 }
 
 /**
+ * NORASTOCK-008: hold the lot's status for this transaction (shared, non-blocking; lotStatusLock.ts) before a custody decision reads
+ * InventoryBatch.status or a custody path writes the lot row. A quarantine / release / recall of this lot that is in flight right now
+ * refuses the operation with the retryable 409 BATCH_STATUS_CHANGING instead of letting it decide on the pre-change status.
+ */
+async function holdLotStatusOrRefuse(tx: TxClient, siteId: string, batchId: string): Promise<void> {
+  if (!(await tryHoldLotStatusForDecision(tx, siteId, batchId))) {
+    throw new CustodyServiceError('BATCH_STATUS_CHANGING', BATCH_STATUS_CHANGING_MESSAGE, 409);
+  }
+}
+
+/**
  * SEC (staging finding, data integrity / regulatory) — a quarantined or recalled lot must not move ONWARD.
  *
  * assignFromStock and consume already refuse a non-active batch, but TRANSFER (WAREHOUSE -> STAFF) and HANDOVER
@@ -461,6 +474,7 @@ async function assertBatchAllowsOnwardMovement(
 ): Promise<void> {
   if (eventType !== 'TRANSFER' && eventType !== 'HANDOVER') return;
   if (!row.batchId) return;
+  await holdLotStatusOrRefuse(tx, siteId, row.batchId);
   const batch = await tx.inventoryBatch.findFirst({
     where: { id: row.batchId, siteId },
     select: { status: true },
@@ -2108,6 +2122,7 @@ export async function assignWarehouseStockToStaff(args: CustodyActorContext & {
         // Resolved by { id, siteId, itemId } together: a batch from another
         // site, or from another item in this site, is BATCH_NOT_FOUND and
         // locks/reads nothing of its own.
+        await holdLotStatusOrRefuse(tx, siteId, requestedBatchId);
         const batch = await tx.inventoryBatch.findFirst({
           where: { id: requestedBatchId, siteId, itemId },
           select: { id: true, quantity: true, status: true, expiryDate: true },
@@ -3808,6 +3823,7 @@ export async function consumeCustody(args: CustodyActorContext & {
       // batch/item price later.
       let batchUnitCostAtEvent: number | null = null;
       if (row.batchId) {
+        await holdLotStatusOrRefuse(tx, args.siteId, row.batchId);
         const batch = await tx.inventoryBatch.findFirst({
           where: { id: row.batchId, siteId: args.siteId },
           select: { id: true, status: true, expiryDate: true, unitCost: true },
@@ -4118,6 +4134,9 @@ export async function approveLossReport(args: CustodyActorContext & {
       });
       let batchUnitCostAtEvent: number | null = null;
       if (result.before.batchId) {
+        // NORASTOCK-008: this path decrements the lot row below; holding the lot status first keeps it out of a recall's
+        // lot-row -> custody-row (event FK) lock order (the recall waits for this commit, or this refuses while the recall runs).
+        await holdLotStatusOrRefuse(tx, args.siteId, result.before.batchId);
         const batchForCost = await tx.inventoryBatch.findFirst({
           where: { id: result.before.batchId, siteId: args.siteId },
           select: { unitCost: true },
@@ -5701,6 +5720,7 @@ export async function readManualOutUnlabeledCapacityInTx(
       400,
     );
   }
+  await holdLotStatusOrRefuse(tx, siteId, args.batchId);
   const batch = await tx.inventoryBatch.findFirst({
     where: { id: args.batchId, siteId, itemId },
     select: { id: true, quantity: true, status: true, expiryDate: true },

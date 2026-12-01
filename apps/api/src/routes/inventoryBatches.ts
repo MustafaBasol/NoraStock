@@ -46,6 +46,7 @@ import {
   STOCK_MOVEMENT_REQUEST_ID_PATTERN,
 } from '../services/inventory/manualStockOutReconciliation.js';
 import { acquireManualStockMovementRequestLock, enqueueStockMovementRecorded } from '../services/inventory/custodyService.js';
+import { lockLotStatusForChange } from '../services/inventory/lotStatusLock.js';
 
 const router = express.Router();
 
@@ -905,6 +906,9 @@ router.patch(
 
     try {
       const updated = await prisma.$transaction(async (tx) => {
+        // NORASTOCK-008: exclusive lot-status lock FIRST (services/inventory/lotStatusLock.ts) — a concurrent custody decision on
+        // this lot either finished before this change or refuses with BATCH_STATUS_CHANGING; it never decides on the old status.
+        await lockLotStatusForChange(tx, siteId, [id]);
         const batch = await tx.inventoryBatch.findFirst({ where: { id, siteId } });
         if (!batch) {
           const err = new Error('Batch not found') as Error & { httpStatus: number };
@@ -1008,6 +1012,9 @@ router.patch(
 
     try {
       const updated = await prisma.$transaction(async (tx) => {
+        // NORASTOCK-008: exclusive lot-status lock FIRST (services/inventory/lotStatusLock.ts) — a concurrent custody decision on
+        // this lot either finished before this change or refuses with BATCH_STATUS_CHANGING; it never decides on the old status.
+        await lockLotStatusForChange(tx, siteId, [id]);
         const batch = await tx.inventoryBatch.findFirst({ where: { id, siteId } });
         if (!batch) {
           const err = new Error('Batch not found') as Error & { httpStatus: number };
