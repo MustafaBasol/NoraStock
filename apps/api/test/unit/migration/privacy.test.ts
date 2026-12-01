@@ -136,6 +136,16 @@ describe('privacy scan: source-verified contact waivers', () => {
     expect((await scan(trunk)).ok).toBe(false);
   });
 
+  it('(f2) a supplier phone whose last 10 digits merely equal an identity number tail is CLEAN; the identity number itself is still a LEAK', async () => {
+    // identityNumbers: 98765432101 -> tail 8765432101; a phone '+90 876 543 21 01' must not be flagged by tail equality
+    const tailOnly = bundle('w-f2a', [ok], { suppliers: [{ id: S1, name: 'Acme Dental', contactName: 'Ali SynthName', phone: '+90 876 543 21 01', email: null, notes: null }] });
+    expect((await scan(tailOnly)).ok).toBe(true);
+    const verbatim = bundle('w-f2b', [ok], { suppliers: [{ id: S1, name: 'Acme Dental', contactName: 'Ali SynthName', phone: '98765432101', email: null, notes: null }] });
+    const r = await scan(verbatim);
+    expect(r.ok).toBe(false);
+    expect(r.findings.some((f) => f.rule === 'known.identity-number' || f.rule === 'shape.identity-number-11-digits')).toBe(true);
+  });
+
   it('(g) file-only mode (no source directory) keeps the strict name rule', async () => {
     const dir = bundle('w-g', [ok], { users: [{ id: U1, name: 'Cansu SynthName', email: 'c@synthetic.test' }] });
     const r = await scan(dir, false);

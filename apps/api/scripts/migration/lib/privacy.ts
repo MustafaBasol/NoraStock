@@ -174,7 +174,10 @@ export async function scanBundlePrivacy(
     waived.set(k, w);
   };
   const dir_ = opts.sourceDirectory;
-  const patientPhoneTails = new Set([...(sensitive.patientPhones ?? []), ...(sensitive.identityNumbers ?? [])].map(digitsOf).filter((d) => d.length >= 10).map((d) => d.slice(-10)));
+  // Tail-equality (last 10 digits) catches a patient PHONE re-written in another format (+90 555 ... vs 0555...). Identity numbers are NOT
+  // tail-compared: an 11-digit identity number's last 10 digits colliding with a supplier phone is a false positive (caught on the
+  // synthetic-export fixture); a verbatim identity number in a phone field is still caught by the exact known.identity-number rule.
+  const patientPhoneTails = new Set((sensitive.patientPhones ?? []).map(digitsOf).filter((d) => d.length >= 10).map((d) => d.slice(-10)));
   const patientIdSet = new Set((sensitive.patientIds ?? []).map((x) => x.toLowerCase()));
   const apptIdSet = new Set((sensitive.appointmentIds ?? []).map((x) => x.toLowerCase()));
   const refs = new Set<string>();
