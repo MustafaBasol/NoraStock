@@ -640,6 +640,7 @@
       "stockAssignmentBatchNotApplicable": "Bu ürün miktar bazlı takip edilir; lot seçimi yapılamaz.",
       "batchNotFound": "Seçilen lot bu şubede veya bu üründe bulunamadı.",
       "batchNotAssignable": "Bu lot zimmete verilemez (karantina, geri çağırma veya tükenmiş durumda).",
+      "batchStatusChanging": "Bu lotun durumu (karantina / serbest bırakma / geri çağırma) şu anda değiştiriliyor. Hiçbir değişiklik yapılmadı; lütfen biraz sonra tekrar deneyin.",
       "serializedBatchNotSingleUnit": "Bu seri kaydı tek bir fiziksel birim değil; zimmetlenirse tekil ürün kuralı bozulur. Kaydı düzeltmeden devam edilemez.",
       "batchExpired": "Bu lotun son kullanma tarihi geçmiş; zimmete verilemez.",
       "locationTransferNotWarehouseCustody": "Bu ürün şu anda depoda değil, bir kişide zimmetli; rafı buradan değiştirilemez.",

@@ -640,6 +640,7 @@
       "stockAssignmentBatchNotApplicable": "This item is quantity-tracked; it has no lots to choose from.",
       "batchNotFound": "The selected lot was not found in this site or for this item.",
       "batchNotAssignable": "This lot cannot be assigned (it is quarantined, recalled or depleted).",
+      "batchStatusChanging": "This lot's status (quarantine / release / recall) is being changed right now. Nothing was changed; please try again in a moment.",
       "serializedBatchNotSingleUnit": "This serial record is not a single physical unit; assigning it would break the individual-unit rule. Correct the record first.",
       "batchExpired": "This lot has expired and cannot be assigned.",
       "locationTransferNotWarehouseCustody": "This item is currently held by a person, not the warehouse, so its shelf cannot be changed here.",

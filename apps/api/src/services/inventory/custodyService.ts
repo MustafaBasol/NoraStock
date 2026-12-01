@@ -5837,11 +5837,18 @@ export async function retireManualOutUnitsInTx(
   for (const unit of args.units) {
     let overridden = false;
     if (unit.batchId) {
+      // NORASTOCK-008 (review F1): hold the lot status before reading it and before the lot decrement below (keeps this path out of a
+      // recall's lot-row -> custody-row order), and refuse a CONSUME terminal of a non-active lot exactly like consumeCustody does.
+      // Loss / damage / expiry terminals of a quarantined or recalled unit stay allowed: they take it OUT of use (corrective path).
+      await holdLotStatusOrRefuse(tx, ctx.siteId, unit.batchId);
       const batch = await tx.inventoryBatch.findFirst({
         where: { id: unit.batchId, siteId: ctx.siteId },
-        select: { id: true, expiryDate: true },
+        select: { id: true, expiryDate: true, status: true },
       });
       if (!batch) throw new CustodyServiceError('BATCH_NOT_FOUND', 'Batch not found in this site', 404);
+      if (args.terminal.eventType === 'CONSUME' && batch.status !== 'active') {
+        throw new CustodyServiceError('BATCH_NOT_ASSIGNABLE', `A ${batch.status} batch cannot be consumed`, 409);
+      }
       if (args.terminal.appliesExpiryGuard) {
         try {
           overridden = assertBatchUsable(batch, {

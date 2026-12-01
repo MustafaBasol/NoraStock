@@ -640,6 +640,7 @@
       "stockAssignmentBatchNotApplicable": "Dieser Artikel wird mengenbasiert geführt; es gibt keine Charge zur Auswahl.",
       "batchNotFound": "Die gewählte Charge wurde in dieser Filiale oder für diesen Artikel nicht gefunden.",
       "batchNotAssignable": "Diese Charge kann nicht zugewiesen werden (Quarantäne, Rückruf oder aufgebraucht).",
+      "batchStatusChanging": "Der Status dieser Charge (Quarantäne / Freigabe / Rückruf) wird gerade geändert. Es wurde nichts geändert; bitte versuchen Sie es gleich erneut.",
       "serializedBatchNotSingleUnit": "Dieser Seriendatensatz ist keine einzelne physische Einheit; eine Zuweisung würde die Einzelstück-Regel brechen. Korrigieren Sie zuerst den Datensatz.",
       "batchExpired": "Diese Charge ist abgelaufen und kann nicht zugewiesen werden.",
       "locationTransferNotWarehouseCustody": "Dieser Artikel befindet sich derzeit bei einer Person, nicht im Lager; der Standort kann hier nicht geändert werden.",

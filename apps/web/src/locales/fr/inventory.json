@@ -640,6 +640,7 @@
       "stockAssignmentBatchNotApplicable": "Cet article est suivi par quantité ; il n’a aucun lot à choisir.",
       "batchNotFound": "Le lot sélectionné est introuvable dans ce site ou pour cet article.",
       "batchNotAssignable": "Ce lot ne peut pas être attribué (en quarantaine, rappelé ou épuisé).",
+      "batchStatusChanging": "Le statut de ce lot (quarantaine / levée / rappel) est en cours de modification. Rien n'a été modifié ; veuillez réessayer dans un instant.",
       "serializedBatchNotSingleUnit": "Cet enregistrement de série ne correspond pas à une unité physique unique ; l’attribuer romprait la règle d’unité individuelle. Corrigez d’abord l’enregistrement.",
       "batchExpired": "Ce lot est périmé et ne peut pas être attribué.",
       "locationTransferNotWarehouseCustody": "Cet article est actuellement détenu par une personne, pas par l'entrepôt ; son emplacement ne peut pas être modifié ici.",

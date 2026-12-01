@@ -41,16 +41,49 @@ const DECISION_JUSTIFICATION =
   'pg_try_advisory_xact_lock_shared on a key derived from the caller-resolved siteId and the lot id: reads no table, returns one ' +
   'boolean; never blocks. Held until commit so no lot-status writer can change the status this decision is based on.';
 
+/** A status writer could not get the lot within WRITER_LOCK_TIMEOUT (a custody decision transaction holds it); retryable 409. */
+export class LotStatusLockTimeoutError extends Error {
+  readonly code = 'BATCH_STATUS_CHANGING';
+  readonly httpStatus = 409;
+  constructor() {
+    super('The lot is in use by a custody operation right now; retry the status change in a moment.');
+    this.name = 'LotStatusLockTimeoutError';
+  }
+}
+
+/** Review F4: a stuck decision transaction must not pin a writer (and its pool connection) indefinitely. */
+const WRITER_LOCK_TIMEOUT = '15s';
+
+function isLockTimeout(err: unknown): boolean {
+  const e = err as { code?: string; meta?: { code?: string }; message?: string } | null;
+  return e?.code === '55P03' || e?.meta?.code === '55P03' || /lock timeout/i.test(e?.message ?? '');
+}
+
 /** Exclusive, blocking: call FIRST in a transaction that changes InventoryBatch.status (before any row lock). */
 export async function lockLotStatusForChange(tx: Tx, siteId: string, batchIds: readonly string[]): Promise<void> {
   const ids = [...new Set(batchIds.filter((id) => typeof id === 'string' && id.length > 0))].sort();
-  for (const batchId of ids) {
-    const key = lotStatusLockKey(siteId, batchId);
-    await runWithAuditedRawSql(
-      { registryKey: 'services/inventoryLotStatusLock', justification: WRITER_JUSTIFICATION },
-      () => tx.$executeRaw`SELECT pg_advisory_xact_lock(hashtextextended(${key}, 0))`,
-    );
+  if (ids.length === 0) return;
+  // The timeout applies only while the lot locks are acquired; the transaction's own setting is restored right after.
+  await runWithAuditedRawSql(
+    { registryKey: 'services/inventoryLotStatusLock', justification: 'SET LOCAL lock_timeout for the lot-lock wait only; no table access.' },
+    () => tx.$executeRawUnsafe(`SET LOCAL lock_timeout = '${WRITER_LOCK_TIMEOUT}'`),
+  );
+  try {
+    for (const batchId of ids) {
+      const key = lotStatusLockKey(siteId, batchId);
+      await runWithAuditedRawSql(
+        { registryKey: 'services/inventoryLotStatusLock', justification: WRITER_JUSTIFICATION },
+        () => tx.$executeRaw`SELECT pg_advisory_xact_lock(hashtextextended(${key}, 0))`,
+      );
+    }
+  } catch (err) {
+    if (isLockTimeout(err)) throw new LotStatusLockTimeoutError();
+    throw err;
   }
+  await runWithAuditedRawSql(
+    { registryKey: 'services/inventoryLotStatusLock', justification: 'Restore lock_timeout to the session default; no table access.' },
+    () => tx.$executeRawUnsafe('SET LOCAL lock_timeout TO DEFAULT'),
+  );
 }
 
 /**

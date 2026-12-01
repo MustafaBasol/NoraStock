@@ -19,7 +19,7 @@ import { writeAuditLogInTx } from '../services/inventory/custodyAudit.js';
 import { enqueueOutboxEvent } from '../integration/outbox.js';
 import { loadErasedSubjectHashes, redactSubjectRef } from '../integration/subjectErasure.js';
 import { safeErrorFields } from '../utils/safeError.js';
-import { lockLotStatusForChange } from '../services/inventory/lotStatusLock.js';
+import { lockLotStatusForChange, LotStatusLockTimeoutError } from '../services/inventory/lotStatusLock.js';
 
 const router = express.Router();
 
@@ -159,25 +159,36 @@ router.post(
 
     try {
       const result = await prisma.$transaction(async (tx) => {
-        const batches = await tx.inventoryBatch.findMany({
-          where: {
-            siteId,
-            ...(batchId ? { id: batchId } : {}),
-            ...(itemId ? { itemId } : {}),
-            ...(lotNo ? { lotNo } : {}),
-          },
-        });
+        const findTargets = () =>
+          tx.inventoryBatch.findMany({
+            where: {
+              siteId,
+              ...(batchId ? { id: batchId } : {}),
+              ...(itemId ? { itemId } : {}),
+              ...(lotNo ? { lotNo } : {}),
+            },
+          });
+        let batches = await findTargets();
         if (batches.length === 0) {
           const err = new Error('No matching batch found') as Error & { httpStatus: number };
           err.httpStatus = 404;
           throw err;
         }
 
-        const batchIds = batches.map((b) => b.id);
         // NORASTOCK-008: exclusive lot-status locks (sorted) before this transaction takes any row lock — the lookup above is a
         // plain read. A custody decision on one of these lots in flight finishes first; a later one refuses with
-        // BATCH_STATUS_CHANGING until this commits and then reads 'recalled'.
-        await lockLotStatusForChange(tx, siteId, batchIds);
+        // BATCH_STATUS_CHANGING until this commits and then reads 'recalled'. Review F2: the target set and every status are
+        // RE-READ under the locks (a quarantine / release / recall, or a new batch of the same lot number, that committed between
+        // the lookup and the lock is not missed); a grown set is locked too before anything else happens.
+        const locked = new Set<string>();
+        for (;;) {
+          const pending = batches.map((b) => b.id).filter((id) => !locked.has(id));
+          if (pending.length === 0) break;
+          await lockLotStatusForChange(tx, siteId, pending);
+          for (const id of pending) locked.add(id);
+          batches = await findTargets();
+        }
+        const batchIds = batches.map((b) => b.id);
 
         const recalledAt = new Date();
 
@@ -250,6 +261,9 @@ router.post(
 
       res.status(200).json(result);
     } catch (err: any) {
+      if (err instanceof LotStatusLockTimeoutError) {
+        return res.status(409).json({ error: err.message, code: err.code });
+      }
       if (err?.httpStatus === 404) {
         return res.status(404).json({ error: 'No matching batch found', code: 'INVENTORY_RECALL_TARGET_NOT_FOUND' });
       }

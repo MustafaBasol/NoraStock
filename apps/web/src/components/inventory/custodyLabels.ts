@@ -121,6 +121,7 @@ const CUSTODY_ERROR_KEYS: Record<string, string> = {
   STOCK_ASSIGNMENT_BATCH_NOT_APPLICABLE: 'inventory:custody.errors.stockAssignmentBatchNotApplicable',
   BATCH_NOT_FOUND: 'inventory:custody.errors.batchNotFound',
   BATCH_NOT_ASSIGNABLE: 'inventory:custody.errors.batchNotAssignable',
+  BATCH_STATUS_CHANGING: 'inventory:custody.errors.batchStatusChanging',
   SERIALIZED_BATCH_NOT_A_SINGLE_UNIT: 'inventory:custody.errors.serializedBatchNotSingleUnit',
   INVENTORY_BATCH_EXPIRED: 'inventory:custody.errors.batchExpired',
   // EPIC-05-INV-TRANSFER-001 — physical InventoryLocation -> InventoryLocation
