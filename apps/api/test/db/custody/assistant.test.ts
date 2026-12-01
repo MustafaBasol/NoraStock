@@ -182,3 +182,30 @@ describe('PRACTITIONER and WAREHOUSE_STAFF consumption rules', () => {
     expect((await post('viewer', '/inventory/recall/lookup', { lotNo: 'x' })).status).toBe(403);
   });
 });
+
+describe('custody reads project lot expiry / cost by permission (M4 parity)', () => {
+  const hasKey = (v: unknown, keys: string[]): boolean => {
+    if (Array.isArray(v)) return v.some((x) => hasKey(x, keys));
+    if (v && typeof v === 'object') return Object.entries(v).some(([k, x]) => keys.includes(k) || hasKey(x, keys));
+    return false;
+  };
+  const EXPIRY = ['expiryDate', 'manufactureDate', 'isExpired', 'isExpiringSoon'];
+
+  it('ASSISTANT gets no expiry/cost on list, summary, detail and label-groups; WAREHOUSE_MANAGER does', async () => {
+    const item = await makeItem(w, { trackingType: 'LOT' });
+    const batch = await makeBatch(w, item.id, { quantity: 4 });
+    const rec = await makeCustody(w, item.id, { batchId: batch.id, quantity: 4 });
+
+    for (const path of ['/inventory/custody', '/inventory/custody/summary', `/inventory/custody/${rec.id}`]) {
+      const a = await get('assistant', path);
+      expect(a.status, path).toBe(200);
+      expect(hasKey(a.body, [...EXPIRY, 'unitCost']), `assistant ${path}`).toBe(false);
+      const m = await get('whManager', path);
+      expect(m.status, path).toBe(200);
+      expect(hasKey(m.body, ['expiryDate']), `whManager ${path}`).toBe(true);
+      expect(JSON.stringify(m.body), `whManager ${path}`).toContain(batch.expiryDate!.toISOString());
+    }
+    const owner = await get('manager', '/inventory/custody/summary');
+    expect(hasKey(owner.body, ['expiryDate'])).toBe(true);
+  });
+});

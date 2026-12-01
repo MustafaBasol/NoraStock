@@ -338,5 +338,42 @@ export function projectInventoryCost<T extends Record<string, unknown>>(
   return projected as T;
 }
 
+/**
+ * SEC (staging finding, NoraMedi M4 parity) — permission-based field projection for custody READ responses.
+ *
+ * Custody reads embed lot data (flat `expiryDate`/`isExpired` on summary/label/out-source rows, nested `batch: { expiryDate }` on
+ * records and history). NoraMedi's M4 hotfix rule: a caller without `inventory.expiry.read` must not receive
+ * expiryDate/manufactureDate/isExpired/isExpiringSoon, and without `inventory.cost.read` no unitCost. The caller's permission set is
+ * the per-site set resolved from the effective (possibly federated) role, so user sessions and federated/service sessions acting for
+ * a NoraMedi user are treated identically.
+ *
+ * Walks arrays and plain objects only (Date and other class instances are left untouched) and removes the keys at every depth, so a
+ * nested `batch` object is projected as well as flat rows. Byte-for-byte pass-through (same reference) when both permissions are held.
+ */
+const CUSTODY_COST_FIELDS = new Set<string>(['unitCost']);
+const CUSTODY_EXPIRY_FIELDS = new Set<string>(['expiryDate', 'manufactureDate', 'isExpired', 'isExpiringSoon']);
+
+export function projectCustodyBatchFields<T>(value: T, permissions: ReadonlySet<InventoryPermission>): T {
+  const canCost = permissions.has('inventory.cost.read');
+  const canExpiry = permissions.has('inventory.expiry.read');
+  if (canCost && canExpiry) return value;
+  const walk = (v: unknown): unknown => {
+    if (Array.isArray(v)) return v.map(walk);
+    if (v !== null && typeof v === 'object') {
+      const proto = Object.getPrototypeOf(v);
+      if (proto !== Object.prototype && proto !== null) return v;
+      const out: Record<string, unknown> = {};
+      for (const [k, val] of Object.entries(v as Record<string, unknown>)) {
+        if (!canCost && CUSTODY_COST_FIELDS.has(k)) continue;
+        if (!canExpiry && CUSTODY_EXPIRY_FIELDS.has(k)) continue;
+        out[k] = walk(val);
+      }
+      return out;
+    }
+    return v;
+  };
+  return walk(value) as T;
+}
+
 /** Back-compat alias for ported code. */
 export const mayViewPatientLinkage = mayViewSubjectLinkage;

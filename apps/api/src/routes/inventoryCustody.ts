@@ -4,7 +4,7 @@ import { randomUUID } from 'crypto';
 import type { AuthRequest } from '../auth/types.js';
 import { requireInventoryProPermission, inventoryContext, checkInventoryAccessForSite } from '../middleware/inventoryAuth.js';
 import { getParam } from '../utils/helpers.js';
-import { mayViewSubjectLinkage } from '../permissions/inventoryPermissions.js';
+import { mayViewSubjectLinkage, projectCustodyBatchFields, type InventoryPermission } from '../permissions/inventoryPermissions.js';
 import {
   listCustodyRecords,
   listMyCustodyRecords,
@@ -103,7 +103,7 @@ router.get('/inventory/custody', requireInventoryProPermission('inventory.locati
       isActive:
         req.query.isActive === 'true' ? true : req.query.isActive === 'false' ? false : undefined,
     });
-    res.json(records);
+    res.json(projectCustodyBatchFields(records, inventoryContext(req).permissions));
   } catch (err) {
     console.error('Custody list error:', safeErrorFields(err));
     res.status(500).json({ error: 'Failed to fetch custody records' });
@@ -139,7 +139,7 @@ router.get('/inventory/custody/summary', requireInventoryProPermission('inventor
       custodianUserId: req.query.custodianUserId ? String(req.query.custodianUserId) : undefined,
       itemId: req.query.itemId ? String(req.query.itemId) : undefined,
     });
-    res.json(summary);
+    res.json(projectCustodyBatchFields(summary, inventoryContext(req).permissions));
   } catch (err) {
     console.error('Custody summary error:', safeErrorFields(err));
     res.status(500).json({ error: 'Failed to fetch custody summary' });
@@ -216,7 +216,7 @@ router.get('/inventory/custody/label-groups', requireInventoryProPermission('inv
       siteId,
       itemId: req.query.itemId ? String(req.query.itemId) : undefined,
     });
-    res.json(groups);
+    res.json(projectCustodyBatchFields(groups, inventoryContext(req).permissions));
   } catch (err) {
     if (err instanceof CustodyServiceError) {
       return res.status(err.statusCode).json({ error: err.message, code: err.code });
@@ -231,7 +231,7 @@ router.get('/inventory/custody/mine', requireInventoryProPermission('inventory.a
   const { siteId } = inventoryContext(req);
   try {
     const records = await listMyCustodyRecords({ siteId, custodianUserId: req.user!.id });
-    res.json(records);
+    res.json(projectCustodyBatchFields(records, inventoryContext(req).permissions));
   } catch (err) {
     console.error('Custody mine error:', safeErrorFields(err));
     res.status(500).json({ error: 'Failed to fetch your custody records' });
@@ -259,16 +259,17 @@ router.get('/inventory/custody/assigned-to-me', async (req: AuthRequest, res: Re
 
   try {
     const records = await listAssignedCustodyRecordsForRecipient({ recipientUserId: req.user!.id });
-    const siteAccessCache = new Map<string, boolean>();
+    // Per site: null = no access; otherwise that site's resolved permission set (drives the expiry/cost projection).
+    const siteAccessCache = new Map<string, ReadonlySet<InventoryPermission> | null>();
     const visible: typeof records = [];
     for (const record of records) {
-      let ok = siteAccessCache.get(record.siteId);
-      if (ok === undefined) {
+      let perms = siteAccessCache.get(record.siteId);
+      if (perms === undefined) {
         const access = await checkInventoryAccessForSite(req, record.siteId, [], 'inventory.pro');
-        ok = access.ok;
-        siteAccessCache.set(record.siteId, ok);
+        perms = access.ok ? access.ctx.permissions : null;
+        siteAccessCache.set(record.siteId, perms);
       }
-      if (ok) visible.push(record);
+      if (perms) visible.push(projectCustodyBatchFields(record, perms));
     }
     res.json(visible);
   } catch (err) {
@@ -303,7 +304,7 @@ router.get('/inventory/custody/assigned-to-me/:id', async (req: AuthRequest, res
     const access = await checkInventoryAccessForSite(req, record.siteId, [], 'inventory.pro');
     if (!access.ok) return res.status(access.status).json(access.body);
 
-    res.json(record);
+    res.json(projectCustodyBatchFields(record, access.ctx.permissions));
   } catch (err) {
     console.error('Custody assigned-to-me error:', safeErrorFields(err));
     res.status(500).json({ error: 'Failed to fetch custody record' });
@@ -324,7 +325,7 @@ router.get('/inventory/custody/out-sources/:itemId', requireInventoryProPermissi
   const itemId = getParam(req, 'itemId');
   try {
     const sources = await readManualOutSources({ siteId, itemId });
-    res.json(sources);
+    res.json(projectCustodyBatchFields(sources, inventoryContext(req).permissions));
   } catch (err) {
     if (err instanceof CustodyServiceError) {
       return res.status(err.statusCode).json({ error: err.message, code: err.code });
@@ -354,7 +355,7 @@ router.get('/inventory/custody/assignable-stock/:itemId', requireInventoryProPer
   const itemId = getParam(req, 'itemId');
   try {
     const availability = await getAssignableWarehouseStock({ siteId, itemId });
-    res.json(availability);
+    res.json(projectCustodyBatchFields(availability, inventoryContext(req).permissions));
   } catch (err) {
     if (err instanceof CustodyServiceError) {
       return res.status(err.statusCode).json({ error: err.message, code: err.code });
@@ -393,7 +394,7 @@ router.get('/inventory/custody/by-purchase-invoice/:invoiceId', requireInventory
   const purchaseInvoiceId = getParam(req, 'invoiceId');
   try {
     const records = await resolvePurchaseReceiptLabelRecords({ siteId, purchaseInvoiceId });
-    res.json({ purchaseInvoiceId, records });
+    res.json(projectCustodyBatchFields({ purchaseInvoiceId, records }, inventoryContext(req).permissions));
   } catch (err) {
     if (err instanceof CustodyServiceError) {
       return res.status(err.statusCode).json({ error: err.message, code: err.code });
@@ -424,7 +425,7 @@ router.get('/inventory/custody/:id', requireInventoryProPermission('inventory.lo
       viewerUserId: req.user!.id,
     });
     if (!result) return res.status(404).json({ error: 'Custody record not found', code: 'CUSTODY_RECORD_NOT_FOUND' });
-    res.json(result);
+    res.json(projectCustodyBatchFields(result, inventoryContext(req).permissions));
   } catch (err) {
     console.error('Custody locate error:', safeErrorFields(err));
     res.status(500).json({ error: 'Failed to fetch custody record' });
@@ -749,7 +750,7 @@ router.post('/inventory/custody/labels', requireInventoryProPermission('inventor
         quantity: record.quantity,
         lotNo: record.lotNo,
         serialNo: record.serialNo,
-        expiryDate: record.expiryDate,
+        expiryDate: inventoryContext(req).permissions.has('inventory.expiry.read') ? record.expiryDate : null,
       })),
     );
 
@@ -854,7 +855,7 @@ router.post('/inventory/custody/labels/group', requireInventoryProPermission('in
         quantity: record.quantity,
         lotNo: record.lotNo,
         serialNo: record.serialNo,
-        expiryDate: record.expiryDate,
+        expiryDate: inventoryContext(req).permissions.has('inventory.expiry.read') ? record.expiryDate : null,
       })),
     );
 
