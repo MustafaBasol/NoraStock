@@ -196,7 +196,7 @@ ledgers on every column), `--strict` (compare every column of mutable rows when 
 
 ## 7. Switching a clinic to managed mode (NoraMedi side) [AUTH]
 
-1. Deploy a NoraMedi build that contains the adapter (`server/src/services/norastock/**`, migration `20271215094000_norastock_integration`).
+1. Deploy a NoraMedi build that contains the adapter (`server/src/services/norastock/**`, migrations `20271218091000_norastock_integration` … `20271218096000_norastock_vem_scope_projection_gate`).
 2. Configure (names from `server/.env.example`): `NORASTOCK_INTEGRATION_ENABLED=true`, `NORASTOCK_BASE_URL`, `NORASTOCK_PUBLIC_URL`,
    `NORASTOCK_ISSUER` (= the issuer used in `--integration-issuer`), `NORASTOCK_KEY_ID`, `NORASTOCK_SIGNING_KEY_PEM|_FILE`,
    `NORASTOCK_WEBHOOK_SECRET`, `NORASTOCK_SUBJECT_REF_KEY` (same as the export), and `OUTBOX_DISPATCH_ENABLED=true`.
@@ -402,14 +402,14 @@ and linked.
 
 | # | Step | Where | Reversible? | Gate / evidence |
 |---|---|---|---|---|
-| 1 | Merge + deploy the NoraMedi **security hotfix** (H3 custody return/handover authorization, M4 cost/expiry projection, L8 data fix migration `20271215093000`) | NoraMedi production | Code: yes (redeploy previous). L8 migration: forward-only flag fix (`isActive` of terminal split parcels), no information lost; affected ids recoverable from the pre-deploy backup | Full hosted CI of the hotfix head; `pg_dump` before the migration [AUTH] |
+| 1 | Merge + deploy the NoraMedi **security hotfix** (H3 custody return/handover authorization, M4 cost/expiry projection, L8 data fix migration `20271218090000_inventory_custody_terminal_split_inactive`; NORASTOCK-005 H3 follow-up: no handover out of RETURN_PENDING, no return of un-held warehouse stock) | NoraMedi production | Code: yes (redeploy previous). L8 migration: forward-only flag fix (`isActive` of terminal split parcels), no information lost; affected ids recoverable from the pre-deploy backup | Full hosted CI of the hotfix head; `pg_dump` before the migration [AUTH] |
 | 2 | **NoraStock staging**: deploy NoraStock `main` to an isolated staging (own DB, own secrets, `docs/operations/*`), run migrations, smoke (`/readyz`, CI smoke), restore drill | NoraStock staging | Yes (disposable) | NoraStock CI green at the exact commit |
-| 3 | Merge + deploy the NoraMedi **integration** build with `NORASTOCK_INTEGRATION_ENABLED` unset/false | NoraMedi production | Yes (redeploy; integration migrations are additive: `20271215094000`, `20271215100000`, `20271215110000`, `20271216090000`, `20271216120000`) | Full hosted CI of the integration head; behaviour identical for every clinic (no links exist) |
+| 3 | Merge + deploy the NoraMedi **integration** build with `NORASTOCK_INTEGRATION_ENABLED` unset/false | NoraMedi production | Yes (redeploy; integration migrations are additive: `20271218091000`, `20271218092000`, `20271218093000`, `20271218094000`, `20271218095000`, `20271218096000` (VEM scope gate: one nullable column + `CREATE OR REPLACE vem.vem_scope_clinic_ids()`, same signature / grants)) | Full hosted CI of the integration head; behaviour identical for every clinic (no links exist) |
 | 4 | **Isolated staging integration**: staging NoraMedi (synthetic data) ↔ staging NoraStock; run `norastock-integration-validation` equivalent (synthetic chain 35/35 incl. privacy), adapter E2E, UX-parity harness (`npm run parity:*`), VEM/DHBS regression on the projection | Staging only | Yes | All green; no Ministry endpoint configured in staging |
 | 5 | **Production readiness**: NoraStock production deployed (empty tenant), backups + PITR verified on both DBs, key ceremony (issuer key, `NORASTOCK_SUBJECT_REF_KEY`), read-only export role, freeze window agreed with the clinics | Both productions | Yes until 6.4 | Section 2 prerequisites; [AUTH] |
 | 6 | **Controlled migration** per organization: freeze (6.0) → export (6.1) → privacy scan CLEAN (6.1b) → provision NoraStock side only (6.2 *safer*) → dry-run (6.3) → apply (6.4) | NoraStock production | 6.3: nothing written. 6.4: reversible by restoring the pre-import NoraStock backup or tenant purge (section 9A) while no clinic is linked | Manifest hash pinned; dry-run CLEAN |
 | 7 | **Reconciliation** (6.5) + source anomalies review (6.6); second export hash equality proves the freeze held | NoraStock production (read-only) | — | `RECONCILIATION: CLEAN` |
-| 8 | **Activation**: section 7 — set `NORASTOCK_*` on NoraMedi, link clinics (`NorastockClinicLink` active), first projection sync, section 8 queries, unfreeze | NoraMedi production | Reversible by section 9B **only until the first live NoraStock write**; afterwards fix forward (9C). Note: a BFF write that carries a free-text field erases NoraMedi's retained copy of that field (privacy contract) — after such writes a 9B revert cannot restore that text from NoraMedi | Projection `completeness=OK`; VEM/DHBS readers not blocked; low-stock alerts flowing |
+| 8 | **Activation**: section 7 — set `NORASTOCK_*` on NoraMedi, link clinics (`NorastockClinicLink` active), first projection sync, section 8 queries, unfreeze | NoraMedi production | Reversible by section 9B **only until the first live NoraStock write**; afterwards fix forward (9C). Note: a BFF write that carries a free-text field erases NoraMedi's retained copy of that field (privacy contract) — after such writes a 9B revert cannot restore that text from NoraMedi | Projection `completeness=OK`; VEM/DHBS readers not blocked; low-stock alerts flowing. **VEM is gated by the database**: a newly managed clinic returns 0 rows to the Ministry role until its first OK sync sets `NorastockSyncCursor.vemProjectionInitializedAt` (check below) |
 | 9 | Observe at least one full regulatory cycle (VEM export + DHBS reporting) on the projection | Production | — | Reports equal NoraStock; no `NORASTOCK_PROJECTION_NOT_CURRENT` refusals outstanding |
 | 10 | Merge + deploy the NoraMedi **legacy cleanup** build with `NORASTOCK_POST_CUTOVER=true` | NoraMedi production | Code: yes (redeploy the integration build — it still contains the legacy code and the data tables are untouched; the cleanup build drops no table) | Full hosted CI of the cleanup head; the start-up gate itself verifies every inventory clinic is linked (fails closed, lists clinic ids) |
 | 11 | **Post-cutover verification**: section 10 watch list, `reconcile.ts --post-live` after day 1, UX smoke of inventory screens per role, VEM/DHBS export dry-runs | Production | — | All green |
@@ -420,3 +420,57 @@ NoraStock backup / tenant purge (9A) and repeat; step 8 → 9B (unlink) before t
 redeploy the integration build (the gate never needs to be disabled); never set `NORASTOCK_POST_CUTOVER=true` to get past a refusal —
 link or migrate the listed clinics instead. Irreversible operations: production writes after step 8 (live NoraStock data that NoraMedi does
 not hold), free-text erasure on BFF writes (by design, privacy), the step-12 table drop.
+
+## 15. NORASTOCK-005 final sequence and commands (supersedes the candidate list of section 14)
+
+NoraMedi `main` now contains PR #1622 (VEM/DHBS SQL simplification, LOCAL dictionaries); every NoraStock candidate is aligned with it and
+its NoraMedi migrations sort after `20271217090000_vem_dhbs_sql_simplification_views`:
+`20271218090000` (L8, hotfix) · `20271218091000` integration · `20271218092000` clinic lifecycle · `20271218093000` projection state ·
+`20271218094000` procurement projection · `20271218095000` transaction projection origin · `20271218096000` VEM scope gate. None of them
+was ever applied anywhere; the renames are content-free. Exact candidate commits and CI runs: NoraMedi `docs/integrations/norastock/final-report-005-tr.md`.
+
+What changed in the sequence of section 14:
+- **Step 1** (hotfix) also carries the H3 follow-up (`RETURN_REQUIRES_HELD_SOURCE`, `HANDOVER_REQUIRES_CUSTODIED_SOURCE` for RETURN_PENDING).
+- **Step 2** NoraStock `main` must contain `23cf54e` or later (same custody rule, demo tenant script, audit actor names; contract 1.3.0).
+- **Step 8 (activation)**: the operational rule "add a managed clinic to `vem.clinic_ids` only after its projection is OK" is now
+  enforced by `vem.vem_scope_clinic_ids()`; the Ministry login may keep the clinic id in its role setting, it simply sees 0 rows for that
+  clinic until the first OK sync of the management period. A later lag / re-bootstrap / suspension does NOT remove access (DHBS readers and
+  exports refuse with `INVENTORY_PROJECTION_NOT_CURRENT` instead). Verify per clinic:
+  ```sql
+  SELECT l."clinicId", l.status, c.completeness, c."lastCompleteSyncAt", c."vemProjectionInitializedAt"
+    FROM "NorastockClinicLink" l LEFT JOIN "NorastockSyncCursor" c ON c."clinicId" = l."clinicId" ORDER BY 1;
+  ```
+- **Audit visibility**: inventory actions through the BFF write the legacy NoraMedi `AuditLog` / `ActivityLog` rows again (best effort
+  mirror, `docs/integrations/norastock/audit-visibility.md`); the authoritative audit trail is NoraStock's append-only `AuditLog`.
+- **Production demo account** (optional, separately authorized): a NoraStock demo tenant is provisioned with
+  `npm run tenant:demo -w apps/api -- --integration-issuer <iss> --noramedi-organization-id <id> --noramedi-site-id <clinicId> --operator "<name>"`
+  (dry run; add `--confirm`), see `docs/operations/demo-tenant.md`; NoraMedi's production demo provisioning refuses local inventory for an
+  unlinked demo clinic.
+
+Merge order (each step needs its own authorization; none is executed by this runbook):
+1. NoraMedi `main` ← PR #1622 (done in NORASTOCK-005).
+2. NoraMedi `main` ← `claude/norastock-security-hotfix` (independent; deploy; `pg_dump` before `20271218090000`).
+3. NoraStock `main` (≥ `23cf54e`) → isolated staging, then production (empty), backups / PITR verified.
+4. NoraMedi `main` ← `claude/inspiring-newton-vi59tv` with `NORASTOCK_INTEGRATION_ENABLED` unset (inert, additive migrations).
+5. Staging integration verification (`norastock-integration-validation` equivalent, parity harness, VEM/DHBS on the projection).
+6. Per organization: section 6 (freeze → export → privacy scan → dry-run → apply) → reconciliation CLEAN → section 7 activation →
+   projection OK (VEM gate opens by itself) → one full VEM + DHBS cycle observed.
+7. NoraMedi `main` ← `claude/norastock-legacy-cleanup`, deploy with `NORASTOCK_POST_CUTOVER=true` (start-up gate refuses while any
+   inventory clinic is unlinked).
+8. Later, separately: NoraMedi inventory table drop (`docs/integrations/norastock/post-cutover-schema-removal.*`, irreversible).
+
+Command batches (safe, read-only or local; production variants need [AUTH]):
+```bash
+# candidate verification (any machine with a disposable PostgreSQL)
+git fetch origin claude/norastock-security-hotfix claude/inspiring-newton-vi59tv claude/norastock-legacy-cleanup
+cd server && DATABASE_URL=postgresql://localhost:5432/nm_disposable_test npx prisma migrate deploy
+npx tsx src/tests/dbVerification/norastockProjectionFakeFeed-integrity.test.ts      # incl. §11 VEM scope gate
+npx tsx src/tests/dbVerification/norastockBffAuditMirror-integrity.test.ts
+```
+```bash
+# projection status of every managed clinic (NoraMedi production, read-only) [AUTH]
+psql "$NORAMEDI_READONLY_URL" -c 'SELECT l."clinicId", l.status, c.completeness, c."vemProjectionInitializedAt" FROM "NorastockClinicLink" l LEFT JOIN "NorastockSyncCursor" c USING ("clinicId")'
+```
+Rollback additions: the VEM gate migration is reversible by redeploying the previous build only together with a forward migration that
+restores the previous `vem.vem_scope_clinic_ids()` body (the added column is harmless); never clear `vemProjectionInitializedAt` by hand to
+"hide" a clinic, use the Ministry role setting.
