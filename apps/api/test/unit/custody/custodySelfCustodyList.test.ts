@@ -115,7 +115,11 @@ test('re-verifies tenant + module entitlement per distinct siteId via checkInven
 
 test('a record is included only when its own site access check passed', () => {
   const body = assignedToMeListRouteBody();
-  assert.match(body, /if \(ok\) visible\.push\(record\);/);
+  // M4 parity (staging fix): the per-site cache now holds that site's resolved permission set (null = no access) so the pushed
+  // record can be projected; a failed access check must still yield null and drop the record.
+  assert.match(body, /perms = access\.ok \? access\.ctx\.permissions : null;/);
+  assert.match(body, /if \(perms\) visible\.push\(projectCustodyBatchFields\(record, perms\)\);/);
+  assert.equal(/visible\.push\(record\)/.test(body), false, 'an unprojected record must never be pushed');
 });
 
 section('── Per-site access-caching filter — logic proof (mirrors the route loop) ──');
