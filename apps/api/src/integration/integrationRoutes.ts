@@ -51,6 +51,7 @@ import { sha256 } from '../lib/crypto.js';
 import { assertionFromHeader, AssertionError, peekAssertionTyp, verifyProvisionAssertion } from './assertions.js';
 import { applyRemoteState, isSiteSuspendedForIntegration, listRemoteSiteStates, suspendedSiteIds } from './remoteState.js';
 import { buildMigrationAttestation } from './migrationAttestation.js';
+import { buildRebaselineAttestation } from './rebaselineAttestation.js';
 import { assertServiceLinkUsable, authenticateServiceAssertion } from './serviceIdentity.js';
 import { authenticateAssertion } from './federation.js';
 import { createLaunchCode } from './launch.js';
@@ -112,7 +113,7 @@ const assertionAbuseGuard: RequestHandler = (req, res, next) => {
   });
   next();
 };
-for (const path of ['/provision', '/events', '/state', '/migrations/attestation', '/token', '/launch']) router.use(path, assertionAbuseGuard);
+for (const path of ['/provision', '/events', '/state', '/migrations/attestation', '/migrations/rebaseline-attestation', '/token', '/launch']) router.use(path, assertionAbuseGuard);
 
 // ── System calls ────────────────────────────────────────────────────────────
 router.post(
@@ -241,6 +242,27 @@ router.get(
       runId: queryString(req.query.runId),
     });
     res.json(await buildMigrationAttestation(client, q));
+  }),
+);
+
+router.get(
+  '/migrations/rebaseline-attestation',
+  h(async (req, res) => {
+    const token = assertionFromHeader(req.headers.authorization);
+    if (!token) throw new HttpError(401, 'ASSERTION_REQUIRED', 'Authorization: Assertion <jwt> required');
+    let client: IntegrationClient;
+    try {
+      client = (await verifyProvisionAssertion(token)).client;
+    } catch (e) {
+      await auditRejected(req, e, 'integration.migration.rebaseline_attestation');
+      throw e;
+    }
+    const q = AttestationQuery.parse({
+      externalOrganizationId: queryString(req.query.externalOrganizationId),
+      externalSiteId: queryString(req.query.externalSiteId),
+      runId: queryString(req.query.runId),
+    });
+    res.json(await buildRebaselineAttestation(client, q));
   }),
 );
 

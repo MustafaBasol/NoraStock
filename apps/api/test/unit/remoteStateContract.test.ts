@@ -5,7 +5,7 @@ import { idsSha256 } from '../../scripts/migration/lib/digest.js';
 
 describe('contract 1.4.0 (additive)', () => {
   it('version and closed reason code lists', () => {
-    expect(INTEGRATION_CONTRACT_VERSION).toBe('1.4.0');
+    expect(INTEGRATION_CONTRACT_VERSION).toBe('1.5.0');
     expect([...SITE_STATE_REASONS]).toEqual(['operator', 'organization_suspended', 'clinic_suspended', 'entitlement_revoked', 'link_retired', 'resumed']);
     expect([...SUBJECT_STATE_REASONS]).toEqual(['user_deactivated', 'user_reactivated', 'role_changed', 'clinic_access_changed', 'reconcile']);
   });

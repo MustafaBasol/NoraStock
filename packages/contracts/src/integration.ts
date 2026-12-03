@@ -18,7 +18,7 @@
  */
 import { z } from 'zod';
 
-export const INTEGRATION_CONTRACT_VERSION = '1.4.0';
+export const INTEGRATION_CONTRACT_VERSION = '1.5.0';
 export const ASSERTION_AUDIENCE = 'norastock';
 export const ASSERTION_MAX_LIFETIME_SECONDS = 120;
 
@@ -559,6 +559,8 @@ export const IntegrationPaths = {
   state: '/state',
   /** v1.4.0: GET signed migration attestation (Authorization: Assertion <provision jwt>). */
   migrationAttestation: '/migrations/attestation',
+  /** v1.5.0: GET signed re-baseline attestation (Authorization: Assertion <provision jwt>). */
+  migrationRebaselineAttestation: '/migrations/rebaseline-attestation',
   consume: '/consume',
   reserve: '/reservations',
   commit: (groupId: string) => `/reservations/${groupId}/commit`,
@@ -667,3 +669,61 @@ export const MigrationAttestationPayload = z.object({
 export type MigrationAttestationPayload = z.infer<typeof MigrationAttestationPayload>;
 /** `payload` = canonical JSON of MigrationAttestationPayload (keys in this order, no whitespace); `signature` = signWebhook(<client webhook secret>, payload). */
 export type MigrationAttestationResponse = { payload: string; signature: string };
+
+// ── v1.5.0 (additive): verified re-baseline attestation ──────────────────────
+/** Closed reason codes of a re-baseline (scripts/migration/rebaseline.ts --reason). */
+export const MIGRATION_REBASELINE_REASONS = ['PRE_ATTESTATION_IMPORT', 'ORIGINAL_BUNDLE_LOST', 'RUN_RECORD_MISSING'] as const;
+export const MIGRATION_REBASELINE_SOURCE_KINDS = ['HISTORICAL_BACKUP'] as const;
+const Sha256Hex = z.string().regex(/^[0-9a-f]{64}$/);
+const ProbeTableDigest = z.object({ rows: z.number().int().nonnegative(), idsSha256: Sha256Hex }).strict();
+/**
+ * Canonical payload of GET /migrations/rebaseline-attestation. Keys appear in EXACTLY this order in the signed JSON (no whitespace);
+ * `tables` lists the probe tables in MIGRATION_PROBE_TABLES order. `tables` digests are of the BASELINE legacy ids (the reconstructed
+ * historical bundle), `current.rows` are the live row counts of the same probe tables.
+ */
+export const MigrationRebaselinePayload = z
+  .object({
+    v: z.literal(1),
+    kind: z.literal('REBASELINE'),
+    runId: z.string().min(1),
+    issuer: z.string().min(1),
+    externalOrganizationId: z.string().min(1),
+    organizationId: z.string().min(1),
+    externalSiteId: z.string().min(1),
+    siteId: z.string().min(1),
+    siteLinkMatches: z.boolean(),
+    reason: z.enum(MIGRATION_REBASELINE_REASONS),
+    operatorRef: z.string().min(1).max(200),
+    verifierVersion: z.string().min(1),
+    original: z
+      .object({ manifestSha256: Sha256Hex, exportedAt: z.string(), importedAt: z.string(), importAuditIds: z.array(z.string().min(1)).min(1) })
+      .strict(),
+    baseline: z
+      .object({
+        manifestSha256: Sha256Hex,
+        exporterVersion: z.string(),
+        sourceKind: z.enum(MIGRATION_REBASELINE_SOURCE_KINDS),
+        sourceEvidenceSha256: Sha256Hex,
+        asOf: z.string(),
+      })
+      .strict(),
+    tables: z.record(z.string(), ProbeTableDigest),
+    current: z
+      .object({
+        fingerprintSha256: Sha256Hex,
+        rows: z.record(z.string(), z.number().int().nonnegative()),
+        nativeRows: z.record(z.string(), z.number().int().nonnegative()),
+        explainedChanges: z.number().int().nonnegative(),
+      })
+      .strict(),
+    status: z.enum(['COMPLETED', 'REVOKED']),
+    revokedAt: z.string().nullable(),
+    revokedReason: z.string().nullable(),
+    verifiedAt: z.string(),
+    supersededByLaterRun: z.boolean(),
+    issuedAt: z.string(),
+  })
+  .strict();
+export type MigrationRebaselinePayload = z.infer<typeof MigrationRebaselinePayload>;
+/** `payload` = canonical JSON of MigrationRebaselinePayload; `signature` = signWebhook(<client webhook secret>, payload). */
+export type MigrationRebaselineAttestationResponse = { payload: string; signature: string };

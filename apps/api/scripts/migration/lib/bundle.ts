@@ -58,6 +58,9 @@ export interface BundleManifest {
     perItem: Record<string, { clinicId: string; currentStock: number; batchQuantitySum: number; custodyQuantityByLocation: Record<string, number> }>;
   };
   warnings: string[];
+  /** Present ONLY in a reconstructed historical baseline bundle (NoraMedi exporter --baseline-as-of): the re-baseline tool requires it. */
+  baseline?: { asOf: string; sourceKind: string; sourceEvidenceSha256: string };
+  excludedProjectionRows?: Record<string, number>;
 }
 
 export interface Bundle {
@@ -88,6 +91,32 @@ async function sha256File(file: string): Promise<{ sha256: string; bytes: number
     s.on('error', reject);
   });
   return { sha256: hash.digest('hex'), bytes, rows };
+}
+
+/**
+ * Verifies a SHA256SUMS file (sha256sum format, written last by the exporter): every listed file matches, no listed file is missing, no file
+ * (other than SHA256SUMS itself) is unlisted. Problems are prefixed BUNDLE_CHECKSUM_MISMATCH.
+ */
+async function verifySha256Sums(abs: string, sumsPath: string, problems: string[]): Promise<void> {
+  const listed = new Map<string, string>();
+  for (const rawLine of readFileSync(sumsPath, 'utf8').split(String.fromCharCode(10))) {
+    const line = rawLine.trimEnd();
+    if (!line.trim()) continue;
+    const m = /^([0-9a-f]{64}) [ *](.+)$/.exec(line);
+    if (!m || m[2]!.includes('/') || m[2]!.includes(String.fromCharCode(92))) { problems.push('BUNDLE_CHECKSUM_MISMATCH: malformed SHA256SUMS line'); continue; }
+    if (listed.has(m[2]!)) problems.push(`BUNDLE_CHECKSUM_MISMATCH: duplicate entry ${m[2]}`);
+    listed.set(m[2]!, m[1]!);
+  }
+  for (const [name, hex] of listed) {
+    const p = path.join(abs, name);
+    if (!existsSync(p)) { problems.push(`BUNDLE_CHECKSUM_MISMATCH: listed file ${name} is missing`); continue; }
+    if ((await sha256File(p)).sha256 !== hex) problems.push(`BUNDLE_CHECKSUM_MISMATCH: ${name} does not match SHA256SUMS`);
+  }
+  for (const name of readdirSync(abs)) {
+    if (name === 'SHA256SUMS' || !statSync(path.join(abs, name)).isFile()) continue;
+    if (!listed.has(name)) problems.push(`BUNDLE_CHECKSUM_MISMATCH: ${name} is not listed in SHA256SUMS`);
+  }
+  if (!listed.has('manifest.json')) problems.push('BUNDLE_CHECKSUM_MISMATCH: manifest.json is not listed in SHA256SUMS');
 }
 
 /** Loads manifest.json and verifies every file's sha256/bytes/rows. Throws BundleError listing every problem. */
@@ -135,8 +164,11 @@ export async function loadBundle(dir: string, opts: { expectManifestSha256?: str
     if (actual.rows !== f.rows) problems.push(`${entity}: row count mismatch (${actual.rows} lines != manifest ${f.rows})`);
     if (manifest.rowCounts?.[entity] !== f.rows) problems.push(`${entity}: rowCounts disagrees with files entry`);
   }
+  const sums = path.join(abs, 'SHA256SUMS');
+  const hasSums = existsSync(sums);
+  if (hasSums) await verifySha256Sums(abs, sums, problems);
   for (const name of readdirSync(abs)) {
-    if (name === 'manifest.json') continue;
+    if (name === 'manifest.json' || (hasSums && name === 'SHA256SUMS')) continue;
     if (!declared.has(name) && statSync(path.join(abs, name)).isFile()) problems.push(`unexpected extra file in bundle: ${name}`);
   }
   if (problems.length) throw new BundleError('Bundle verification failed', problems);

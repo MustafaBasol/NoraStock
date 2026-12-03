@@ -1,6 +1,6 @@
 import { afterAll, describe, expect, it } from 'vitest';
 import { createHash } from 'node:crypto';
-import { mkdtempSync, rmSync, writeFileSync, appendFileSync } from 'node:fs';
+import { mkdtempSync, rmSync, writeFileSync, appendFileSync, readFileSync, readdirSync } from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
 import { BUNDLE_ENTITIES, BundleError, loadBundle, readAll, readBatches } from '../../../scripts/migration/lib/bundle.js';
@@ -72,5 +72,65 @@ describe('loadBundle', () => {
     const { dir } = makeBundle();
     await expect(loadBundle(dir, { expectManifestSha256: 'f'.repeat(64) })).rejects.toThrow(/does not match the expected/);
     await expect(loadBundle(path.join(dir, 'nope'))).rejects.toThrow(/manifest.json not found/);
+  });
+});
+
+describe('SHA256SUMS (exporter 1.1.0) and baseline manifest fields', () => {
+  const NL = String.fromCharCode(10);
+  const sha = (p: string) => createHash('sha256').update(readFileSync(p)).digest('hex');
+  /** SHA256SUMS in sha256sum format over every file except itself. */
+  function withSums(b: { dir: string }, skip: string[] = []): void {
+    const lines = readdirSync(b.dir).filter((n) => n !== 'SHA256SUMS' && !skip.includes(n)).sort().map((n) => `${sha(path.join(b.dir, n))}  ${n}`);
+    writeFileSync(path.join(b.dir, 'SHA256SUMS'), lines.join(NL) + NL);
+  }
+  const problems = async (dir: string): Promise<string> => ((await loadBundle(dir).catch((e) => e)) as BundleError).problems?.join(NL) ?? '';
+
+  it('accepts a bundle whose SHA256SUMS is complete and correct; legacy bundles without it still load', async () => {
+    const b = makeBundle({ items: [{ id: 'i1' }] });
+    await loadBundle(b.dir); // legacy: no SHA256SUMS
+    withSums(b);
+    expect((await loadBundle(b.dir)).manifest.organizationId).toBe('org');
+  });
+
+  it('BUNDLE_CHECKSUM_MISMATCH: a listed file whose content differs (manifest.json included)', async () => {
+    const b = makeBundle();
+    withSums(b);
+    writeFileSync(path.join(b.dir, 'manifest.json'), readFileSync(path.join(b.dir, 'manifest.json'), 'utf8') + ' ');
+    expect(await problems(b.dir)).toMatch(/BUNDLE_CHECKSUM_MISMATCH: manifest.json does not match SHA256SUMS/);
+  });
+
+  it('BUNDLE_CHECKSUM_MISMATCH: a listed file that is missing', async () => {
+    const b = makeBundle();
+    withSums(b);
+    writeFileSync(path.join(b.dir, 'SHA256SUMS'), readFileSync(path.join(b.dir, 'SHA256SUMS'), 'utf8') + `${'a'.repeat(64)}  ghost.ndjson${NL}`);
+    expect(await problems(b.dir)).toMatch(/BUNDLE_CHECKSUM_MISMATCH: listed file ghost.ndjson is missing/);
+  });
+
+  it('BUNDLE_CHECKSUM_MISMATCH: an unlisted extra file, and a manifest that is not listed', async () => {
+    const b = makeBundle();
+    withSums(b);
+    writeFileSync(path.join(b.dir, 'extra.txt'), 'x');
+    const p = await problems(b.dir);
+    expect(p).toMatch(/BUNDLE_CHECKSUM_MISMATCH: extra.txt is not listed in SHA256SUMS/);
+    const b2 = makeBundle();
+    withSums(b2, ['manifest.json']);
+    expect(await problems(b2.dir)).toMatch(/BUNDLE_CHECKSUM_MISMATCH: manifest.json is not listed/);
+  });
+
+  it('BUNDLE_CHECKSUM_MISMATCH: malformed or path-traversing lines', async () => {
+    const b = makeBundle();
+    withSums(b);
+    writeFileSync(path.join(b.dir, 'SHA256SUMS'), readFileSync(path.join(b.dir, 'SHA256SUMS'), 'utf8') + `${'a'.repeat(64)}  ../x${NL}garbage${NL}`);
+    expect(await problems(b.dir)).toMatch(/malformed SHA256SUMS line/);
+  });
+
+  it('the manifest accepts baseline and excludedProjectionRows', async () => {
+    const b = makeBundle({}, (m) => {
+      m.baseline = { asOf: '2026-12-01T09:00:00.000Z', sourceKind: 'HISTORICAL_BACKUP', sourceEvidenceSha256: 'e'.repeat(64) };
+      m.excludedProjectionRows = { InventoryItem: 2 };
+    });
+    const loaded = await loadBundle(b.dir);
+    expect(loaded.manifest.baseline?.sourceKind).toBe('HISTORICAL_BACKUP');
+    expect(loaded.manifest.excludedProjectionRows).toEqual({ InventoryItem: 2 });
   });
 });

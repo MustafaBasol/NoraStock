@@ -116,3 +116,34 @@ export async function revokeImportRun(db: Queryable & { query: Queryable['query'
     throw e;
   }
 }
+
+/**
+ * Revoke a re-baseline run (MigrationRebaselineRun): same closed reasons, same idempotence, same audit action as revokeImportRun
+ * (migration.noramedi.run_revoked, entityType MigrationRebaselineRun).
+ */
+export async function revokeRebaselineRun(db: Queryable & { query: Queryable['query'] }, runId: string, reason: string): Promise<{ changed: boolean; status: string; revokedReason: string | null }> {
+  if (!(REVOKE_REASONS as readonly string[]).includes(reason)) throw new RevokeError(`--reason must be one of ${REVOKE_REASONS.join(', ')}`);
+  await db.query('BEGIN');
+  try {
+    const run = (await db.query(
+      'SELECT "id", "integrationId", "organizationId", "baselineManifestSha256", "status", "revokedReason" FROM "MigrationRebaselineRun" WHERE "id" = $1 FOR UPDATE',
+      [runId],
+    )).rows[0];
+    if (!run) throw new RevokeError(`no MigrationRebaselineRun ${runId}`);
+    if (run.status === 'REVOKED') {
+      await db.query('ROLLBACK');
+      return { changed: false, status: 'REVOKED', revokedReason: run.revokedReason ?? null };
+    }
+    await db.query(`UPDATE "MigrationRebaselineRun" SET "status" = 'REVOKED', "revokedAt" = now(), "revokedReason" = $2 WHERE "id" = $1`, [runId, reason]);
+    await db.query(
+      `INSERT INTO "AuditLog" (id, "organizationId", "actorType", "integrationId", action, "entityType", "entityId", metadata)
+       VALUES ($1, $2, 'SYSTEM', $3, 'migration.noramedi.run_revoked', 'MigrationRebaselineRun', $4, $5::jsonb)`,
+      [randomUUID(), run.organizationId, run.integrationId, runId, JSON.stringify({ reason, kind: 'rebaseline', baselineManifestSha256: run.baselineManifestSha256 })],
+    );
+    await db.query('COMMIT');
+    return { changed: true, status: 'REVOKED', revokedReason: reason };
+  } catch (e) {
+    try { await db.query('ROLLBACK'); } catch { /* already rolled back */ }
+    throw e;
+  }
+}

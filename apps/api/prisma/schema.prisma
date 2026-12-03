@@ -439,6 +439,7 @@ model IntegrationClient {
   serviceUsers IntegrationServiceUser[]
   remoteStates IntegrationRemoteState[]
   migrationRuns MigrationImportRun[]
+  migrationRebaselineRuns MigrationRebaselineRun[]
 }
 
 model IntegrationKey {
@@ -1248,4 +1249,46 @@ model MigrationImportRun {
 
   @@unique([integrationId, manifestSha256])
   @@index([integrationId, externalOrganizationId, importedAt])
+}
+
+/// NORASTOCK-011 re-baseline (contract 1.5.0): verified evidence that an organization whose NoraMedi data was imported WITHOUT a
+/// MigrationImportRun (contract < 1.4.0 import, or lost original bundle) still holds exactly the imported baseline plus provenance-
+/// explained native activity. Written ONLY by scripts/migration/rebaseline.ts (never touches business tables).
+model MigrationRebaselineRun {
+  id                          String            @id @default(uuid())
+  integrationId               String
+  integration                 IntegrationClient @relation(fields: [integrationId], references: [id])
+  tenantLinkId                String
+  organizationId              String
+  externalOrganizationId      String
+  /// PRE_ATTESTATION_IMPORT | ORIGINAL_BUNDLE_LOST | RUN_RECORD_MISSING
+  reason                      String
+  /// Operator reference token [A-Za-z0-9._:-]{1,200}
+  operatorRef                 String
+  verifierVersion             String
+  originalManifestSha256      String
+  originalExportedAt          DateTime
+  originalImportedAt          DateTime
+  /// AuditLog ids (action migration.noramedi.import) of the original import (trust anchor A1).
+  originalImportAuditIds      Json
+  baselineManifestSha256      String
+  baselineExporterVersion     String
+  /// HISTORICAL_BACKUP
+  baselineSourceKind          String
+  baselineSourceEvidenceSha256 String
+  baselineAsOf                DateTime
+  /// [{ externalSiteId, siteId, tables: { <probe table>: { rows, idsSha256 } } }] digests of the BASELINE legacy ids.
+  clinics                     Json
+  /// { fingerprintSha256, sites: [{ externalSiteId, siteId, tables: { <probe table>: { rows } } }], nativeRows: { <table>: n }, explainedChanges: { <action>: n } }
+  current                     Json
+  /// Same value as current.fingerprintSha256 (column for the unique idempotence key).
+  currentFingerprintSha256    String
+  verifiedAt                  DateTime          @default(now())
+  /// COMPLETED | REVOKED
+  status                      String            @default("COMPLETED")
+  revokedAt                   DateTime?
+  revokedReason               String?
+
+  @@unique([integrationId, organizationId, baselineManifestSha256, currentFingerprintSha256], map: "MigrationRebaselineRun_idem_key")
+  @@index([integrationId, externalOrganizationId, verifiedAt], map: "MigrationRebaselineRun_scope_idx")
 }
