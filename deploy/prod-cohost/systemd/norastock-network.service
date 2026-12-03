@@ -1,4 +1,4 @@
-# Install as /etc/systemd/system/norastock-network.service. Creates the dedicated docker network (fixed subnet, gateway and bridge name) BEFORE
+# Install as /etc/systemd/system/norastock-network.service. (No EnvironmentFile=: network-up.sh reads prod.env with the shared parser lib-env.sh.) Creates the dedicated docker network (fixed subnet, gateway and bridge name) BEFORE
 # PostgreSQL (which binds the gateway address) and the stack start. Idempotent; removing the network is a manual step.
 [Unit]
 Description=NoraStock dedicated docker network
@@ -10,8 +10,7 @@ StartLimitBurst=5
 [Service]
 Type=oneshot
 RemainAfterExit=yes
-EnvironmentFile=/etc/norastock/prod.env
-ExecStart=/bin/sh -c 'docker network inspect "${NS_NETWORK_NAME}" >/dev/null 2>&1 || docker network create --driver bridge --subnet "${NS_NET_SUBNET}" --gateway "${NS_NET_GATEWAY}" -o com.docker.network.bridge.name="${NS_BRIDGE}" "${NS_NETWORK_NAME}"'
+ExecStart=/opt/norastock/current/deploy/prod-cohost/network-up.sh
 
 [Install]
 WantedBy=multi-user.target

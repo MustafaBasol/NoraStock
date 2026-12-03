@@ -1,9 +1,15 @@
 # Install as /etc/systemd/system/norastock-egress-fw.service. Applies the DOCKER-USER / INPUT rules for the NoraStock bridge (egress-fw.sh).
-# Runs after the network exists and again after every docker restart (docker re-creates its chains). Validate first with:
-#   /opt/norastock/current/deploy/prod-cohost/egress-fw.sh --dry-run
+# Validate first with:  /opt/norastock/current/deploy/prod-cohost/egress-fw.sh --dry-run
+#
+# FAIL CLOSED:
+#  * there is NO ExecStop: stopping/restarting this unit (or docker) never lifts the restrictions while containers keep running. Removal is an
+#    explicit MANUAL operator command (runbook):  egress-fw.sh --remove
+#  * --apply builds the chains in one iptables-restore transaction and inserts the jumps last; on any error it removes the jumps it added
+#    and exits non-zero, which keeps norastock-stack.service (Requires= + BindsTo=) from starting.
+#  * PartOf=docker.service: after a docker (re)start this unit runs again (idempotent) and re-checks the jumps.
 [Unit]
 Description=NoraStock egress firewall (DOCKER-USER + INPUT for the norastock bridge)
-Requires=norastock-network.service
+Requires=docker.service norastock-network.service
 After=docker.service norastock-network.service
 PartOf=docker.service
 StartLimitIntervalSec=600
@@ -12,8 +18,8 @@ StartLimitBurst=5
 [Service]
 Type=oneshot
 RemainAfterExit=yes
+Environment=NS_ENV_FILE=/etc/norastock/prod.env
 ExecStart=/opt/norastock/current/deploy/prod-cohost/egress-fw.sh --apply
-ExecStop=/opt/norastock/current/deploy/prod-cohost/egress-fw.sh --remove
 
 [Install]
 WantedBy=multi-user.target

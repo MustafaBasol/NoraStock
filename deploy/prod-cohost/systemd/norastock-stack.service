@@ -2,12 +2,18 @@
 # Start order: norastock-network -> postgresql@16-norastock (dedicated cluster) -> this unit.
 # Upgrades/rollbacks ONLY via `systemctl restart norastock-stack` (stop all -> migrate alone -> api/worker/proxy): a migration therefore never
 # runs next to api+worker, which keeps slice memory <= PG 900 + migrate 512 + proxy 64 during it, and <= PG 900 + api 512 + worker 384 + proxy 64 = 1860 < 2000 at steady state.
+# BOOT ORDER vs dockerd auto-restart: containers use `restart: on-failure:5`. Docker re-starts at daemon start only containers whose policy is
+# `always`/`unless-stopped` (moby daemon.restore); `on-failure` is applied only when a container exits non-zero while the daemon runs, and a container
+# stopped by daemon shutdown is not restarted. So after a host/docker restart the containers stay down until THIS unit (ordered after the firewall
+# unit, Requires=+BindsTo=) starts them. Source-level reading, not exercised here (restarting dockerd on the shared workstation was out of scope):
+# verify once in staging by rebooting and checking `docker ps -a` before norastock-stack becomes active. Never switch these to always/unless-stopped.
 [Unit]
 Description=NoraStock application stack (migrate, api, worker, private mTLS proxy) via docker compose
-Requires=docker.service postgresql@16-norastock.service norastock-network.service
-After=docker.service postgresql@16-norastock.service norastock-network.service network-online.target
-Wants=network-online.target norastock-egress-fw.service
-After=norastock-egress-fw.service
+Requires=docker.service postgresql@16-norastock.service norastock-network.service norastock-egress-fw.service
+# BindsTo: if the firewall unit goes away/fails, this stack is stopped too (never run unrestricted).
+BindsTo=norastock-egress-fw.service
+After=docker.service postgresql@16-norastock.service norastock-network.service norastock-egress-fw.service network-online.target
+Wants=network-online.target
 # Restart-loop protection: more than 5 failed starts in 10 min => the unit stays failed (visible to the probe) instead of flapping.
 StartLimitIntervalSec=600
 StartLimitBurst=5
@@ -23,6 +29,8 @@ Environment=COMPOSE_PROJECT_NAME=norastock
 ExecStartPre=-/usr/bin/docker compose --env-file /etc/norastock/prod.env -f deploy/prod-cohost/compose.prod-cohost.yml stop api worker
 ExecStart=/usr/bin/docker compose --env-file /etc/norastock/prod.env -f deploy/prod-cohost/compose.prod-cohost.yml up -d --no-build --wait --wait-timeout 300
 ExecStop=/usr/bin/docker compose --env-file /etc/norastock/prod.env -f deploy/prod-cohost/compose.prod-cohost.yml stop
+# Post-migrate hardening (idempotent): the runtime role may only READ _prisma_migrations. Runs as postgres (peer auth); the file must be readable by postgres.
+ExecStartPost=/usr/sbin/runuser -u postgres -- /usr/bin/psql -p 5433 -d norastock -v ON_ERROR_STOP=1 -f /opt/norastock/current/deploy/prod-cohost/postgres-post-migrate.sql
 TimeoutStartSec=360
 TimeoutStopSec=120
 Restart=on-failure
