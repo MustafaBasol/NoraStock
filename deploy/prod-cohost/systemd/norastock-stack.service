@@ -2,11 +2,10 @@
 # Start order: norastock-network -> postgresql@16-norastock (dedicated cluster) -> this unit.
 # Upgrades/rollbacks ONLY via `systemctl restart norastock-stack` (stop all -> migrate alone -> api/worker/proxy): a migration therefore never
 # runs next to api+worker, which keeps slice memory <= PG 900 + migrate 512 + proxy 64 during it, and <= PG 900 + api 512 + worker 384 + proxy 64 = 1860 < 2000 at steady state.
-# BOOT ORDER vs dockerd auto-restart: containers use `restart: on-failure:5`. Docker re-starts at daemon start only containers whose policy is
-# `always`/`unless-stopped` (moby daemon.restore); `on-failure` is applied only when a container exits non-zero while the daemon runs, and a container
-# stopped by daemon shutdown is not restarted. So after a host/docker restart the containers stay down until THIS unit (ordered after the firewall
-# unit, Requires=+BindsTo=) starts them. Source-level reading, not exercised here (restarting dockerd on the shared workstation was out of scope):
-# verify once in staging by rebooting and checking `docker ps -a` before norastock-stack becomes active. Never switch these to always/unless-stopped.
+# BOOT ORDER (F1): the compose services use restart: "no", so dockerd NEVER starts NoraStock containers by itself (it restores on-failure/always/
+# unless-stopped containers at daemon start, before/without the firewall: reproduced in the isolated sandbox). Containers are started only by THIS unit
+# (Requires=+BindsTo=+After= the firewall unit, which itself runs Before=docker.service) and recovered by norastock-stack-watchdog.timer, which also
+# requires the firewall and this unit to be active. Never switch the services to on-failure/always/unless-stopped.
 [Unit]
 Description=NoraStock application stack (migrate, api, worker, private mTLS proxy) via docker compose
 Requires=docker.service postgresql@16-norastock.service norastock-network.service norastock-egress-fw.service

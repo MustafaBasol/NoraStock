@@ -121,20 +121,23 @@ on_err() { # fail closed: drop only the jumps added by this run, report failure
 
 if [ "$MODE" = "--dry-run" ]; then
   echo "# 1) chains, one atomic transaction:"; echo "iptables-restore --noflush <<'EOF'"; echo "$RESTORE"; echo "EOF"
-  echo "# 2) jumps inserted LAST (only when missing; DOCKER-USER must exist, i.e. docker is running):"
+  echo "iptables -S DOCKER-USER >/dev/null 2>&1 || iptables -N DOCKER-USER"
+  echo "# 2) jumps inserted LAST (only when missing; DOCKER-USER is created first when docker has not started yet: iptables -N DOCKER-USER):"
   for h in "${HOOKS[@]}"; do echo "$IPT -C $h 2>/dev/null || $IPT -I ${h%% *} 1 ${h#* }"; done
   echo "# 3) IPv6: nothing may leave over v6 from the bridge (only if ip6tables + DOCKER-USER exist):"
   echo "ip6tables -C DOCKER-USER -i $BR -j DROP 2>/dev/null || ip6tables -I DOCKER-USER 1 -i $BR -j DROP"
   exit 0
 fi
 
-$IPT -S DOCKER-USER >/dev/null 2>&1 || { echo "egress-fw: DOCKER-USER chain missing (is docker running?)" >&2; exit 1; }
+# The unit runs BEFORE docker.service (F1): create DOCKER-USER if docker has not yet; dockerd keeps and uses an existing DOCKER-USER chain.
+$IPT -S DOCKER-USER >/dev/null 2>&1 || $IPT -N DOCKER-USER
 printf '%s\n' "$RESTORE" | iptables-restore --noflush      # failure here changes nothing and aborts (set -e)
 trap on_err ERR
 for h in "${HOOKS[@]}"; do
   # shellcheck disable=SC2086
   if ! $IPT -C $h 2>/dev/null; then $IPT -I "${h%% *}" 1 ${h#* }; ADDED+=("$h"); fi
 done
+if command -v ip6tables >/dev/null; then ip6tables -S DOCKER-USER >/dev/null 2>&1 || ip6tables -N DOCKER-USER 2>/dev/null || true; fi
 if command -v ip6tables >/dev/null && ip6tables -S DOCKER-USER >/dev/null 2>&1; then
   ip6tables -C DOCKER-USER -i "$BR" -j DROP 2>/dev/null || ip6tables -I DOCKER-USER 1 -i "$BR" -j DROP
 fi

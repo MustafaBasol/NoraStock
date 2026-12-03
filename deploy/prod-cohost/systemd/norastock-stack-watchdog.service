@@ -1,0 +1,21 @@
+# Install as /etc/systemd/system/norastock-stack-watchdog.service (+ .timer). Crash recovery for api/worker/proxy (compose restart is "no" on
+# purpose, see compose.prod-cohost.yml / norastock-stack.service). Runs ONLY while the firewall unit AND the stack unit are active; it never runs
+# migrate (stack-watchdog.sh uses --no-deps) and never starts anything when the firewall unit is not active.
+[Unit]
+Description=NoraStock stack watchdog (restart crashed api/worker/proxy, only while firewall + stack units are active)
+After=norastock-egress-fw.service norastock-stack.service
+# No start-rate limit here: the timer fires every 60 s and most runs are legitimate no-ops (a unit start-limit would eventually block a healthy
+# watchdog). The restart-storm bound lives in stack-watchdog.sh (max 5 recoveries / 15 min, then the unit FAILS visibly).
+StartLimitIntervalSec=0
+
+[Service]
+Type=oneshot
+Slice=norastock.slice
+RuntimeDirectory=norastock-watchdog
+RuntimeDirectoryPreserve=yes
+WorkingDirectory=/opt/norastock/current
+Environment=NS_ENV_FILE=/etc/norastock/prod.env
+ExecCondition=/bin/systemctl is-active --quiet norastock-egress-fw.service
+ExecCondition=/bin/systemctl is-active --quiet norastock-stack.service
+ExecStart=/opt/norastock/current/deploy/prod-cohost/stack-watchdog.sh
+TimeoutStartSec=300

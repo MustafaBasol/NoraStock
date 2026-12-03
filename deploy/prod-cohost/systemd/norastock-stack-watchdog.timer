@@ -1,0 +1,11 @@
+# Install as /etc/systemd/system/norastock-stack-watchdog.timer, `systemctl enable --now norastock-stack-watchdog.timer`.
+[Unit]
+Description=NoraStock stack watchdog, every 60 s (first run 2 min after boot)
+
+[Timer]
+OnBootSec=2min
+OnUnitInactiveSec=60s
+AccuracySec=5s
+
+[Install]
+WantedBy=timers.target

@@ -1,0 +1,4 @@
+# Append to /etc/postgresql/16/norastock/environment (read by pg_ctlcluster; F2). Without it Debian's pg_ctlcluster sets the postmaster to -900
+# and every backend to 0, so the unit's OOMScoreAdjust=300 has no effect on PostgreSQL. With it the backends/children inherit 300 (the postmaster
+# keeps -900 by design). Restart the cluster after changing it:  systemctl restart postgresql@16-norastock  (this restarts norastock-stack too).
+PG_OOM_ADJUST_VALUE = '300'

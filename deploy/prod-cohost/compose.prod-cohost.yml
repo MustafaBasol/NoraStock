@@ -54,6 +54,8 @@ x-hardening: &hardening
   cap_drop: [ALL]
   security_opt: ["no-new-privileges:true"]
   cgroup_parent: ${NS_CGROUP_PARENT:-norastock.slice}
+  # NoraStock is the preferred system-wide OOM victim (NoraMedi stays 0); PostgreSQL gets the same via PG_OOM_ADJUST_VALUE (see runbook).
+  oom_score_adj: 300
   networks: [nsnet]
   logging:
     driver: json-file
@@ -73,11 +75,12 @@ services:
       DB_POOL_MAX: "2"
     deploy: { resources: { limits: { cpus: "1.0", memory: 512M } } }
 
-  # restart: on-failure:5 (not unless-stopped): a crash-looping api/worker stops after 5 attempts instead of burning CPU forever
-  # and hiding the fault; the failed container is visible to the probe (docker ps / healthcheck) and to the stack unit.
+  # restart: "no" on EVERY service (F1): dockerd must never start NoraStock containers by itself (it restores on-failure/always/unless-stopped
+  # containers at daemon start, before/without the egress firewall). Crash recovery = norastock-stack-watchdog.timer, which acts only while
+  # norastock-egress-fw.service AND norastock-stack.service are active. Never switch these to on-failure/always/unless-stopped.
   api:
     <<: *hardening
-    restart: on-failure:5
+    restart: "no"
     stop_grace_period: 30s
     image: norastock-api:${NORASTOCK_IMAGE_TAG}
     environment: *api-env
@@ -92,7 +95,7 @@ services:
 
   worker:
     <<: *hardening
-    restart: on-failure:5
+    restart: "no"
     stop_grace_period: 45s
     image: norastock-api:${NORASTOCK_IMAGE_TAG}
     command: ["../../node_modules/.bin/tsx", "src/worker.ts"]
@@ -113,7 +116,7 @@ services:
   # Server cert from the private NoraStock internal CA; a client certificate from the same CA is REQUIRED (nginx-private.conf).
   proxy:
     <<: *hardening
-    restart: on-failure:5
+    restart: "no"
     stop_grace_period: 10s
     tmpfs: ["/tmp:size=32m,mode=1777"]
     image: nginxinc/nginx-unprivileged:1.27-alpine

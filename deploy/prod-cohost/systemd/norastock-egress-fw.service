@@ -2,16 +2,20 @@
 # Validate first with:  /opt/norastock/current/deploy/prod-cohost/egress-fw.sh --dry-run
 #
 # FAIL CLOSED:
+#  * Before=docker.service (F1): the firewall is applied BEFORE dockerd starts, so no container can ever run without it. egress-fw.sh creates the
+#    DOCKER-USER chain when docker has not yet (dockerd keeps and uses an existing DOCKER-USER chain: verified in the isolated sandbox). This
+#    unit therefore has NO Requires=/After=/PartOf= on docker.service or norastock-network.service (the network unit needs docker, which would
+#    make a cycle; the rules match the bridge by NAME, so the bridge does not have to exist yet).
+#  * NoraStock containers are never started by dockerd (compose: restart "no"); they are started only by norastock-stack.service (and recovered
+#    by norastock-stack-watchdog.service), both of which require THIS unit to be active.
 #  * there is NO ExecStop: stopping/restarting this unit (or docker) never lifts the restrictions while containers keep running. Removal is an
 #    explicit MANUAL operator command (runbook):  egress-fw.sh --remove
 #  * --apply builds the chains in one iptables-restore transaction and inserts the jumps last; on any error it removes the jumps it added
 #    and exits non-zero, which keeps norastock-stack.service (Requires= + BindsTo=) from starting.
-#  * PartOf=docker.service: after a docker (re)start this unit runs again (idempotent) and re-checks the jumps.
+# Dependency chain (boot): firewall -> docker -> norastock-network -> postgresql@16-norastock -> norastock-stack -> (timer) stack-watchdog.
 [Unit]
 Description=NoraStock egress firewall (DOCKER-USER + INPUT for the norastock bridge)
-Requires=docker.service norastock-network.service
-After=docker.service norastock-network.service
-PartOf=docker.service
+Before=docker.service
 StartLimitIntervalSec=600
 StartLimitBurst=5
 

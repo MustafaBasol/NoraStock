@@ -41,10 +41,10 @@ unset NS_ENV_FILE
 echo "== 1. certificates (internal-ca.sh) in a temp dir"
 export NS_CA_DIR="$TMP/ca"; "$PD/internal-ca.sh" init >/dev/null && "$PD/internal-ca.sh" issue-server stock.noramedi.internal >/dev/null && "$PD/internal-ca.sh" issue-client noramedi-integration >/dev/null
 "$PD/internal-ca.sh" issue-client other-client >/dev/null
-"$PD/internal-ca.sh" verify >/dev/null && pass "internal-ca.sh verify (chain, purpose, SAN, expiry)" || fail "internal-ca.sh verify"
 mkdir -p "$TMP/tls"
 cp "$TMP/ca/issued/stock.noramedi.internal/cert.pem" "$TMP/tls/server.crt"; cp "$TMP/ca/issued/stock.noramedi.internal/key.pem" "$TMP/tls/server.key"; cp "$TMP/ca/ca.crt" "$TMP/tls/ca.crt"
 chmod 644 "$TMP/tls/"*   # test only; production: key owned by uid 101, 0400
+"$PD/internal-ca.sh" verify --ca-bundle "$TMP/tls/ca.crt" --server-cert "$TMP/tls/server.crt" --client-cert "$TMP/ca/issued/noramedi-integration/cert.pem" --client-ca "$TMP/none" >/dev/null && pass "internal-ca.sh verify (deployed-cert chain, purpose, SAN, expiry)" || fail "internal-ca.sh verify"
 CA="$(w "$TMP/ca/ca.crt")"; CC="$(w "$TMP/ca/issued/noramedi-integration/cert.pem")"; CK="$(w "$TMP/ca/issued/noramedi-integration/key.pem")"
 OC="$(w "$TMP/ca/issued/other-client/cert.pem")"; OK="$(w "$TMP/ca/issued/other-client/key.pem")"
 SC="$(w "$TMP/ca/issued/stock.noramedi.internal/cert.pem")"; SK="$(w "$TMP/ca/issued/stock.noramedi.internal/key.pem")"
