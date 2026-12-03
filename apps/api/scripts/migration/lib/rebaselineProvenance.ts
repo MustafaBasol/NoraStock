@@ -8,7 +8,7 @@
  * fail closed: this module never whitelists them. Pure: no database access (the caller loads the rows and the audit evidence).
  */
 import type { Rec } from './pgutil.js';
-import { signedDeltaOfPlainMovement, type ImportedEntity } from './rebaselineSpec.js';
+import { LEDGER_CUSTODY_EVENT_TYPES, SELF_HEAL_LOCATION, custodyEventEffects, signedDeltaOfPlainMovement, type ImportedEntity } from './rebaselineSpec.js';
 
 export interface Audit {
   id: string;
@@ -20,9 +20,17 @@ export interface Audit {
   metadata: Rec;
 }
 
+export type ExplanationKind = 'audit' | 'ledgerReplay' | 'selfHeal';
+
 export interface Explanation {
   path: string;
   audit: Audit | null;
+}
+
+/** How a native row was accepted: by an audit row, by the ledger conditions + replay (no audit), or by the self-heal shape. */
+export function kindOf(e: Explanation): ExplanationKind {
+  if (e.audit) return 'audit';
+  return e.path === 'location_default_selfheal' ? 'selfHeal' : 'ledgerReplay';
 }
 
 export interface ProvenanceInput {
@@ -31,6 +39,12 @@ export interface ProvenanceInput {
   db: Readonly<Record<ImportedEntity, ReadonlyMap<string, Rec>>>;
   /** Ids present in the (reconstructed) baseline bundle, per imported entity. */
   baselineIds: Readonly<Record<ImportedEntity, ReadonlySet<string>>>;
+  /** Users with a membership in the organization (ledger condition 3). */
+  orgUserIds: ReadonlySet<string>;
+  /** This integration (ledger condition 3, alternative actor). */
+  integrationId: string;
+  /** Original import time (ledger condition 1). */
+  importedAt: string;
 }
 
 const num = (v: unknown): number | null => {
@@ -40,7 +54,6 @@ const num = (v: unknown): number | null => {
 const asArray = (v: unknown): unknown[] => (Array.isArray(v) ? v : []);
 const sameLoc = (a: unknown, b: unknown): boolean => (a ?? null) === (b ?? null);
 
-const CUSTODY_TRANSITION_TYPES = new Set(['TRANSFER', 'HANDOVER', 'RETURN', 'CONSUME', 'LOST', 'DAMAGED', 'EXPIRED', 'LOCATION_TRANSFER', 'RECEIVE', 'COUNT']);
 
 export class Provenance {
   private readonly byKey = new Map<string, Audit[]>();
@@ -124,7 +137,7 @@ export class Provenance {
       case 'units':
         return one('unit', 'inventory_unit_created', id);
       case 'locations':
-        return one('location', 'inventory_location_created', id);
+        return one('location', 'inventory_location_created', id) ?? (this.isSelfHeal(row) ? { path: 'location_default_selfheal', audit: null } : null);
       case 'suppliers':
         return one('supplier', 'supplier.create', id);
       case 'purchaseInvoices':
@@ -207,7 +220,7 @@ export class Provenance {
         const ev = ref ? this.input.db.custodyEvents.get(ref) : undefined;
         if (ev && !this.input.baselineIds.custodyEvents.has(String(ev.id))) {
           const ex = this.explanationOf('custodyEvents', String(ev.id));
-          if (ex) return { path: 'custody_override', audit: ex.audit };
+          if (ex?.audit) return { path: 'custody_override', audit: ex.audit };
         }
         break;
       }
@@ -217,6 +230,8 @@ export class Provenance {
       const a = this.consumePrefixes.get(keyPrefix(t.idempotencyKey));
       if (a) return { path: 'integration_consume', audit: a };
     }
+    const lp = this.ledgerTxPath(t);
+    if (lp) return { path: lp, audit: null };
     // opening stock of an item created natively (the item audit carries metadata.openingStock)
     if (t.type === 'in' && !t.referenceType) {
       const a = this.aud('inventory_item_created', String(t.itemId), site)[0];
@@ -272,6 +287,10 @@ export class Provenance {
       const a = this.aud('inventory_custody_units_materialized', sourceId, site).find((x) => x.metadata?.requestId === requestId && asArray(x.metadata?.createdCustodyRecordIds).includes(e.custodyRecordId));
       if (a) return { path: 'custody_materialize', audit: a };
     }
+    if (!reason.startsWith('UNIT_MATERIALIZE') && !reason.startsWith('purchase_invoice') && !reason.startsWith('MANUAL_STOCK_OUT')) {
+      const lp = this.ledgerEventPath(e);
+      if (lp) return { path: lp, audit: null };
+    }
     if (e.type === 'RECALL' && e.batchId) {
       const a = this.auditsOfAction('inventory_recall_registered').find((x) => asArray(x.metadata?.batchIds).includes(e.batchId) && (x.siteId === null || x.siteId === site));
       if (a) return { path: 'recall', audit: a };
@@ -279,30 +298,65 @@ export class Provenance {
     return null;
   }
 
+  // ── ledger acceptance (append-only ledger rows of the unaudited paths): conditions 1-5; condition 6 (replay) runs in the verifier ──
+  private actorValid(userId: unknown, integrationId?: unknown): boolean {
+    return (typeof userId === 'string' && this.input.orgUserIds.has(userId)) || (typeof integrationId === 'string' && integrationId === this.input.integrationId);
+  }
+
+  private ledgerTxPath(t: Rec): string | null {
+    const site = String(t.siteId);
+    if (!(Date.parse(String(t.createdAt)) > Date.parse(this.input.importedAt))) return null; // (1)
+    if (!this.actorValid(t.performedById, t.writtenByIntegrationId)) return null; // (3)
+    const item = this.input.db.items.get(String(t.itemId));
+    if (!item || item.siteId !== site) return null; // (4)
+    const batch = t.batchId ? this.input.db.batches.get(String(t.batchId)) : undefined;
+    if (t.batchId && (!batch || batch.siteId !== site || batch.itemId !== t.itemId)) return null; // (4)
+    const nativeBatch = t.batchId ? !this.input.baselineIds.batches.has(String(t.batchId)) : false;
+    if (t.type === 'in') {
+      const ref = t.referenceType ?? null;
+      if (ref !== null && ref !== 'STOCK_MOVEMENT_REQUEST') return null; // (5)
+      if (t.batchId) return nativeBatch ? 'lot_receive' : null;
+      return 'manual_stock_in';
+    }
+    if (t.type === 'out' && t.referenceType === 'CUSTODY_EVENT' && t.referenceId) {
+      const ev = this.input.db.custodyEvents.get(String(t.referenceId));
+      if (!ev || ev.siteId !== site || ev.itemId !== t.itemId) return null; // (4)
+      if (this.input.baselineIds.custodyEvents.has(String(ev.id)) || !this.explanationOf('custodyEvents', String(ev.id))) return null;
+      return 'custody_consume'; // (5)
+    }
+    return null;
+  }
+
+  private ledgerEventPath(e: Rec): string | null {
+    const site = String(e.siteId);
+    if (!(Date.parse(String(e.createdAt)) > Date.parse(this.input.importedAt))) return null; // (1)
+    if (!this.actorValid(e.actorUserId)) return null; // (3)
+    if (!LEDGER_CUSTODY_EVENT_TYPES.includes(String(e.type))) return null; // (5)
+    const rec = this.input.db.custodyRecords.get(String(e.custodyRecordId));
+    const item = this.input.db.items.get(String(e.itemId));
+    if (!rec || rec.siteId !== site || rec.itemId !== e.itemId || !item || item.siteId !== site) return null; // (4)
+    if (e.batchId) { const b = this.input.db.batches.get(String(e.batchId)); if (!b || b.siteId !== site) return null; }
+    if (!custodyEventEffects({ type: String(e.type), fromLocation: e.fromLocation ?? null, toLocation: e.toLocation ?? null, quantity: Number(e.quantity), reason: e.reason ?? null })) return null; // (5)
+    return 'custody_transition';
+  }
+
+  private isSelfHeal(l: Rec): boolean {
+    if (l.name !== SELF_HEAL_LOCATION.name || l.normalizedName !== SELF_HEAL_LOCATION.normalizedName || l.isActive !== SELF_HEAL_LOCATION.isActive || l.isDefault !== SELF_HEAL_LOCATION.isDefault) return false;
+    if (Date.parse(String(l.createdAt)) <= Date.parse(this.input.importedAt)) return false;
+    // the self-heal only creates a default when the site has none: no OTHER default location exists in the site
+    for (const o of this.input.db.locations.values()) if (o.id !== l.id && o.siteId === l.siteId && o.isDefault === true) return false;
+    return true;
+  }
+
   /**
    * For a native row with NO explanation: the id of the WRITE_PATHS entry (status UNAUDITED) whose signature the row has, else null
    * (the row is then simply REBASELINE_UNEXPLAINED_EXTRA). Never used to explain anything.
    */
   unauditedPathOf(entity: ImportedEntity, row: Rec): string | null {
-    switch (entity) {
-      case 'transactions': {
-        if (row.referenceType === 'CUSTODY_EVENT') return 'custody_consume';
-        const reqRef = !row.referenceType || row.referenceType === 'STOCK_MOVEMENT_REQUEST';
-        if (row.type === 'in' && reqRef && row.batchId && !this.input.baselineIds.batches.has(String(row.batchId))) return 'lot_receive';
-        if (row.type === 'in' && reqRef && !row.batchId) return 'manual_stock_in';
-        return null;
-      }
-      case 'batches':
-        return (this.nativeTxByBatch.get(String(row.id)) ?? []).map((t) => this.unauditedPathOf('transactions', t)).find((p) => p !== null) ?? null;
-      case 'locations':
-        return row.isDefault === true && row.normalizedName === 'main warehouse' ? 'location_default_selfheal' : null;
-      case 'custodyEvents':
-        return CUSTODY_TRANSITION_TYPES.has(String(row.type)) ? 'custody_transition' : null;
-      case 'custodyRecords':
-        return (this.nativeEventsByRecord.get(String(row.id)) ?? []).map((e) => this.unauditedPathOf('custodyEvents', e)).find((p) => p !== null) ?? null;
-      default:
-        return null;
-    }
+    // excel_import is the only remaining UNAUDITED path: its per-run summary audit (inventory_import) names no row. A native item / batch /
+    // transaction of a site that has such a summary after the import cannot be told apart from a direct SQL insert.
+    if (entity !== 'items' && entity !== 'batches' && entity !== 'transactions') return null;
+    return this.auditsOfAction('inventory_import').some((a) => a.entityId === row.siteId || a.siteId === row.siteId) ? 'excel_import' : null;
   }
 
   // ── signed deltas for the ledger closure ───────────────────────────────────────

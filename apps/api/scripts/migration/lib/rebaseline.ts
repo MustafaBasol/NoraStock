@@ -19,10 +19,10 @@ import { computeClinicTables, PROBE_TABLE_ENTITIES } from './importRun.js';
 import { ENTITY_DEFS, MappingError, diffFields, sameQty, type EntityDef, type TargetCtx } from './mapping.js';
 import { newClient, type Queryable, type Rec } from './pgutil.js';
 import { scanBundlePrivacy, type SensitiveValues } from './privacy.js';
-import { Provenance, type Audit } from './rebaselineProvenance.js';
+import { Provenance, kindOf, type Audit } from './rebaselineProvenance.js';
 import {
   AUDIT_ACTION_IMPORT, AUDIT_ACTION_REBASELINE, ENTITY_COLUMN_SPECS, NON_PROBE_ENTITIES, OPERATOR_REF_RE, REASONS_AFTER_REVOKED_RUN, REBASELINE_CODES,
-  REBASELINE_REASONS, REBASELINE_VERIFIER_VERSION, VERIFICATION_FAILED_CODES, WRITE_PATHS, custodyEventEffects, type ImportedEntity, type RebaselineReason,
+  REBASELINE_REASONS, REBASELINE_VERIFIER_VERSION, VERIFICATION_FAILED_CODES, WRITE_PATHS, TERMINAL_CUSTODY_LOCATIONS, custodyEventEffects, type ImportedEntity, type RebaselineReason,
 } from './rebaselineSpec.js';
 import { lookupUserMap, resolveTarget, TargetError, type TargetInfo } from './target.js';
 
@@ -102,7 +102,7 @@ interface Verified {
   originalAudits: Audit[];
   original: { manifestSha256: string; exportedAt: string; importedAt: string };
   clinics: Awaited<ReturnType<typeof computeClinicTables>>;
-  current: { fingerprintSha256: string; sites: Array<{ externalSiteId: string; siteId: string; rows: Record<string, number>; nativeRows: Record<string, number>; explainedChanges: number }>; explainedChangesByAction: Record<string, number> };
+  current: { fingerprintSha256: string; sites: Array<{ externalSiteId: string; siteId: string; rows: Record<string, number>; nativeRows: Record<string, number>; explainedChanges: number }>; explainedChangesByAction: Record<string, number>; explainedBreakdown: { audit: number; ledgerReplay: number; selfHeal: number } };
   nativeRows: Record<string, number>;
   baselineRows: Record<string, number>;
   watermark: Watermark;
@@ -292,18 +292,22 @@ async function verify(db: Queryable, bundle: Bundle, baseline: { asOf: string; s
   }
 
   // audit evidence (same organization, after the original import) + provenance
-  const actions = [...new Set(WRITE_PATHS.flatMap((p) => p.auditActions))];
+  const actions = [...new Set([...WRITE_PATHS.flatMap((p) => p.auditActions), 'inventory_import'])];
+  const orgUserIds = new Set((await db.query('SELECT "userId" FROM "Membership" WHERE "organizationId" = $1', [target.organizationId])).rows.map((r) => String(r.userId)));
   const audits: Audit[] = (await db.query(
     `SELECT id, action, "entityType", "entityId", "siteId", "createdAt", metadata FROM "AuditLog"
       WHERE "organizationId" = $1 AND "createdAt" > $2::timestamp AND action = ANY($3) ORDER BY "createdAt", id`,
     [target.organizationId, importedAt, actions],
   )).rows.map((r) => ({ id: String(r.id), action: String(r.action), entityType: r.entityType ?? null, entityId: r.entityId ?? null, siteId: r.siteId ?? null, createdAt: String(r.createdAt), metadata: r.metadata ?? {} }));
-  const prov = new Provenance({ audits, db: db_, baselineIds });
+  const prov = new Provenance({ audits, db: db_, baselineIds, orgUserIds, integrationId: target.integrationId, importedAt });
 
   // 6. imported-row integrity
   const explainedByAction = new Map<string, number>();
   const explainedBySite = new Map<string, number>();
-  const countExplained = (path: string, siteId: string): void => {
+  const breakdown = { audit: 0, ledgerReplay: 0, selfHeal: 0 };
+  const hasLedgerTx = (itemId: string): boolean => prov.nativeTransactionsOfItem(itemId).some((t) => { const x = prov.explanationOf('transactions', String(t.id)); return x !== null && kindOf(x) === 'ledgerReplay'; });
+  const countExplained = (path: string, siteId: string, itemId?: string): void => {
+    if (path === 'custody_events' || (path === 'stock_movement' && itemId && hasLedgerTx(itemId))) breakdown.ledgerReplay++; else breakdown.audit++;
     explainedByAction.set(path, (explainedByAction.get(path) ?? 0) + 1);
     explainedBySite.set(siteId, (explainedBySite.get(siteId) ?? 0) + 1);
   };
@@ -320,7 +324,7 @@ async function verify(db: Queryable, bundle: Bundle, baseline: { asOf: string; s
       for (const field of nonUpdatedAt) {
         const path = prov.changeExplanation(entity, cur, field);
         if (!path) throw new Refusal(REBASELINE_CODES.UNEXPLAINED_CHANGE, { entity: spec.table, id: String(mapped.id), field });
-        countExplained(path, String(cur.siteId));
+        countExplained(path, String(cur.siteId), entity === 'items' ? String(cur.id) : undefined);
       }
       if (mutableDiff.includes('updatedAt')) {
         if (nonUpdatedAt.length === 0 && !prov.updatedAtExplained(entity, cur)) throw new Refusal(REBASELINE_CODES.UNEXPLAINED_CHANGE, { entity: spec.table, id: String(mapped.id), field: 'updatedAt' });
@@ -341,6 +345,8 @@ async function verify(db: Queryable, bundle: Bundle, baseline: { asOf: string; s
         if (p) throw new Refusal(REBASELINE_CODES.UNAUDITED_WRITE_PATH, { entity: tableOf(entity), id, path: p });
         throw new Refusal(REBASELINE_CODES.UNEXPLAINED_EXTRA, { entity: tableOf(entity), id });
       }
+      const kind = kindOf(prov.explanationOf(entity, id)!);
+      breakdown[kind]++;
       const s = nativeBySite.get(String(row.siteId)) ?? {};
       s[tableOf(entity)] = (s[tableOf(entity)] ?? 0) + 1;
       nativeBySite.set(String(row.siteId), s);
@@ -349,6 +355,7 @@ async function verify(db: Queryable, bundle: Bundle, baseline: { asOf: string; s
 
   // 8. ledger closure
   ledgerClosure(prov, db_, baselineRows, audits);
+  custodyRecordReplay(prov, db_, baselineRows);
 
   // 9. fingerprint + watermark
   const fingerprintSha256 = await computeFingerprint(db, target.siteIds);
@@ -368,7 +375,7 @@ async function verify(db: Queryable, bundle: Bundle, baseline: { asOf: string; s
   });
   return {
     bundle, target, originalAudits, original, clinics, nativeRows, baselineRows: baselineCount, watermark,
-    current: { fingerprintSha256, sites, explainedChangesByAction: Object.fromEntries([...explainedByAction].sort(([a], [b]) => (a < b ? -1 : 1))) },
+    current: { fingerprintSha256, sites, explainedChangesByAction: Object.fromEntries([...explainedByAction].sort(([a], [b]) => (a < b ? -1 : 1))), explainedBreakdown: breakdown },
   };
 }
 
@@ -481,7 +488,7 @@ async function recordRun(db: Queryable, opts: RebaselineOptions, v: Verified): P
   const m = v.bundle.manifest;
   const b = baselineOf(v.bundle);
   const runId = randomUUID();
-  const current = { fingerprintSha256: v.current.fingerprintSha256, sites: v.current.sites, explainedChangesByAction: v.current.explainedChangesByAction, watermark: { auditCount: v.watermark.auditCount, auditMaxCreatedAt: v.watermark.auditMaxCreatedAt, ledgerCounts: v.watermark.ledgerCounts, snapshot: v.watermark.snapshot } };
+  const current = { fingerprintSha256: v.current.fingerprintSha256, sites: v.current.sites, explainedChangesByAction: v.current.explainedChangesByAction, explainedBreakdown: v.current.explainedBreakdown, watermark: { auditCount: v.watermark.auditCount, auditMaxCreatedAt: v.watermark.auditMaxCreatedAt, ledgerCounts: v.watermark.ledgerCounts, snapshot: v.watermark.snapshot } };
   const ins = await db.query(
     `INSERT INTO "MigrationRebaselineRun"
        ("id", "integrationId", "tenantLinkId", "organizationId", "externalOrganizationId", "reason", "operatorRef", "verifierVersion",
@@ -517,3 +524,53 @@ async function recordRun(db: Queryable, opts: RebaselineOptions, v: Verified): P
   return { runId, recorded: true };
 }
 
+
+/**
+ * Ledger condition 6 for custody records: replay the NATIVE custody events (createdAt, id order) on top of the baseline record and require the
+ * current record to equal the result for location, custodian, quantity and isActive (lastEventAt within 5 s of the last event: the service stamps
+ * it with a separate clock read). Records with materialization / cancellation (ADJUSTMENT) events are covered by their audit rows and by the
+ * per-label closure; a partial LOCATION_TRANSFER pair or a RECEIVE on an imported record only replays the fields that are deterministic.
+ */
+function custodyRecordReplay(prov: Provenance, db: Record<ImportedEntity, Map<string, Rec>>, baseline: Record<ImportedEntity, Rec[]>): void {
+  const base = new Map(baseline.custodyRecords.map((r) => [String(r.id), r]));
+  const byRecord = new Map<string, Rec[]>();
+  for (const id of prov.nativeIds.custodyEvents) {
+    const e = db.custodyEvents.get(id)!;
+    const k = String(e.custodyRecordId);
+    (byRecord.get(k) ?? byRecord.set(k, []).get(k)!).push(e);
+  }
+  const terminal = (l: unknown): boolean => TERMINAL_CUSTODY_LOCATIONS.includes(String(l));
+  for (const [rid, events] of byRecord) {
+    if (events.some((e) => e.type === 'ADJUSTMENT')) continue;
+    const cur = db.custodyRecords.get(rid);
+    if (!cur) throw new Refusal(REBASELINE_CODES.LEDGER_MISMATCH, { entity: 'InventoryCustodyRecord', id: rid, field: 'row' });
+    events.sort((a, b) => (Date.parse(String(a.createdAt)) - Date.parse(String(b.createdAt))) || (String(a.id) < String(b.id) ? -1 : 1));
+    const b0 = base.get(rid);
+    let st = b0 ? { location: String(b0.location), custodianUserId: (b0.custodianUserId ?? null) as string | null, quantity: Number(b0.quantity), isActive: b0.isActive === true, last: Date.parse(String(b0.lastEventAt)) } : null;
+    let qtyReplayable = true;
+    for (const e of events) {
+      const reason = typeof e.reason === 'string' ? e.reason : '';
+      const at = Date.parse(String(e.createdAt));
+      if (e.type === 'LOCATION_TRANSFER') { qtyReplayable = false; if (st) st.last = at; continue; }
+      if (e.type === 'RECALL') { if (st) st.last = at; continue; }
+      if (reason.startsWith('SPLIT_SOURCE:')) { if (st) { st.quantity -= Number(e.quantity); st.last = at; } continue; }
+      if (reason.startsWith('SPLIT_DEST:') || (e.type === 'RECEIVE' && !st)) {
+        st = { location: String(e.toLocation), custodianUserId: (e.toCustodianUserId ?? null) as string | null, quantity: Number(e.quantity), isActive: !terminal(e.toLocation), last: at };
+        continue;
+      }
+      if (e.type === 'RECEIVE') { qtyReplayable = false; if (st) st.last = at; continue; }
+      if (!st) { qtyReplayable = false; st = { location: String(e.toLocation), custodianUserId: (e.toCustodianUserId ?? null) as string | null, quantity: Number(cur.quantity), isActive: !terminal(e.toLocation), last: at }; continue; }
+      st.location = String(e.toLocation);
+      st.custodianUserId = (e.toCustodianUserId ?? null) as string | null;
+      st.isActive = !terminal(e.toLocation);
+      st.last = at;
+    }
+    if (!st) continue;
+    const bad = (field: string): never => { throw new Refusal(REBASELINE_CODES.LEDGER_MISMATCH, { entity: 'InventoryCustodyRecord', id: rid, field }); };
+    if (cur.location !== st.location) bad('location');
+    if ((cur.custodianUserId ?? null) !== st.custodianUserId) bad('custodianUserId');
+    if (cur.isActive !== st.isActive) bad('isActive');
+    if (qtyReplayable && !sameQty(Number(cur.quantity), st.quantity)) bad('quantity');
+    if (Math.abs(Date.parse(String(cur.lastEventAt)) - st.last) > 5000) bad('lastEventAt');
+  }
+}

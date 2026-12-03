@@ -9,7 +9,7 @@ import { INTEGRATION_CONTRACT_VERSION, MIGRATION_REBASELINE_REASONS, MigrationRe
 import { ENTITY_DEFS } from '../../../scripts/migration/lib/mapping.js';
 import { MUST_BE_NULL } from '../../../scripts/migration/lib/privacy.js';
 import {
-  ENTITY_COLUMN_SPECS, OPERATOR_REF_RE, REBASELINE_CODES, REBASELINE_REASONS, UNAUDITED_PATH_IDS, VERIFICATION_FAILED_CODES, WRITE_PATHS, custodyEventEffects, signedDeltaOfPlainMovement,
+  ENTITY_COLUMN_SPECS, LEDGER_CUSTODY_EVENT_TYPES, LEDGER_REPLAY_PATH_IDS, LEDGER_TRANSACTION_SHAPES, OPERATOR_REF_RE, SELF_HEAL_LOCATION, TERMINAL_CUSTODY_LOCATIONS, REBASELINE_CODES, REBASELINE_REASONS, UNAUDITED_PATH_IDS, VERIFICATION_FAILED_CODES, WRITE_PATHS, custodyEventEffects, signedDeltaOfPlainMovement,
 } from '../../../scripts/migration/lib/rebaselineSpec.js';
 import { exitCodeFor, validateRebaselineArgs } from '../../../scripts/migration/lib/rebaseline.js';
 
@@ -131,9 +131,11 @@ describe('write-path / audit table', () => {
 
   it('path ids are unique and the UNAUDITED set is exactly the reported findings', () => {
     expect(new Set(WRITE_PATHS.map((p) => p.id)).size).toBe(WRITE_PATHS.length);
-    expect([...UNAUDITED_PATH_IDS].sort()).toEqual(['custody_consume', 'custody_transition', 'excel_import', 'location_default_selfheal', 'lot_receive', 'manual_stock_in']);
+    expect([...UNAUDITED_PATH_IDS]).toEqual(['excel_import']);
+    expect([...LEDGER_REPLAY_PATH_IDS].sort()).toEqual(['custody_consume', 'custody_transition', 'lot_receive', 'manual_stock_in']);
+    expect(WRITE_PATHS.find((p) => p.id === 'location_default_selfheal')!.status).toBe('SELF_HEAL');
     for (const p of WRITE_PATHS) {
-      if (p.status === 'UNAUDITED') expect(p.auditActions).toEqual([]);
+      if (p.status !== 'AUDITED' && p.status !== 'DERIVED') expect(p.auditActions).toEqual([]);
       else expect(p.auditActions.length).toBeGreaterThan(0);
     }
   });
@@ -150,6 +152,21 @@ describe('write-path / audit table', () => {
     const consume = custody.slice(custody.indexOf('const consumeMovement = await tx.inventoryTransaction.create'), custody.indexOf("eventType: 'custody.consumed'"));
     expect(consume).not.toMatch(/writeAuditLog/);
     expect(custody).toContain('if (opts.isOverride === true) {'); // the only audit of a plain transition
+  });
+});
+
+describe('ledger-replay pins (docs section 5)', () => {
+  const SRC = path.resolve(import.meta.dirname, '../../../src');
+  it('self-heal shape equals ensureDefaultLocationInTx; terminal locations equal the state machine; shapes are pinned', () => {
+    const loc = readFileSync(path.join(SRC, 'services/inventory/locationService.ts'), 'utf8');
+    expect(loc).toContain(`DEFAULT_LOCATION_NAME = '${SELF_HEAL_LOCATION.name}'`);
+    expect(SELF_HEAL_LOCATION).toEqual({ name: 'Main Warehouse', normalizedName: 'main warehouse', isActive: true, isDefault: true });
+    const sm = readFileSync(path.join(SRC, 'services/inventory/custodyStateMachine.ts'), 'utf8');
+    const block = sm.slice(sm.indexOf('const TERMINAL_LOCATIONS'), sm.indexOf('export function isTerminalLocation'));
+    for (const l of TERMINAL_CUSTODY_LOCATIONS) expect(block).toContain(`'${l}'`);
+    expect([...TERMINAL_CUSTODY_LOCATIONS].sort()).toEqual(['CONSUMED', 'DAMAGED', 'EXPIRED', 'LOST']);
+    expect([...LEDGER_TRANSACTION_SHAPES]).toEqual(['in:none', 'in:STOCK_MOVEMENT_REQUEST', 'in:batch', 'out:CUSTODY_EVENT']);
+    expect([...LEDGER_CUSTODY_EVENT_TYPES].sort()).toEqual(['CONSUME', 'COUNT', 'DAMAGED', 'EXPIRED', 'HANDOVER', 'LOCATION_TRANSFER', 'LOST', 'RECALL', 'RECEIVE', 'RETURN', 'TRANSFER']);
   });
 });
 

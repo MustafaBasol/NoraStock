@@ -166,7 +166,8 @@ export function custodyEventEffects(e: { type: string; fromLocation: string | nu
 
 // ───────────────────────────── write-path / audit table (docs §2.1) ─────────────────────────────
 
-export type PathStatus = 'AUDITED' | 'DERIVED' | 'UNAUDITED';
+/** LEDGER_REPLAY: no audit row, but the rows are APPEND-ONLY ledger rows that are accepted only under the six ledger conditions + exact replay (docs section 5). SELF_HEAL: deterministic-shape row. */
+export type PathStatus = 'AUDITED' | 'DERIVED' | 'UNAUDITED' | 'LEDGER_REPLAY' | 'SELF_HEAL';
 export interface WritePath {
   id: string;
   status: PathStatus;
@@ -193,8 +194,8 @@ export const WRITE_PATHS: readonly WritePath[] = [
   { id: 'item_identity_map', status: 'AUDITED', source: 'routes/inventoryScan.ts', tables: ['InventoryItem'], auditActions: ['inventory_item_identity_mapped'], reference: 'entityId = item id (gtin / productIdScheme / productIdValue)' },
   { id: 'manual_stock_movement', status: 'AUDITED', source: 'routes/inventory.ts POST /inventory/:id/transactions (out / adjustment below stock)', tables: ['InventoryTransaction', 'InventoryItem', 'InventoryBatch', 'InventoryCustodyRecord', 'InventoryCustodyEvent'], auditActions: ['inventory_manual_stock_movement'], reference: 'entityId = transaction id; metadata.transactionId / custodyEventIds / custodyRecordIds; custody events carry reason MANUAL_STOCK_OUT:<transactionId>:' },
   { id: 'manual_adjustment', status: 'AUDITED', source: 'routes/inventory.ts POST /inventory/:id/transactions (adjustment)', tables: ['InventoryTransaction', 'InventoryItem'], auditActions: ['inventory_adjustment'], reference: 'entityId = transaction id; metadata.previousStock / resultingStock give the signed delta' },
-  { id: 'manual_stock_in', status: 'UNAUDITED', source: 'routes/inventory.ts POST /inventory/:id/transactions (type in)', tables: ['InventoryTransaction', 'InventoryItem'], auditActions: [], reference: 'none: a manual stock-in writes the ledger row and the stock increment but no AuditLog row' },
-  { id: 'lot_receive', status: 'UNAUDITED', source: 'routes/inventoryBatches.ts POST /inventory/:id/batches (receive)', tables: ['InventoryBatch', 'InventoryTransaction', 'InventoryItem'], auditActions: [], reference: 'none: a lot/serial receipt writes batch + ledger + stock + weighted cost but no AuditLog row' },
+  { id: 'manual_stock_in', status: 'LEDGER_REPLAY', source: 'routes/inventory.ts POST /inventory/:id/transactions (type in)', tables: ['InventoryTransaction', 'InventoryItem'], auditActions: [], reference: 'none: a manual stock-in writes the ledger row and the stock increment but no AuditLog row' },
+  { id: 'lot_receive', status: 'LEDGER_REPLAY', source: 'routes/inventoryBatches.ts POST /inventory/:id/batches (receive)', tables: ['InventoryBatch', 'InventoryTransaction', 'InventoryItem'], auditActions: [], reference: 'none: a lot/serial receipt writes batch + ledger + stock + weighted cost but no AuditLog row' },
   { id: 'batch_status', status: 'AUDITED', source: 'routes/inventoryBatches.ts quarantine / release', tables: ['InventoryBatch'], auditActions: ['inventory_batch_quarantined', 'inventory_batch_released'], reference: 'entityId = batch id' },
   { id: 'recall', status: 'AUDITED', source: 'routes/inventoryRecall.ts', tables: ['InventoryBatch', 'InventoryCustodyEvent'], auditActions: ['inventory_recall_registered'], reference: 'metadata.batchIds (entityId = first batch); RECALL events tied through batchId' },
   { id: 'integration_consume', status: 'AUDITED', source: 'services/consumption/consume.ts (POST /integration/v1/consume)', tables: ['InventoryTransaction', 'InventoryItem'], auditActions: ['stock.consumed'], reference: 'entityId = FIRST movement id; the other movements of the call share the idempotencyKey prefix (<scope>:<key>:<itemId>)' },
@@ -208,12 +209,24 @@ export const WRITE_PATHS: readonly WritePath[] = [
   { id: 'supplier', status: 'AUDITED', source: 'routes/suppliers.ts', tables: ['Supplier'], auditActions: ['supplier.create', 'supplier.update'], reference: 'entityId = supplier id' },
   { id: 'unit', status: 'AUDITED', source: 'routes/inventoryUnits.ts', tables: ['InventoryUnit'], auditActions: ['inventory_unit_created', 'inventory_unit_updated', 'inventory_unit_deactivated'], reference: 'entityId = unit id' },
   { id: 'location', status: 'AUDITED', source: 'routes/inventoryLocations.ts', tables: ['InventoryLocation'], auditActions: ['inventory_location_created', 'inventory_location_updated', 'inventory_location_deactivated', 'inventory_location_default_changed'], reference: 'entityId = location id; the default flag flips on the previous default too (same site)' },
-  { id: 'location_default_selfheal', status: 'UNAUDITED', source: 'services/inventory/locationService.ts ensureDefaultLocationInTx (runs on GET locations and other reads)', tables: ['InventoryLocation'], auditActions: [], reference: 'none: the default "Main Warehouse" row is created on first need without an audit row' },
+  { id: 'location_default_selfheal', status: 'SELF_HEAL', source: 'services/inventory/locationService.ts ensureDefaultLocationInTx (runs on GET locations and other reads)', tables: ['InventoryLocation'], auditActions: [], reference: 'none: the default "Main Warehouse" row is created on first need without an audit row' },
   { id: 'custody_override', status: 'AUDITED', source: 'services/inventory/custodyService.ts applyTransition / applyMovementOrSplit (isOverride)', tables: ['InventoryCustodyRecord', 'InventoryCustodyEvent'], auditActions: ['inventory_custody_override'], reference: 'entityId = custody record id (single) / each of source+destination record (split); metadata.custodyEventId / counterpartCustodyEventId; matched on record + type + from/to' },
   { id: 'custody_materialize', status: 'AUDITED', source: 'services/inventory/custodyService.ts applyUnitMaterialization', tables: ['InventoryCustodyRecord', 'InventoryCustodyEvent'], auditActions: ['inventory_custody_units_materialized'], reference: 'entityId = source record; metadata.requestId / createdCustodyRecordIds; events carry reason UNIT_MATERIALIZE_SOURCE:<requestId> / UNIT_MATERIALIZE_UNIT:<requestId>:<source>' },
-  { id: 'custody_transition', status: 'UNAUDITED', source: 'services/inventory/custodyService.ts transfer / handover / accept / return / consume / lost / damaged / expired / location transfer / partial split (NOT isOverride)', tables: ['InventoryCustodyRecord', 'InventoryCustodyEvent'], auditActions: [], reference: 'none: only an isOverride event gets an AuditLog row; an ordinary transition (including the SPLIT_SOURCE / SPLIT_DEST pair of a partial move) has none' },
-  { id: 'custody_consume', status: 'UNAUDITED', source: 'services/inventory/custodyService.ts consumeCustody / approveLossReport (stock-moving custody exits)', tables: ['InventoryTransaction', 'InventoryItem', 'InventoryBatch', 'InventoryCustodyEvent'], auditActions: [], reference: 'none: the ledger row references the custody event (referenceType CUSTODY_EVENT) but neither is audited unless the event is an override' },
+  { id: 'custody_transition', status: 'LEDGER_REPLAY', source: 'services/inventory/custodyService.ts transfer / handover / accept / return / consume / lost / damaged / expired / location transfer / partial split (NOT isOverride)', tables: ['InventoryCustodyRecord', 'InventoryCustodyEvent'], auditActions: [], reference: 'none: only an isOverride event gets an AuditLog row; an ordinary transition (including the SPLIT_SOURCE / SPLIT_DEST pair of a partial move) has none' },
+  { id: 'custody_consume', status: 'LEDGER_REPLAY', source: 'services/inventory/custodyService.ts consumeCustody / approveLossReport (stock-moving custody exits)', tables: ['InventoryTransaction', 'InventoryItem', 'InventoryBatch', 'InventoryCustodyEvent'], auditActions: [], reference: 'none: the ledger row references the custody event (referenceType CUSTODY_EVENT) but neither is audited unless the event is an override' },
   { id: 'excel_import', status: 'UNAUDITED', source: 'services/inventory/inventoryImport.ts', tables: ['InventoryItem', 'InventoryBatch', 'InventoryTransaction'], auditActions: [], reference: 'only a per-run SUMMARY row (action inventory_import) (counts, entityId = site id) written OUTSIDE the transaction by a never-throwing writer: it names no row, so imported rows cannot be explained by it' },
 ];
+
+/** Path ids verified by ledger replay instead of by audit. */
+export const LEDGER_REPLAY_PATH_IDS: readonly string[] = WRITE_PATHS.filter((p) => p.status === 'LEDGER_REPLAY').map((p) => p.id);
+
+/** Deterministic shape of ensureDefaultLocationInTx (services/inventory/locationService.ts, DEFAULT_LOCATION_NAME). */
+export const SELF_HEAL_LOCATION = { name: 'Main Warehouse', normalizedName: 'main warehouse', isActive: true, isDefault: true } as const;
+
+/** Shapes of the append-only ledger rows the LEDGER_REPLAY paths produce (condition 5). */
+export const LEDGER_CUSTODY_EVENT_TYPES: readonly string[] = ['TRANSFER', 'HANDOVER', 'RETURN', 'CONSUME', 'LOST', 'DAMAGED', 'EXPIRED', 'LOCATION_TRANSFER', 'RECEIVE', 'RECALL', 'COUNT'];
+export const LEDGER_TRANSACTION_SHAPES: readonly string[] = ['in:none', 'in:STOCK_MOVEMENT_REQUEST', 'in:batch', 'out:CUSTODY_EVENT'];
+/** Custody locations whose records are inactive (custodyStateMachine isTerminalLocation). */
+export const TERMINAL_CUSTODY_LOCATIONS: readonly string[] = ['CONSUMED', 'LOST', 'DAMAGED', 'EXPIRED'];
 
 export const UNAUDITED_PATH_IDS: readonly string[] = WRITE_PATHS.filter((p) => p.status === 'UNAUDITED').map((p) => p.id);

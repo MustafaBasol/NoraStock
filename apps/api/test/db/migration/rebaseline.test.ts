@@ -58,6 +58,7 @@ async function setup(opts: { keepRun?: boolean; skipImport?: boolean } = {}): Pr
   }
   userId = randomUUID();
   await tgt(`INSERT INTO "User" (id, email, name, "updatedAt") VALUES ($1, $2, 'U', now())`, [userId, `u-${userId}@test.norastock.invalid`]);
+  await tgt(`INSERT INTO "Membership" (id, "organizationId", "userId", role, "allSites", "updatedAt") VALUES ($1,$2,$3,'OWNER',true,now())`, [randomUUID(), prov.organizationId, userId]);
   await sleep(1300);
 }
 
@@ -255,12 +256,11 @@ describe('refusals (each proves zero business-table writes)', () => {
     refused(r, 'REBASELINE_LEDGER_MISMATCH', 2);
     expect(r.detail).toMatchObject({ entity: 'PurchaseInvoice', field: 'total' });
   });
-  it('UNAUDITED_WRITE_PATH:<path> fails closed (a plain manual stock-in writes no audit) and is never whitelisted', async () => {
-    await tgt(`INSERT INTO "InventoryTransaction" (id, "siteId", "itemId", type, quantity, "performedById") VALUES ($1,$2,$3,'in',4,$4)`, [randomUUID(), siteA(), itemA(0), userId]);
-    await tgt(`UPDATE "InventoryItem" SET "currentStock" = "currentStock" + 4, "updatedAt" = now() WHERE id = $1`, [itemA(0)]);
+  it('UNAUDITED_WRITE_PATH:excel_import fails closed: a native item of a site with an Excel-import summary audit cannot be told from a SQL insert', async () => {
+    await tgt(`INSERT INTO "InventoryItem" (id, "siteId", "organizationId", name, "updatedAt") VALUES ('xl-item', $1, $2, 'Xl', now())`, [siteA(), prov.organizationId]);
+    await tgt(`INSERT INTO "AuditLog" (id, "organizationId", "siteId", action, "entityType", "entityId", metadata) VALUES ($1,$2,$3,'inventory_import','Site',$3,'{"created":1}'::jsonb)`, [randomUUID(), prov.organizationId, siteA()]);
     await sleep(1300);
-    const r = await run(baselineOf(imported));
-    refused(r, 'REBASELINE_UNAUDITED_WRITE_PATH:manual_stock_in', 2);
+    refused(await run(baselineOf(imported)), 'REBASELINE_UNAUDITED_WRITE_PATH:excel_import', 2);
   });
   it('cross-tenant bundle: a bundle of another organization is refused (target not ready)', async () => {
     const other = buildSyntheticBundle({ organizationId: 'someone-else', clinicIds: ['clinic-a', 'clinic-b'] });
@@ -288,6 +288,96 @@ describe('refusals (each proves zero business-table writes)', () => {
     refused(r, 'REBASELINE_CONCURRENT_MUTATION', 2);
     expect(await tgt('SELECT id FROM "MigrationRebaselineRun"')).toHaveLength(0);
     expect((await tgt(`SELECT count(*)::int AS n FROM "AuditLog" WHERE action = 'migration.noramedi.rebaseline_recorded'`))[0]!.n).toBe(0);
+  });
+});
+
+describe('ledger replay (append-only ledger rows of unaudited paths: verified by replay, not by audit)', () => {
+  const T0 = (): number => Date.now() + 5_000;
+  const ts = (base: number, n: number): string => new Date(base + n * 50).toISOString();
+  const insEvent = (o: { rec: string; type: string; from: string | null; to: string; qty: number; reason?: string | null; at: string; actor?: string; toCust?: string | null; fromCust?: string | null }) =>
+    tgt(
+      `INSERT INTO "InventoryCustodyEvent" (id, "siteId", "custodyRecordId", "itemId", type, "fromLocation", "toLocation", quantity, reason, "fromCustodianUserId", "toCustodianUserId", "actorUserId", "createdAt") VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12,$13)`,
+      [randomUUID(), siteA(), o.rec, itemA(0), o.type, o.from, o.to, o.qty, o.reason ?? null, o.fromCust ?? null, o.toCust ?? null, o.actor ?? userId, o.at],
+    );
+  /** transfer (WAREHOUSE->STAFF), partial split (1 to PRACTITIONER), return (STAFF->WAREHOUSE) and consume - all WITHOUT override and without any audit row. */
+  async function custodyScenario(o: { actor?: string; r1Location?: string } = {}): Promise<{ r1: string; r2: string }> {
+    const base = T0();
+    const r1 = randomUUID();
+    const r2 = randomUUID();
+    const rec = (id: string, qr: string, loc: string, qty: number, active: boolean, last: string) =>
+      tgt(`INSERT INTO "InventoryCustodyRecord" (id, "siteId", "itemId", "qrCode", location, quantity, "isActive", "lastEventAt", "createdAt", "updatedAt") VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$8,$8)`, [id, siteA(), itemA(0), qr, loc, qty, active, last]);
+    await rec(r1, `qr-${r1}`, o.r1Location ?? 'WAREHOUSE', 3, true, ts(base, 4));
+    await rec(r2, `qr-${r2}`, 'CONSUMED', 1, false, ts(base, 5));
+    const A = o.actor;
+    await insEvent({ rec: r1, type: 'RECEIVE', from: null, to: 'WAREHOUSE', qty: 4, at: ts(base, 0), actor: A });
+    await insEvent({ rec: r1, type: 'TRANSFER', from: 'WAREHOUSE', to: 'STAFF', qty: 4, at: ts(base, 1), toCust: userId, actor: A });
+    await insEvent({ rec: r1, type: 'TRANSFER', from: 'STAFF', to: 'STAFF', qty: 1, reason: `SPLIT_SOURCE:${r2}`, at: ts(base, 2), toCust: userId, fromCust: userId, actor: A });
+    await insEvent({ rec: r2, type: 'TRANSFER', from: 'STAFF', to: 'PRACTITIONER', qty: 1, reason: `SPLIT_DEST:${r1}`, at: ts(base, 2), actor: A });
+    await insEvent({ rec: r1, type: 'RETURN', from: 'STAFF', to: 'WAREHOUSE', qty: 3, at: ts(base, 4), fromCust: userId, actor: A });
+    const consumeEv = randomUUID();
+    await tgt(`INSERT INTO "InventoryCustodyEvent" (id, "siteId", "custodyRecordId", "itemId", type, "fromLocation", "toLocation", quantity, "actorUserId", "createdAt") VALUES ($1,$2,$3,$4,'CONSUME','PRACTITIONER','CONSUMED',1,$5,$6)`, [consumeEv, siteA(), r2, itemA(0), A ?? userId, ts(base, 5)]);
+    await tgt(`INSERT INTO "InventoryTransaction" (id, "siteId", "itemId", type, quantity, "performedById", "referenceType", "referenceId", "createdAt") VALUES ($1,$2,$3,'out',1,$4,'CUSTODY_EVENT',$5,$6)`, [randomUUID(), siteA(), itemA(0), A ?? userId, consumeEv, ts(base, 5)]);
+    await tgt(`UPDATE "InventoryItem" SET "currentStock" = "currentStock" - 1, "updatedAt" = now() WHERE id = $1`, [itemA(0)]);
+    await sleep(1300);
+    return { r1, r2 };
+  }
+
+  it('custody transfer, split, return and consume WITHOUT override (no audit row) are verified by replay', async () => {
+    await custodyScenario();
+    const r = await run(baselineOf(imported), { apply: true });
+    expect(r).toMatchObject({ ok: true, exitCode: 0, recorded: true });
+    const rows = await tgt('SELECT current FROM "MigrationRebaselineRun"');
+    expect(rows[0]!.current.explainedBreakdown.ledgerReplay).toBeGreaterThan(0);
+    expect(rows[0]!.current.explainedBreakdown.audit).toBe(0);
+    expect(await tgt(`SELECT id FROM "AuditLog" WHERE action LIKE 'inventory_custody%'`)).toHaveLength(0);
+  });
+  it('a manual stock-in and a native default location (self-heal shape) are accepted; the breakdown is recorded', async () => {
+    await tgt(`INSERT INTO "InventoryTransaction" (id, "siteId", "itemId", type, quantity, "performedById") VALUES ($1,$2,$3,'in',4,$4)`, [randomUUID(), siteA(), itemA(0), userId]);
+    await tgt(`UPDATE "InventoryItem" SET "currentStock" = "currentStock" + 4, "updatedAt" = now() WHERE id = $1`, [itemA(0)]);
+    await tgt(`INSERT INTO "InventoryLocation" (id, "siteId", name, "normalizedName", "isActive", "isDefault", "updatedAt") VALUES ($1,$2,'Main Warehouse','main warehouse',true,true,now())`, [randomUUID(), siteA()]);
+    await sleep(1300);
+    const r = await run(baselineOf(imported), { apply: true });
+    expect(r).toMatchObject({ ok: true, exitCode: 0 });
+    const b = (await tgt('SELECT current FROM "MigrationRebaselineRun"'))[0]!.current.explainedBreakdown;
+    expect(b.selfHeal).toBe(1);
+    expect(b.ledgerReplay).toBeGreaterThanOrEqual(1);
+  });
+  it('a self-heal lookalike that does not match the exact shape is refused', async () => {
+    await tgt(`INSERT INTO "InventoryLocation" (id, "siteId", name, "normalizedName", "isActive", "isDefault", "updatedAt") VALUES ($1,$2,'Main Warehouse 2','main warehouse 2',true,true,now())`, [randomUUID(), siteA()]);
+    await sleep(1300);
+    refused(await run(baselineOf(imported)), 'REBASELINE_UNEXPLAINED_EXTRA', 2);
+  });
+  it('a forged ledger row with no valid actor (user without membership) is refused', async () => {
+    const outsider = randomUUID();
+    await tgt(`INSERT INTO "User" (id, email, name, "updatedAt") VALUES ($1,$2,'X',now())`, [outsider, `x-${outsider}@test.norastock.invalid`]);
+    await tgt(`INSERT INTO "InventoryTransaction" (id, "siteId", "itemId", type, quantity, "performedById") VALUES ($1,$2,$3,'in',4,$4)`, [randomUUID(), siteA(), itemA(0), outsider]);
+    await tgt(`UPDATE "InventoryItem" SET "currentStock" = "currentStock" + 4, "updatedAt" = now() WHERE id = $1`, [itemA(0)]);
+    await sleep(1300);
+    refused(await run(baselineOf(imported)), 'REBASELINE_UNEXPLAINED_EXTRA', 2);
+  });
+  it('a forged custody event / consume row with no valid actor is refused', async () => {
+    const outsider = randomUUID();
+    await tgt(`INSERT INTO "User" (id, email, name, "updatedAt") VALUES ($1,$2,'X',now())`, [outsider, `x-${outsider}@test.norastock.invalid`]);
+    await custodyScenario({ actor: outsider });
+    refused(await run(baselineOf(imported)), 'REBASELINE_UNEXPLAINED_EXTRA', 2);
+  });
+  it('a ledger row whose replay does not reproduce the current custody state is REBASELINE_LEDGER_MISMATCH', async () => {
+    const { r1 } = await custodyScenario({ r1Location: 'STAFF' }); // events replay to WAREHOUSE
+    const r = await run(baselineOf(imported));
+    refused(r, 'REBASELINE_LEDGER_MISMATCH', 2);
+    expect(r.detail).toMatchObject({ entity: 'InventoryCustodyRecord' });
+    void r1;
+  });
+  it('a stock-in whose stock increment differs from the ledger row is LEDGER_MISMATCH', async () => {
+    await tgt(`INSERT INTO "InventoryTransaction" (id, "siteId", "itemId", type, quantity, "performedById") VALUES ($1,$2,$3,'in',4,$4)`, [randomUUID(), siteA(), itemA(0), userId]);
+    await tgt(`UPDATE "InventoryItem" SET "currentStock" = "currentStock" + 9, "updatedAt" = now() WHERE id = $1`, [itemA(0)]);
+    await sleep(1300);
+    refused(await run(baselineOf(imported)), 'REBASELINE_LEDGER_MISMATCH', 2);
+  });
+  it('a direct SQL custody record (location set with no event at all) is refused', async () => {
+    await tgt(`INSERT INTO "InventoryCustodyRecord" (id, "siteId", "itemId", "qrCode", location, quantity, "updatedAt") VALUES ($1,$2,$3,'qr-sql','STAFF',2,now())`, [randomUUID(), siteA(), itemA(0)]);
+    await sleep(1300);
+    refused(await run(baselineOf(imported)), 'REBASELINE_UNEXPLAINED_EXTRA', 2);
   });
 });
 

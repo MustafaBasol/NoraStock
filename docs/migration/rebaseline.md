@@ -69,16 +69,27 @@ A native row or change is explained only by an `AuditLog` row of the same organi
 | purchase_invoice_draft / approve / cancel | purchaseInvoices, purchasing | purchase_invoice.create / .update / .approve / .cancel | audited |
 | supplier, unit, location | routes | supplier.*, inventory_unit_*, inventory_location_* | audited |
 | custody_override, custody_materialize | custodyService (isOverride, unit materialization) | inventory_custody_override, inventory_custody_units_materialized | audited |
-| **manual_stock_in** | POST transactions (type in) | none | **UNAUDITED** |
-| **lot_receive** | POST batches (receive) | none | **UNAUDITED** |
-| **location_default_selfheal** | ensureDefaultLocationInTx (runs on reads) | none | **UNAUDITED** |
-| **custody_transition** | transfer / handover / accept / return / lost / damaged / expired / location transfer / partial split (not override) | none | **UNAUDITED** |
-| **custody_consume** | consumeCustody / approveLossReport | none (ledger row references the custody event, neither audited) | **UNAUDITED** |
-| **excel_import** | inventoryImport | per-run summary only, names no row | **UNAUDITED** |
+| **manual_stock_in** | POST transactions (type in) | none (append-only ledger row) | ledger replay |
+| **lot_receive** | POST batches (receive) | none (append-only ledger rows) | ledger replay |
+| **custody_transition** | transfer / handover / accept / return / lost / damaged / expired / location transfer / partial split (not override) | none (append-only custody events) | ledger replay |
+| **custody_consume** | consumeCustody / approveLossReport | none (ledger row references the custody event) | ledger replay |
+| **location_default_selfheal** | ensureDefaultLocationInTx (runs on reads) | none | accepted only for the exact deterministic shape (name "Main Warehouse", normalized "main warehouse", active, default, created after the import, no other default in the site) |
+| **excel_import** | inventoryImport | per-run summary only, names no row | **UNAUDITED: fails closed** |
 
-Rows of an unaudited path **fail closed** with `REBASELINE_UNAUDITED_WRITE_PATH:<path>`. They are never whitelisted: the tool cannot distinguish them from a direct SQL insert.
-Consequence: an organization with such post-cutover activity cannot be verified until NoraStock audits these paths (follow-up work item); the supported clinics are those whose
-post-cutover writes went through audited paths.
+### Ledger rows are verified by replay, not by audit
+
+For the append-only ledger rows of the paths marked "ledger replay" the ledger row itself is the provenance record. A native ledger row is accepted ONLY when ALL hold:
+1. `createdAt` is after the original import; 2. it belongs to a site of the organization;
+3. the actor is valid: `performedById` / `actorUserId` is a user with a membership in the organization, or `writtenByIntegrationId` equals this integration;
+4. referential integrity: the item / batch / custody record / referenced custody event exist in the same site (and agree on item);
+5. the row has a shape the path produces (pinned in `rebaselineSpec.ts`: stock-in without reference or STOCK_MOVEMENT_REQUEST, lot receive into a native batch, consume referencing a custody event, custody event types in `LEDGER_CUSTODY_EVENT_TYPES` with a modelled effect);
+6. exact replay: baseline state plus all native ledger events in (createdAt, id) order reproduces item stock, batch quantity, custody quantity per (item, batch, location label) and, per custody record, location, custodian, quantity and isActive (lastEventAt within 5 s). Any difference is `REBASELINE_LEDGER_MISMATCH`.
+
+Non-ledger mutations and new non-ledger rows (items, invoices, suppliers, prices, names, metadata) still require an audit row. The run record carries an UNSIGNED breakdown `current.explainedBreakdown = { audit, ledgerReplay, selfHeal }`; the signed `current.explainedChanges` total is unchanged.
+`REBASELINE_UNAUDITED_WRITE_PATH:<path>` remains for any write path that is neither audited nor an append-only ledger (today: `excel_import`, reported when a site has an Excel-import summary audit after the import and a native item / batch / transaction lacks an audit).
+
+### Follow-up finding (forward hardening, not a fix for history)
+NoraStock write paths without an audit row: manual stock-in, lot receive, default-location self-heal, every non-override custody transition (including the split pair and custody consume) and the Excel import. They are verifiable only through replay (or not at all for the import); auditing them going forward would make future re-baselines audit-backed.
 
 ## 6. Limits
 
