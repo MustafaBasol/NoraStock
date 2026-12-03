@@ -1,0 +1,19 @@
+# Install as /etc/systemd/system/norastock-egress-fw.service. Applies the DOCKER-USER / INPUT rules for the NoraStock bridge (egress-fw.sh).
+# Runs after the network exists and again after every docker restart (docker re-creates its chains). Validate first with:
+#   /opt/norastock/current/deploy/prod-cohost/egress-fw.sh --dry-run
+[Unit]
+Description=NoraStock egress firewall (DOCKER-USER + INPUT for the norastock bridge)
+Requires=norastock-network.service
+After=docker.service norastock-network.service
+PartOf=docker.service
+StartLimitIntervalSec=600
+StartLimitBurst=5
+
+[Service]
+Type=oneshot
+RemainAfterExit=yes
+ExecStart=/opt/norastock/current/deploy/prod-cohost/egress-fw.sh --apply
+ExecStop=/opt/norastock/current/deploy/prod-cohost/egress-fw.sh --remove
+
+[Install]
+WantedBy=multi-user.target

@@ -1,20 +1,32 @@
 # Install as /etc/systemd/system/norastock-stack.service. Independent lifecycle from NoraMedi (pm2) and from its PostgreSQL cluster.
-# Start order: postgresql@16-norastock.service (dedicated cluster) -> this unit.
+# Start order: norastock-network -> postgresql@16-norastock (dedicated cluster) -> this unit.
+# Upgrades/rollbacks ONLY via `systemctl restart norastock-stack` (stop all -> migrate alone -> api/worker/proxy): a migration therefore never
+# runs next to api+worker, which keeps slice memory <= PG 900 + migrate 512 + proxy 64 during it, and <= PG 900 + api 512 + worker 384 + proxy 64 = 1860 < 2000 at steady state.
 [Unit]
-Description=NoraStock application stack (api, worker, web) via docker compose
-Requires=docker.service postgresql@16-norastock.service
-After=docker.service postgresql@16-norastock.service network-online.target
-Wants=network-online.target
+Description=NoraStock application stack (migrate, api, worker, private mTLS proxy) via docker compose
+Requires=docker.service postgresql@16-norastock.service norastock-network.service
+After=docker.service postgresql@16-norastock.service norastock-network.service network-online.target
+Wants=network-online.target norastock-egress-fw.service
+After=norastock-egress-fw.service
+# Restart-loop protection: more than 5 failed starts in 10 min => the unit stays failed (visible to the probe) instead of flapping.
+StartLimitIntervalSec=600
+StartLimitBurst=5
 
 [Service]
+# Only the docker CLI processes run in this slice; the containers are placed by dockerd via cgroup_parent: norastock.slice in the compose file.
 Type=oneshot
 RemainAfterExit=yes
 Slice=norastock.slice
 WorkingDirectory=/opt/norastock/current
 Environment=COMPOSE_PROJECT_NAME=norastock
+# Guard against a hand-run `compose up` with api/worker alive: they are stopped first so the migrate one-shot never overlaps them.
+ExecStartPre=-/usr/bin/docker compose --env-file /etc/norastock/prod.env -f deploy/prod-cohost/compose.prod-cohost.yml stop api worker
 ExecStart=/usr/bin/docker compose --env-file /etc/norastock/prod.env -f deploy/prod-cohost/compose.prod-cohost.yml up -d --no-build --wait --wait-timeout 300
 ExecStop=/usr/bin/docker compose --env-file /etc/norastock/prod.env -f deploy/prod-cohost/compose.prod-cohost.yml stop
 TimeoutStartSec=360
+TimeoutStopSec=120
+Restart=on-failure
+RestartSec=30
 
 [Install]
 WantedBy=multi-user.target

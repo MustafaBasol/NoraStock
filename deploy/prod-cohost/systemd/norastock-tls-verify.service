@@ -1,0 +1,8 @@
+# Install as /etc/systemd/system/norastock-tls-verify.service (+ .timer). A non-zero exit (cert expires in < 30 days, chain/SAN/EKU wrong)
+# marks the unit FAILED, which the existing probe/SIEM unit-state checks surface. Prints no key material.
+[Unit]
+Description=NoraStock internal CA certificate verification / expiry check
+
+[Service]
+Type=oneshot
+ExecStart=/opt/norastock/current/deploy/prod-cohost/internal-ca.sh verify

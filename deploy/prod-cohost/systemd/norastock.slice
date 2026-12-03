@@ -1,12 +1,18 @@
-# Install as /etc/systemd/system/norastock.slice. Caps the whole NoraStock footprint on the shared VPS and makes it the
-# preferred OOM victim so a NoraStock problem cannot take NoraMedi (api/worker/PostgreSQL main cluster) down first.
+# Install as /etc/systemd/system/norastock.slice. Caps the whole NoraStock footprint on the shared VPS (containers + dedicated PostgreSQL)
+# and makes it the preferred OOM victim so a NoraStock problem cannot take NoraMedi (api/worker/PostgreSQL main cluster) down first.
+#
+# Budget (MB, limits not typical use):  steady   = PG 900 + api 512 + worker 384 + proxy 64 = 1860  <= MemoryMax 2000
+#                                       migrate  = PG 900 + migrate 512 + proxy 64 (api/worker stopped, see norastock-stack.service) = 1476
+# Typical use is ~0.5-0.7 GB; MemoryHigh 1800M throttles/reclaims before the hard cap. Page cache of the PG cluster is reclaimable.
+# Requires the docker `systemd` cgroup driver (docker info | grep 'Cgroup Driver'): only then the containers' scopes are created
+# BELOW this slice (cgroup_parent: norastock.slice) and count against MemoryMax. Verify: systemd-cgls -u norastock.slice
 [Unit]
 Description=NoraStock co-hosted workloads (containers + dedicated PostgreSQL cluster)
 
 [Slice]
 CPUQuota=250%
 CPUWeight=50
-MemoryHigh=1700M
+MemoryHigh=1800M
 MemoryMax=2000M
 MemorySwapMax=0
 IOWeight=50

@@ -1,0 +1,11 @@
+# Install as /etc/systemd/system/norastock-tls-verify.timer, `systemctl enable --now norastock-tls-verify.timer`.
+[Unit]
+Description=Weekly NoraStock internal CA certificate check
+
+[Timer]
+OnCalendar=weekly
+RandomizedDelaySec=1h
+Persistent=true
+
+[Install]
+WantedBy=timers.target

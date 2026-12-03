@@ -1,32 +1,42 @@
-# NoraStock production CO-HOSTING stack (initial phase: shares the NoraMedi VPS, shares NOTHING else).
+# NoraStock production CO-HOSTING stack - PRIVATE-ONLY profile (shares the NoraMedi VPS, shares NOTHING else).
 # PREPARED ONLY - not executed against any shared or production host. Production execution needs separate explicit authorization.
 #
 #   docker compose -p norastock --env-file /etc/norastock/prod.env -f deploy/prod-cohost/compose.prod-cohost.yml up -d --no-build --wait
+#   (in production this is done by norastock-stack.service; never run `up` by hand while api/worker are running a migration, see docs)
+#
+# Architecture (binding): NoraStock is NOT reachable from the internet.
+#  * No public nginx vhost, no public port, NO standalone frontend (no `web` service; the web image is staging/product-acceptance only).
+#  * The only published port is 127.0.0.1:${NS_PROXY_PORT} of the private mTLS proxy below. NoraMedi (host process) calls
+#    https://stock.noramedi.internal:18443 (the name is pinned to 127.0.0.1 in the host /etc/hosts; `.internal` is reserved, never public DNS).
+#  * App-level ES256 assertions stay the primary boundary; client-certificate mTLS at the proxy is defence in depth.
 #
 # Differences from compose.staging.yml:
 #  * NO postgres service: a dedicated PostgreSQL cluster ("norastock", own port/data dir/WAL/pgBackRest stanza) runs on the host and
-#    is reached over a dedicated compose network gateway (NS_DB_HOST). Never the NoraMedi cluster, never its database or role.
-#  * No TLS proxy / web published here: the host nginx (deploy/prod-cohost/nginx-stock.conf) terminates TLS and proxies to
-#    127.0.0.1:${NS_WEB_PORT}. Every published port is bound to 127.0.0.1.
-#  * Everything runs inside systemd slice norastock.slice (CPU/RAM ceilings + OOM preference, see systemd/norastock.slice).
+#    is reached over the dedicated compose network gateway (NS_DB_HOST). Never the NoraMedi cluster, never its database or role.
+#  * The compose network is EXTERNAL and created by norastock-network.service (fixed subnet + bridge name) so that PostgreSQL can bind the
+#    gateway address and the firewall (egress-fw.sh) can match the bridge, independent of container start order.
+#  * Everything runs inside systemd slice norastock.slice (needs the docker systemd cgroup driver, see docs).
 #  * Images are pre-built off-host (CI) and loaded with `docker load`; no build on the production VPS (RAM headroom).
-#  * Host-specific values live ONLY in /etc/norastock/prod.env (NS_*): moving to a dedicated VPS = change that file + DNS.
+#  * Host-specific values live ONLY in /etc/norastock/prod.env (NS_*): moving to a dedicated VPS = change that file.
 name: norastock
 
 x-api-env: &api-env
   NODE_ENV: production
   PORT: "4100"
-  DATABASE_URL: postgresql://${NS_DB_USER}:${NS_DB_PASSWORD}@${NS_DB_HOST}:${NS_DB_PORT}/${NS_DB_NAME}?connection_limit=${NS_API_DB_POOL:-10}&pool_timeout=10
+  DATABASE_URL: postgresql://${NS_DB_USER}:${NS_DB_PASSWORD}@${NS_DB_HOST}:${NS_DB_PORT}/${NS_DB_NAME}
+  # The driver-adapter pool is sized by DB_POOL_MAX (apps/api/src/config.ts + db.ts); `connection_limit=` in the URL is NOT honoured.
+  DB_POOL_MAX: ${NS_API_DB_POOL:-10}
   NORASTOCK_JWT_SECRET: ${NORASTOCK_JWT_SECRET}
   NORASTOCK_JWT_SECRET_PREVIOUS: ${NORASTOCK_JWT_SECRET_PREVIOUS:-}
   NORASTOCK_SECRETS_KEY: ${NORASTOCK_SECRETS_KEY}
   METRICS_TOKEN: ${METRICS_TOKEN}
+  # Label only: config.ts demands https + non-loopback. Links built from it (launch, invite, verify-email, reset) are unused in this profile.
   WEB_ORIGIN: ${PUBLIC_BASE_URL}
   PUBLIC_BASE_URL: ${PUBLIC_BASE_URL}
-  CORS_EXTRA_ORIGINS: ${CORS_EXTRA_ORIGINS:-}
+  CORS_EXTRA_ORIGINS: ""
   ALLOW_SELF_SIGNUP: "false"
   LOG_LEVEL: ${LOG_LEVEL:-info}
-  TRUST_PROXY_HOPS: "2" # client -> host nginx -> web nginx -> api
+  TRUST_PROXY_HOPS: "1" # NoraMedi host -> private proxy -> api
   BUILD_VERSION: ${NORASTOCK_IMAGE_TAG}
   HOME: /tmp
   MAIL_PROVIDER: ${MAIL_PROVIDER:-smtp}
@@ -38,14 +48,12 @@ x-api-env: &api-env
   SMTP_PASSWORD: ${SMTP_PASSWORD:-}
 
 x-hardening: &hardening
-  restart: unless-stopped
   init: true
   read_only: true
   tmpfs: ["/tmp:size=64m,mode=1777"]
   cap_drop: [ALL]
   security_opt: ["no-new-privileges:true"]
-  cgroup_parent: norastock.slice
-  extra_hosts: ["norastock-db:${NS_DB_HOST}"]
+  cgroup_parent: ${NS_CGROUP_PARENT:-norastock.slice}
   networks: [nsnet]
   logging:
     driver: json-file
@@ -53,6 +61,7 @@ x-hardening: &hardening
 
 services:
   # One-shot forward-only migrations; uses the DDL role (NS_MIGRATOR_*), the runtime role has no DDL rights.
+  # Runs BEFORE api/worker (stack unit stops them first), so its 512M never adds to their 896M inside the slice cap.
   migrate:
     <<: *hardening
     restart: "no"
@@ -60,11 +69,16 @@ services:
     command: ["../../node_modules/.bin/prisma", "migrate", "deploy"]
     environment:
       <<: *api-env
-      DATABASE_URL: postgresql://${NS_MIGRATOR_USER}:${NS_MIGRATOR_PASSWORD}@${NS_DB_HOST}:${NS_DB_PORT}/${NS_DB_NAME}?connection_limit=2
+      DATABASE_URL: postgresql://${NS_MIGRATOR_USER}:${NS_MIGRATOR_PASSWORD}@${NS_DB_HOST}:${NS_DB_PORT}/${NS_DB_NAME}
+      DB_POOL_MAX: "2"
     deploy: { resources: { limits: { cpus: "1.0", memory: 512M } } }
 
+  # restart: on-failure:5 (not unless-stopped): a crash-looping api/worker stops after 5 attempts instead of burning CPU forever
+  # and hiding the fault; the failed container is visible to the probe (docker ps / healthcheck) and to the stack unit.
   api:
     <<: *hardening
+    restart: on-failure:5
+    stop_grace_period: 30s
     image: norastock-api:${NORASTOCK_IMAGE_TAG}
     environment: *api-env
     depends_on: { migrate: { condition: service_completed_successfully } }
@@ -78,11 +92,12 @@ services:
 
   worker:
     <<: *hardening
+    restart: on-failure:5
+    stop_grace_period: 45s
     image: norastock-api:${NORASTOCK_IMAGE_TAG}
     command: ["../../node_modules/.bin/tsx", "src/worker.ts"]
     environment:
       <<: *api-env
-      DATABASE_URL: postgresql://${NS_DB_USER}:${NS_DB_PASSWORD}@${NS_DB_HOST}:${NS_DB_PORT}/${NS_DB_NAME}?connection_limit=${NS_WORKER_DB_POOL:-4}&pool_timeout=10
       DB_POOL_MAX: ${NS_WORKER_DB_POOL:-4}
       NODE_OPTIONS: --max-old-space-size=256
     depends_on: { migrate: { condition: service_completed_successfully } }
@@ -94,25 +109,29 @@ services:
       retries: 3
     deploy: { resources: { limits: { cpus: "0.5", memory: 384M } } }
 
-  web:
-    image: norastock-web:${NORASTOCK_IMAGE_TAG}
-    restart: unless-stopped
-    init: true
-    read_only: true
+  # Private mTLS proxy: the ONLY published port, 127.0.0.1 only (explicit address: Docker then does not also publish on [::]).
+  # Server cert from the private NoraStock internal CA; a client certificate from the same CA is REQUIRED (nginx-private.conf).
+  proxy:
+    <<: *hardening
+    restart: on-failure:5
+    stop_grace_period: 10s
     tmpfs: ["/tmp:size=32m,mode=1777"]
-    cap_drop: [ALL]
-    security_opt: ["no-new-privileges:true"]
-    cgroup_parent: norastock.slice
-    networks: [nsnet]
+    image: nginxinc/nginx-unprivileged:1.27-alpine
+    ports:
+      - "127.0.0.1:${NS_PROXY_PORT:-18443}:8443"
+    volumes:
+      - ./nginx-private.conf:/etc/nginx/conf.d/default.conf:ro
+      # server.crt, server.key (readable by uid 101 = nginx-unprivileged), ca.crt (client-certificate trust anchor)
+      - ${NS_TLS_DIR:-/etc/norastock/tls}:/etc/nginx/tls:ro
     depends_on: { api: { condition: service_healthy } }
-    ports: ["127.0.0.1:${NS_WEB_PORT:-18080}:8080"]
+    healthcheck:
+      test: ["CMD", "wget", "-q", "-O", "/dev/null", "http://127.0.0.1:8081/proxy-health"]
+      interval: 15s
+      timeout: 5s
+      retries: 3
     deploy: { resources: { limits: { cpus: "0.25", memory: 64M } } }
-    logging: { driver: json-file, options: { max-size: "10m", max-file: "5" } }
 
 networks:
   nsnet:
-    driver: bridge
-    ipam:
-      config:
-        - subnet: ${NS_NET_SUBNET:-172.30.50.0/24}
-          gateway: ${NS_DB_HOST:-172.30.50.1}
+    external: true
+    name: ${NS_NETWORK_NAME:-norastock_nsnet}

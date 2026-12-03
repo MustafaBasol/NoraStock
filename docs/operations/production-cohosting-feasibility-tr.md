@@ -46,25 +46,59 @@ büyüme alarmı: `/` > %75.
 | Gereksinim | Uygulama |
 |---|---|
 | Ayrı dizin | `/opt/norastock/releases/<tag>` + `current` symlink; yazılabilir paylaşımlı dizin yok |
-| Ayrı backend süreci / yaşam döngüsü | docker compose (api, worker, web) → `norastock-stack.service`; NoraMedi pm2'den bağımsız |
-| Ayrı frontend | `norastock-web` imajı → 127.0.0.1:18080 → host nginx vhost (`nginx-stock.conf`) |
+| Ayrı backend süreci / yaşam döngüsü | docker compose (migrate, api, worker, özel mTLS proxy) → `norastock-stack.service`; NoraMedi pm2'den bağımsız |
+| Frontend | **Üretimde çalıştırılmaz** (bağımsız `web` servisi üretim compose dosyasında yok); yalnızca staging/ürün kabulünde (`compose.staging.yml`). Bkz. §4A |
 | Ayrı PostgreSQL + kimlik bilgisi | **ayrı cluster** `16/norastock`, port 5433, ayrı data dir/WAL, roller `norastock_app` (DML) / `norastock_migrator` (DDL); NoraMedi DB'sine erişim yok |
 | Ayrı env/secret | `/etc/norastock/prod.env` (root:norastock 0640); hiçbir NoraMedi değeri kopyalanmaz |
 | Bağımsız build/deploy/rollback | CI'da build, `docker load`, immutable tag; rollback = önceki tag (expand-only migrasyon) |
 | Log/izleme | json-file (5×10 MB), `/metrics` (Bearer, nginx'te 404), `/readyz`, worker heartbeat; bkz. §7 |
-| Kaynak/pool limitleri | `norastock.slice` (CPU 250%, MemoryHigh 1.7 GB / Max 2.0 GB, swap 0, OOMScoreAdjust 300), konteyner limitleri, `NS_API_DB_POOL=10`, `NS_WORKER_DB_POOL=4`, cluster `max_connections=40` |
-| İç API iletişimi güvenli | PG yalnızca `127.0.0.1` + özel compose ağ geçidi (`172.30.50.1`), pg_hba yalnızca o alt ağ + scram; tüm yayınlanan portlar 127.0.0.1; PG ve api portları internete kapalı |
-| Alan adı | satın alma yok; mevcut alan adından **bir alt alan adı (DNS A kaydı)** gerekli, çünkü NoraMedi `NORASTOCK_PUBLIC_URL`/`NORASTOCK_BASE_URL` değerlerini üretimde **https zorunlu kılıyor** (`server/src/services/norastock/config.ts:60`) ve NoraStock `PUBLIC_BASE_URL` localhost/http reddediyor. Kullanıcılar ayrı giriş yapmaz (imzalı launch yönlendirmesi); tarayıcı bu URL'ye ulaşabilmeli |
+| Kaynak/pool limitleri | `norastock.slice` (CPU 250%, MemoryHigh 1.8 GB / Max 2.0 GB, swap 0, OOMScoreAdjust 300), konteyner limitleri, `NS_API_DB_POOL=10` / `NS_WORKER_DB_POOL=4` (uygulamada `DB_POOL_MAX`; URL'deki `connection_limit` **dikkate alınmaz**), cluster `max_connections=30`. Bkz. §4C |
+| İç API iletişimi güvenli | PG yalnızca `127.0.0.1` + özel compose ağ geçidi (`172.30.50.1`), pg_hba yalnızca o alt ağ + scram; yayınlanan tek port `127.0.0.1:18443` (mTLS proxy); PG ve api internete kapalı |
+| Alan adı | **Alan adı/alt alan adı ve genel DNS kaydı GEREKMEZ.** NoraStock internetten erişilebilir değildir; NoraMedi ona `https://stock.noramedi.internal:18443` ile ulaşır (`.internal` ICANN-rezerve, genel DNS'te asla yok; host `/etc/hosts` ile 127.0.0.1'e sabitlenir). Sertifika özel NoraStock iç CA'sından gelir (Let's Encrypt yok). Bkz. §4A-B |
+
+Durum etiketleri (aşağıdaki her madde için): **[G]** gözden geçirildi (yalnızca okuma/tasarım), **[Y]** yerelde doğrulandı (izole Docker testi, `deploy/prod-cohost/test/RESULTS-2026-12-03.md`), **[S]** staging'de yürütüldü, **[P]** üretimde doğrulandı. Bu belge yazıldığında hiçbir madde [S] veya [P] değildir.
+
+## 4A. Topoloji: yalnızca özel (private-only) profil
+
+- NoraStock **internetten erişilemez**: genel nginx vhost'u yok, genel port yok, üretimde bağımsız frontend yok (`nginx-stock.conf` ve `web` servisi üretim profilinden silindi). Bağımsız web yalnızca `compose.staging.yml`'de (staging/ürün kabulü) kalır; üretim dışı bir örneğe gerekirse SSH tüneli ile bağlanılır. **[Y]** (compose servisleri = `api migrate proxy worker`)
+- NoraMedi (host üzerinde pm2 süreci) NoraStock'a `https://stock.noramedi.internal:18443` ile gider. Yayınlanan tek port `127.0.0.1:18443`'tür (adres açıkça 127.0.0.1 verilir; Docker `[::]` üzerinde yayınlamaz). **[Y]** (`docker port` ve `netstat -ano`: yalnızca `127.0.0.1:18443`)
+- Proxy (`nginxinc/nginx-unprivileged:1.27-alpine`, read-only, cap_drop ALL) TLS'i sonlandırır, **istemci sertifikası zorunludur** (`ssl_verify_client on`, `ssl_verify_depth 1`, güven çıpası = iç CA) ve `api:4100`'e iletir; `TRUST_PROXY_HOPS=1`. Yalnızca NoraMedi'nin kullandığı yollar yönlendirilir: `/healthz`, `/readyz`, `/api/integration/v1/*`, BFF önekleri `/api/v1/{inventory,inventory-analytics,inventory-reports,inventory-units,purchase-invoices,suppliers}`; geri kalan her şey (SPA, `/metrics`, `/api/v1/auth/*`, davetiyeler, admin yolları) **404**. **[Y]** (a: geçerli sertifika `/readyz` 200; b: sertifikasız reddedildi; c: yanlış CA doğrulama hatası; yabancı CA/serverAuth-only sertifika reddedildi; d: `/`, `/metrics`, `/api/v1/auth/*` 404; f: geçersiz assertion 401, BFF yolu Bearer'sız 401)
+- Birincil güvenlik sınırı uygulama düzeyindeki ES256 assertion'lardır; mTLS, yerel yetkisiz süreçlere karşı derinlemesine savunmadır (hosttaki herhangi bir süreç 127.0.0.1:18443'e ulaşabilir, istemci anahtarı olmadan konuşamaz). **[G]**
+- `PUBLIC_BASE_URL`/`WEB_ORIGIN` = `https://stock.noramedi.internal` yalnızca **etikettir** (`config.ts` üretimde https + loopback olmayan değer ister). Bu değerden üretilen bağlantılar (`/launch?code=`, davetiye, e-posta doğrulama, parola sıfırlama: `integration/launch.ts`, `platform/auth.ts`, `platform/invitations.ts`) entegre kullanıcılar tarafından kullanılmaz: NoraMedi `NORASTOCK_BROWSER_LAUNCH=disabled` ile launch'ı kapatır, kullanıcılar yalnızca NoraMedi BFF'ini kullanır, giriş/davet/sıfırlama yolları proxy'de 404'tür. `ALLOW_SELF_SIGNUP=false` sabit. E-posta: üretim SMTP ister; korunur, çıkış yalnızca SMTP sağlayıcısı IP'lerine açıktır (§5). **[G]/[Y]** (api/worker bu yapılandırmayla başlar)
+- NoraMedi tarafı (NoraMedi commit `0ea0d8292`'de uygulandı, burada yalnızca belgelenir): `NORASTOCK_BASE_URL=https://stock.noramedi.internal:18443`, `NORASTOCK_TLS_CA_FILE`, `NORASTOCK_TLS_CLIENT_CERT_FILE`, `NORASTOCK_TLS_CLIENT_KEY_FILE` (CA yalnızca NoraStock istemcisine sabitlenir, süreç genelinde değil), `NORASTOCK_BROWSER_LAUNCH=disabled` (`NORASTOCK_PUBLIC_URL` atlanabilir). Hosta `127.0.0.1 stock.noramedi.internal` satırı eklenir (`/etc/hosts`). **[G]**
+
+## 4B. Ana makine adı ve TLS (özel iç CA)
+
+- `deploy/prod-cohost/internal-ca.sh`: `init` (kök CA, ECDSA P-256, 10 yıl, anahtar 0600), `issue-server <host>` (SAN `DNS:stock.noramedi.internal`, 397 gün, serverAuth), `issue-client <ad>` (clientAuth, üretimde `noramedi-integration`), `verify` (zincir + amaç + SAN; 30 günden az kaldıysa uyarır, çıkış kodu 1). Yalnızca openssl; anahtar yazdırmaz. **[Y]** (üç komut + verify çalıştırıldı; serverAuth-only sertifikanın istemci olarak reddedildiği proxy'de gösterildi)
+- Dağıtım: sunucu sertifikası/anahtarı → `/etc/norastock/tls/server.{crt,key}` (anahtar sahibi **uid 101** = `nginx-unprivileged`, doğrulandı: `uid=101(nginx)`, mod 0400), `ca.crt` aynı dizine; CA sertifikası + istemci sertifikası/anahtarı → `/etc/noramedi/norastock-tls/` (`root:<noramedi çalıştırma kullanıcısı>` 0640). CA anahtarı (`/etc/norastock/ca/ca.key`) çalışma yollarına dağıtılmaz, çevrimdışı yedeklenir. **[G]**
+- Süre takibi: `norastock-tls-verify.timer` (haftalık) `internal-ca.sh verify` çalıştırır; < 30 gün → unit FAILED → mevcut probe/SIEM unit durumu kontrolü yakalar. **[G]** (`systemd-analyze verify` çalıştırılmadı)
+- Rotasyon: yaprak sertifikalar ≤ 397 günde bir yeniden üretilir (`issue-*`), dağıtılır, `docker compose restart proxy` ve NoraMedi pm2 reload. Kök CA için yeni CA üretilir, iki `ca.crt` birleştirilip her iki tarafa dağıtılır, yaprak sertifikalar yenilenir, eski CA kaldırılır. **[G]**
+
+## 4C. Kaynak yalıtımı ve yeniden başlatma koruması
+
+- `cgroup_parent: norastock.slice` + docker **systemd cgroup sürücüsü** ⇒ konteyner kapsamları (`docker-<id>.scope`) slice'ın altına yerleşir ve slice `MemoryMax`'ına dahil olur. PG ünitesi `Slice=norastock.slice` drop-in'i ile aynı slice'a girer: slice limiti konteynerler + PG toplamıdır. cgroupfs sürücüsünde bu **çalışmaz** (konteyner slice'ın dışında kalır); kurulumda doğrula: `docker info | grep 'Cgroup Driver'` = systemd, `systemd-cgls -u norastock.slice`, `cat /sys/fs/cgroup/norastock.slice/memory.max`. **[G]** (yerel Docker Desktop cgroupfs kullanır; yalnızca `CgroupParent` değerinin konteynere yazıldığı doğrulandı **[Y]**, slice etkisi doğrulanmadı)
+- Bütçe (limitler, tipik kullanım ~0.5-0.7 GB): kararlı durum PG 900 + api 512 + worker 384 + proxy 64 = **1860 ≤ MemoryMax 2000**. `migrate` (512, geçici) eski planda 2372'ye çıkıp OOM'a yol açabiliyordu; çözüm: `norastock-stack.service` `ExecStartPre` ile api/worker'ı durdurur, yükseltme/rollback yalnızca `systemctl restart norastock-stack` ile yapılır → migrate'in olduğu anda PG 900 + migrate 512 + proxy 64 = 1476. Slice `MemoryHigh` 1800M. **[G]**
+- PG bellek üst sınırı (`postgresql.norastock.conf`): shared_buffers 128 + wal_buffers 4 + 30 bağlantı × ~6 + work_mem 4MB × 2 düğüm × 30 + autovacuum 3 × 32 + bakım 32 ≈ **680 MB < 900 MB** (`MemoryMax`; `MemoryHigh` 800M). **[G]**
+- Yeniden başlatma döngüsü koruması: konteynerlerde `restart: on-failure:5` (api/worker/proxy). Ödünleşim: `unless-stopped` sonsuz yeniden dener (CPU yakar, arızayı gizler); `on-failure:5` 5 denemeden sonra durur (arıza görünür, ama elle/alarmla müdahale gerekir; docker yeniden başlayınca stack unit `up -d` ile kaldırır). Stack/network/fw ünitelerinde `StartLimitIntervalSec=600`, `StartLimitBurst=5`. `stop_grace_period`: api 30s, worker 45s (uçuştaki iş), proxy 10s. **[G]/[Y]** (`restart=on-failure:5` konteyner üzerinde doğrulandı)
+- Gerçek ortam değişken adları (kod okunarak): havuz `DB_POOL_MAX` (hem api hem worker, `config.ts`/`db.ts`); `connection_limit=` URL parametresi kullanılan `pg` sürücü adaptöründe etkisizdir; worker eşzamanlılık ayarı yoktur. Düzeltme sonrası testte worker 4, api ≤ 10 bağlantı açtı. **[Y]**
+- PostgreSQL `archive_timeout=300` boşta bile her 5 dk'da 16 MB'lık segment (~4.6 GB/gün) arşivletir; **900 s** seçildi (RPO ≤ 15 dk, ~1.5 GB/gün ham, pgBackRest sıkıştırır); ayrıca `wal_compression=on`, `min_wal_size=256MB`, `max_wal_size=1GB`, `max_slot_wal_keep_size=2GB`, `superuser_reserved_connections=3`. İsteğe bağlı: `pg_createcluster ... -- --wal-segsize=4` (4× küçük segment). Arşiv komutu başarısız olursa `pg_wal` diski doldurur — `archive-push` alarmı zorunlu (§7). **[G]**
+- Başlatma sırası: `norastock-network.service` (sabit alt ağ + köprü adı `br-norastock` ile harici docker ağı) → `postgresql@16-norastock` (ağ geçidi IP'sine bağlanır, Requires/After) → `norastock-stack.service`. **[G]**
 
 ### Gelecekteki taşınabilirlik (yasaklar uyumu)
 - Paylaşılan tablo/çapraz DB sorgusu/süreç/yazılabilir dizin: **yok** (ayrı cluster, ayrı volume'lar).
 - Hardcoded localhost: **yok** — tüm host bilgileri `NS_*` ve NoraMedi'de `NORASTOCK_BASE_URL`/`NORASTOCK_PUBLIC_URL` env'inde.
-- Taşıma = (1) `pg_dump`/pgBackRest restore, (2) `prod.env` içinde `NS_DB_HOST`, `PUBLIC_BASE_URL` güncelle, (3) DNS, (4) NoraMedi env `NORASTOCK_BASE_URL` değiştir. NoraMedi kodu değişmez.
+- Taşıma = (1) `pg_dump`/pgBackRest restore, (2) `prod.env` içinde `NS_DB_HOST` güncelle, (3) NoraMedi `/etc/hosts` girdisini/`NORASTOCK_BASE_URL`'i yeni adrese çevir (DNS yok; sertifika SAN'ı aynı kalır), (4) iç CA ile sunucu sertifikasını yeniden dağıt. NoraMedi kodu değişmez.
 - Bağımsız NoraStock müşterileri NoraMedi'ye bağımlı değildir (entegrasyon opsiyonel, `NORASTOCK_INTEGRATION_ENABLED`).
 
 ## 5. Güvenlik izolasyonu
 - Ayrı DB rolü/kimlik; runtime rolünün DDL hakkı yok. Ayrı JWT/secrets-key/metrics token.
-- Konteynerler: read-only root, `cap_drop ALL`, `no-new-privileges`; egress firewall (staging'deki `norastock-staging-egress-fw` ünitesinin üretim eşleniği; RFC1918/169.254/loopback engeli, yalnızca 443 + DB hedefi) — **uygulanmadan webhook özelliği açılmamalı**.
+- Konteynerler: read-only root, `cap_drop ALL`, `no-new-privileges`; egress firewall (aşağıdaki §5A) — **uygulanmadan webhook özelliği açılmamalı**.
+
+### 5A. Güvenlik duvarı ve çıkış (egress) kısıtı
+
+- Çalışma zamanı hedefleri: PostgreSQL (`ağ geçidi:5433`), NoraMedi webhook uç noktası = NoraMedi'nin **mevcut genel https URL'si** (VPS'in kendi genel IP'sine :443 hairpin), SMTP sağlayıcısı (587/465), DNS. SSRF politikası **değişmez**: `egressPolicy.ts`/`safeOutbound.ts` — https için varsayılan port 443 her zaman izinli (`port !== defaultPort` kontrolü), hedef genel (public) IP olmalı; VPS'in genel IP'si bu şartı sağlar (özel/loopback adres reddedilir, bu yüzden webhook URL'si `.internal` olamaz, genel URL olmalıdır). **[G]**
+- `deploy/prod-cohost/egress-fw.sh` (`--dry-run | --apply | --remove`, parametreler `/etc/norastock/prod.env`'den: `NS_NET_SUBNET`, `NS_BRIDGE`, `NS_DB_HOST/PORT`, `NS_NORAMEDI_PUBLIC_IP`, `NS_SMTP_IPS`, `SMTP_PORT`, `NS_DNS_RESOLVERS`; yalnızca bu anahtarlar okunur, parola yazdırılmaz) + `norastock-egress-fw.service`. İki zincir: `NORASTOCK-EGRESS`/`-EGRESS-IN` (DOCKER-USER, FORWARD yolu: internete çıkış / köprüye giriş) ve `NORASTOCK-INPUT` (INPUT; konteynerden **hostun kendisine** giden trafik: ağ geçidindeki PostgreSQL ve hostun kendi genel IP'sine hairpin; çünkü bu trafik FORWARD'dan geçmez, DOCKER-USER onu görmez). Kural: established kabul, köprü içi kabul, izinli hedefler kabul, kalan her şey LOG (`5/dk`) + DROP; idempotent (jump'lar silinip zincirler yeniden kurulur). **[Y]** yalnızca `bash -n` ve `--dry-run` (32 `iptables` komutu üretildi, parola sızmadı); **hiçbir güvenlik duvarına uygulanmadı, iptables davranışı doğrulanmadı.** shellcheck bu istasyonda yok (çalıştırılmadı).
+- Docker ve ufw: Docker'ın yayınladığı portlar ufw `INPUT` kurallarını **atlar** (nat PREROUTING + FORWARD). Azaltma: (1) tüm yayınlar 127.0.0.1'e bağlıdır, (2) DOCKER-USER kuralları, (3) ufw'ye 18443/5433 için dış kural eklenmez. Kurulumdan sonra doğrulama komutları: `ss -tlnp | grep -E '18443|5433'` (yalnızca 127.0.0.1 [ve 5433'te ağ geçidi]), `iptables -S DOCKER`, `iptables -S DOCKER-USER`, `iptables -S NORASTOCK-EGRESS`, `iptables -S NORASTOCK-INPUT`, `ip6tables -S` (köprüden v6 yok), ve **dışarıdaki bir makineden** `nc -vz <genel-ip> 18443` ve `nc -vz <genel-ip> 5433` — ikisi de başarısız olmalı. **[G]** (üretimde çalıştırılmadı)
 - Ortak çekirdek/disk/NIC kalır: konteyner kaçışı = ortak risk. VPS1'de at-rest şifreleme yok (bkz. VPS1 encryption durumu): NoraStock hasta-referansı pseudonymize tutar, yine de aynı diskte.
 - İmzalı entegrasyon (ES256 assertion + HMAC webhook, attestation) NoraMedi anahtarlarını NoraStock'a vermez.
 
@@ -76,7 +110,7 @@ büyüme alarmı: `/` > %75.
 - Mevcut açık madde: NoraMedi için marker tabanlı R-031/R-032 kanıtı da henüz yok; NoraStock bunu miras almamalı.
 
 ## 7. İzleme ve alarm
-Mevcut SIEM/probe (VPS1 agent → `ci` collector) kapsamına eklenecek: `norastock-stack.service`, `postgresql@16-norastock`, `/readyz` (127.0.0.1:18080), worker heartbeat, outbox dead-letter sayısı, `webhook_ssrf_blocked`, slice bellek (`memory.events` oom/high), swap kullanımı, `/` doluluk, pgBackRest `norastock` stanza `archive-push` hatası. SIEM'e kural eklemek ayrı imzalı pencere gerektirir (yalnızca `ci` penceresi var); bu belge o değişikliği yapmaz.
+Mevcut SIEM/probe (VPS1 agent → `ci` collector) kapsamına eklenecek: `norastock-stack.service`, `postgresql@16-norastock`, `/readyz` (mTLS ile `https://stock.noramedi.internal:18443`), `norastock-tls-verify` / `norastock-egress-fw` / `norastock-network` unit durumları, `NORASTOCK-*-DROP` log satırları, worker heartbeat, outbox dead-letter sayısı, `webhook_ssrf_blocked`, slice bellek (`memory.events` oom/high), swap kullanımı, `/` doluluk, pgBackRest `norastock` stanza `archive-push` hatası. SIEM'e kural eklemek ayrı imzalı pencere gerektirir (yalnızca `ci` penceresi var); bu belge o değişikliği yapmaz.
 
 ## 8. Hata izolasyonu
 - NoraStock çökmesi/OOM: `OOMScoreAdjust=300` + slice limitleri ile önce NoraStock ölür; NoraMedi pm2/PG dokunulmaz.
@@ -87,7 +121,7 @@ Mevcut SIEM/probe (VPS1 agent → `ci` collector) kapsamına eklenecek: `norasto
 ## 9. Üretim yürütmesi için ön koşullar (hepsi karşılanmalı, ayrı yetki gerekir)
 1. **Bellek:** (a) kullanılmayan rehearsal konteynerleri (`noramedi-realdata-rehearsal`, `noramedi-migration-rehearsal`) sahibin onayıyla durdurulmalı **veya** (b) RAM 16 GB'a yükseltilmeli; swap kullanımı < %50'ye inmeli (şu an %85). Aksi halde NoraStock'un ~0.6 GB'ı swap thrash riskini artırır. Öneri: (b).
 2. Staging perf (NORASTOCK-011) sonucu: p95 ve RSS yük altında bu belgenin §3 tahminini doğrulamalı.
-3. Alt alan adı DNS kaydı + sertifika (Let's Encrypt) + `NORASTOCK_BASE_URL` stratejisi sahibi onayı.
+3. Özel-yalnızca profilin (alan adı/DNS/Let's Encrypt yok, iç CA, `stock.noramedi.internal:18443`, mTLS) sahibi onayı; iç CA anahtarının saklama yeri kararı.
 4. pgBackRest `norastock` stanza + ilk full + izole PITR restore kanıtı.
 5. Egress firewall üretim eşleniği hazır ve test edilmiş.
 6. Konsolide NoraMedi dağıtımı **STAGING ORDER**'ına uymalı: önce NoraStock, import `--apply`, `NORASTOCK_WEBHOOK_SECRET`, cutover evidence kaydı, sonra NoraMedi; aksi halde başlangıç reddedilir (`norastock-011-state`).
@@ -98,12 +132,12 @@ Mevcut SIEM/probe (VPS1 agent → `ci` collector) kapsamına eklenecek: `norasto
 **A. Hazırlık (üretim VPS'ine dokunmayan, çevrimdışı):** imajları CI'da build et, digest kaydet, `docker save | gzip` + sha256; `prod.env` değerlerini sahibin güvenli kanalında üret.
 
 **B. Kurulum (VPS1, değişiklik penceresi, ön yedek):**
-1. Disk/RAM/swap kontrolü (§9.1 kapalı mı). Rollback noktası: `systemctl is-active` snapshot, `nginx -t`, mevcut pgBackRest info.
+1. Disk/RAM/swap kontrolü (§9.1 kapalı mı). Rollback noktası: `systemctl is-active` snapshot, mevcut `iptables-save` yedeği, mevcut pgBackRest info.
 2. `pg_createcluster 16 norastock --port 5433 ...`; `postgresql.norastock.conf` + pg_hba; roller/DB; `systemctl enable --now postgresql@16-norastock`. NoraMedi cluster'ına `reload` yapılmaz.
 3. `norastock.slice` + ünite dosyaları → `daemon-reload` (docker ve NoraMedi servisleri yeniden başlatılmaz; `docker.service` restart ETME).
 4. pgBackRest stanza oluştur, `check`, ilk full, off-host kopya doğrula.
 5. İmajları `docker load`, digest doğrula, `/opt/norastock/releases/<tag>`, `current` symlink.
-6. nginx vhost dosyasını ekle, `nginx -t`, **reload** (restart değil); sertifika; ufw'ye 5433/18080 için dış kural EKLEME (zaten yalnızca 127.0.0.1/özel ağ).
+6. **NoraMedi nginx'ine DOKUNULMAZ** (vhost/DNS/genel sertifika yok). `internal-ca.sh init/issue-server/issue-client`, sertifika dağıtımı (§4B), `/etc/hosts`'a `127.0.0.1 stock.noramedi.internal`; `norastock-network.service`; `egress-fw.sh --dry-run` çıktısını incele, sonra `norastock-egress-fw.service`; ufw'ye 5433/18443 için dış kural EKLEME. §5A doğrulama komutları (dışarıdan `nc -vz` başarısız olmalı).
 7. `systemctl enable --now norastock-stack`; migrate başarılı olmalı; `/readyz`, `deploy/smoke.sh`; ilk platform admin yalnız sahibin onayladığı girdiyle.
 8. NoraMedi tarafı (ayrı yetki): `NORASTOCK_*` env, STAGING ORDER adımları, flag açma — kademeli, tek klinik pilot.
 
@@ -112,13 +146,13 @@ Mevcut SIEM/probe (VPS1 agent → `ci` collector) kapsamına eklenecek: `norasto
 **D. Rollback:**
 - Uygulama: `NORASTOCK_IMAGE_TAG=<önceki>` + `systemctl restart norastock-stack` (expand-only migrasyonda).
 - Contract migrasyonu: stack durdur → `backup-restore.md` ile yeni DB'ye restore → eski tag.
-- Tam geri çekme: `systemctl disable --now norastock-stack postgresql@16-norastock`, vhost kaldır + `nginx -t` + reload; NoraMedi `NORASTOCK_INTEGRATION_ENABLED=false` (NoraMedi'nin cutover sonrası geri dönüş sınırı için ilgili cutover runbook'u geçerlidir; veri geri dönüşü orada tanımlı).
+- Tam geri çekme: `systemctl disable --now norastock-stack postgresql@16-norastock`, `norastock-egress-fw`/`norastock-network` durdur (`egress-fw.sh --remove`), NoraMedi `/etc/hosts` girdisini kaldır; NoraMedi `NORASTOCK_INTEGRATION_ENABLED=false` (NoraMedi'nin cutover sonrası geri dönüş sınırı için ilgili cutover runbook'u geçerlidir; veri geri dönüşü orada tanımlı).
 - Hiçbir adım NoraMedi DB'sini, yedeklerini ve VEM demo DB/konteynerini (`vem-final-pg`) değiştirmez.
 
 **E. Taşıma (ayrı VPS):** bkz. §4 "Gelecekteki taşınabilirlik".
 
 ## 11. Açık sahip kararları
 1. RAM yükseltme (16 GB) mi, rehearsal konteynerlerini durdurma mı?
-2. Alt alan adı adı ve DNS yetkisi.
+2. (Kapandı) Alan adı/DNS gerekmez: özel-yalnızca profil, `stock.noramedi.internal`.
 3. Ayrı PG cluster (önerilen) vs. mevcut cluster'da ayrı veritabanı (daha az RAM, ama PITR/arıza izolasyonu zayıf; bu belge önermez).
 4. Üretim yürütme yetkisi ve değişiklik penceresi.

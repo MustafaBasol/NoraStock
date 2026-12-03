@@ -1,0 +1,14 @@
+-- Run once on the dedicated cluster (port 5433) as postgres:  psql -p 5433 -U postgres -v ON_ERROR_STOP=1 -f postgres-roles.sql
+-- with -v app_pw='...' -v mig_pw='...'  (generate fresh values; never reuse NoraMedi credentials).
+CREATE ROLE norastock_migrator LOGIN PASSWORD :'mig_pw' NOSUPERUSER NOCREATEDB NOCREATEROLE;
+CREATE ROLE norastock_app      LOGIN PASSWORD :'app_pw' NOSUPERUSER NOCREATEDB NOCREATEROLE;
+CREATE DATABASE norastock OWNER norastock_migrator;
+REVOKE ALL ON DATABASE norastock FROM PUBLIC;
+GRANT CONNECT ON DATABASE norastock TO norastock_app;
+\connect norastock
+REVOKE ALL ON SCHEMA public FROM PUBLIC;
+ALTER SCHEMA public OWNER TO norastock_migrator;
+GRANT USAGE ON SCHEMA public TO norastock_app;
+-- objects created later by the migrator are usable by the runtime role (DML only, no DDL)
+ALTER DEFAULT PRIVILEGES FOR ROLE norastock_migrator IN SCHEMA public GRANT SELECT, INSERT, UPDATE, DELETE ON TABLES TO norastock_app;
+ALTER DEFAULT PRIVILEGES FOR ROLE norastock_migrator IN SCHEMA public GRANT USAGE, SELECT ON SEQUENCES TO norastock_app;
