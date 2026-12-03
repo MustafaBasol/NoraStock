@@ -1,0 +1,118 @@
+# NoraStock production CO-HOSTING stack (initial phase: shares the NoraMedi VPS, shares NOTHING else).
+# PREPARED ONLY - not executed against any shared or production host. Production execution needs separate explicit authorization.
+#
+#   docker compose -p norastock --env-file /etc/norastock/prod.env -f deploy/prod-cohost/compose.prod-cohost.yml up -d --no-build --wait
+#
+# Differences from compose.staging.yml:
+#  * NO postgres service: a dedicated PostgreSQL cluster ("norastock", own port/data dir/WAL/pgBackRest stanza) runs on the host and
+#    is reached over a dedicated compose network gateway (NS_DB_HOST). Never the NoraMedi cluster, never its database or role.
+#  * No TLS proxy / web published here: the host nginx (deploy/prod-cohost/nginx-stock.conf) terminates TLS and proxies to
+#    127.0.0.1:${NS_WEB_PORT}. Every published port is bound to 127.0.0.1.
+#  * Everything runs inside systemd slice norastock.slice (CPU/RAM ceilings + OOM preference, see systemd/norastock.slice).
+#  * Images are pre-built off-host (CI) and loaded with `docker load`; no build on the production VPS (RAM headroom).
+#  * Host-specific values live ONLY in /etc/norastock/prod.env (NS_*): moving to a dedicated VPS = change that file + DNS.
+name: norastock
+
+x-api-env: &api-env
+  NODE_ENV: production
+  PORT: "4100"
+  DATABASE_URL: postgresql://${NS_DB_USER}:${NS_DB_PASSWORD}@${NS_DB_HOST}:${NS_DB_PORT}/${NS_DB_NAME}?connection_limit=${NS_API_DB_POOL:-10}&pool_timeout=10
+  NORASTOCK_JWT_SECRET: ${NORASTOCK_JWT_SECRET}
+  NORASTOCK_JWT_SECRET_PREVIOUS: ${NORASTOCK_JWT_SECRET_PREVIOUS:-}
+  NORASTOCK_SECRETS_KEY: ${NORASTOCK_SECRETS_KEY}
+  METRICS_TOKEN: ${METRICS_TOKEN}
+  WEB_ORIGIN: ${PUBLIC_BASE_URL}
+  PUBLIC_BASE_URL: ${PUBLIC_BASE_URL}
+  CORS_EXTRA_ORIGINS: ${CORS_EXTRA_ORIGINS:-}
+  ALLOW_SELF_SIGNUP: "false"
+  LOG_LEVEL: ${LOG_LEVEL:-info}
+  TRUST_PROXY_HOPS: "2" # client -> host nginx -> web nginx -> api
+  BUILD_VERSION: ${NORASTOCK_IMAGE_TAG}
+  HOME: /tmp
+  MAIL_PROVIDER: ${MAIL_PROVIDER:-smtp}
+  MAIL_FROM: ${MAIL_FROM:?real sender address}
+  SMTP_HOST: ${SMTP_HOST:?real SMTP provider}
+  SMTP_PORT: ${SMTP_PORT:-587}
+  SMTP_SECURE: ${SMTP_SECURE:-false}
+  SMTP_USER: ${SMTP_USER:-}
+  SMTP_PASSWORD: ${SMTP_PASSWORD:-}
+
+x-hardening: &hardening
+  restart: unless-stopped
+  init: true
+  read_only: true
+  tmpfs: ["/tmp:size=64m,mode=1777"]
+  cap_drop: [ALL]
+  security_opt: ["no-new-privileges:true"]
+  cgroup_parent: norastock.slice
+  extra_hosts: ["norastock-db:${NS_DB_HOST}"]
+  networks: [nsnet]
+  logging:
+    driver: json-file
+    options: { max-size: "10m", max-file: "5" }
+
+services:
+  # One-shot forward-only migrations; uses the DDL role (NS_MIGRATOR_*), the runtime role has no DDL rights.
+  migrate:
+    <<: *hardening
+    restart: "no"
+    image: norastock-api:${NORASTOCK_IMAGE_TAG}
+    command: ["../../node_modules/.bin/prisma", "migrate", "deploy"]
+    environment:
+      <<: *api-env
+      DATABASE_URL: postgresql://${NS_MIGRATOR_USER}:${NS_MIGRATOR_PASSWORD}@${NS_DB_HOST}:${NS_DB_PORT}/${NS_DB_NAME}?connection_limit=2
+    deploy: { resources: { limits: { cpus: "1.0", memory: 512M } } }
+
+  api:
+    <<: *hardening
+    image: norastock-api:${NORASTOCK_IMAGE_TAG}
+    environment: *api-env
+    depends_on: { migrate: { condition: service_completed_successfully } }
+    healthcheck:
+      test: ["CMD", "node", "-e", "fetch('http://127.0.0.1:4100/readyz').then(r=>process.exit(r.ok?0:1)).catch(()=>process.exit(1))"]
+      interval: 10s
+      timeout: 5s
+      start_period: 20s
+      retries: 3
+    deploy: { resources: { limits: { cpus: "1.0", memory: 512M } } }
+
+  worker:
+    <<: *hardening
+    image: norastock-api:${NORASTOCK_IMAGE_TAG}
+    command: ["../../node_modules/.bin/tsx", "src/worker.ts"]
+    environment:
+      <<: *api-env
+      DATABASE_URL: postgresql://${NS_DB_USER}:${NS_DB_PASSWORD}@${NS_DB_HOST}:${NS_DB_PORT}/${NS_DB_NAME}?connection_limit=${NS_WORKER_DB_POOL:-4}&pool_timeout=10
+      DB_POOL_MAX: ${NS_WORKER_DB_POOL:-4}
+      NODE_OPTIONS: --max-old-space-size=256
+    depends_on: { migrate: { condition: service_completed_successfully } }
+    healthcheck:
+      test: ["CMD", "node", "-e", "const s=require('fs').statSync('/tmp/norastock-worker.heartbeat');process.exit(Date.now()-s.mtimeMs<90000?0:1)"]
+      interval: 30s
+      timeout: 5s
+      start_period: 30s
+      retries: 3
+    deploy: { resources: { limits: { cpus: "0.5", memory: 384M } } }
+
+  web:
+    image: norastock-web:${NORASTOCK_IMAGE_TAG}
+    restart: unless-stopped
+    init: true
+    read_only: true
+    tmpfs: ["/tmp:size=32m,mode=1777"]
+    cap_drop: [ALL]
+    security_opt: ["no-new-privileges:true"]
+    cgroup_parent: norastock.slice
+    networks: [nsnet]
+    depends_on: { api: { condition: service_healthy } }
+    ports: ["127.0.0.1:${NS_WEB_PORT:-18080}:8080"]
+    deploy: { resources: { limits: { cpus: "0.25", memory: 64M } } }
+    logging: { driver: json-file, options: { max-size: "10m", max-file: "5" } }
+
+networks:
+  nsnet:
+    driver: bridge
+    ipam:
+      config:
+        - subnet: ${NS_NET_SUBNET:-172.30.50.0/24}
+          gateway: ${NS_DB_HOST:-172.30.50.1}

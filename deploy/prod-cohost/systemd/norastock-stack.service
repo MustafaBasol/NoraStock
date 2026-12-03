@@ -1,0 +1,20 @@
+# Install as /etc/systemd/system/norastock-stack.service. Independent lifecycle from NoraMedi (pm2) and from its PostgreSQL cluster.
+# Start order: postgresql@16-norastock.service (dedicated cluster) -> this unit.
+[Unit]
+Description=NoraStock application stack (api, worker, web) via docker compose
+Requires=docker.service postgresql@16-norastock.service
+After=docker.service postgresql@16-norastock.service network-online.target
+Wants=network-online.target
+
+[Service]
+Type=oneshot
+RemainAfterExit=yes
+Slice=norastock.slice
+WorkingDirectory=/opt/norastock/current
+Environment=COMPOSE_PROJECT_NAME=norastock
+ExecStart=/usr/bin/docker compose --env-file /etc/norastock/prod.env -f deploy/prod-cohost/compose.prod-cohost.yml up -d --no-build --wait --wait-timeout 300
+ExecStop=/usr/bin/docker compose --env-file /etc/norastock/prod.env -f deploy/prod-cohost/compose.prod-cohost.yml stop
+TimeoutStartSec=360
+
+[Install]
+WantedBy=multi-user.target

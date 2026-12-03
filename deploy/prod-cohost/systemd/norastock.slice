@@ -1,0 +1,13 @@
+# Install as /etc/systemd/system/norastock.slice. Caps the whole NoraStock footprint on the shared VPS and makes it the
+# preferred OOM victim so a NoraStock problem cannot take NoraMedi (api/worker/PostgreSQL main cluster) down first.
+[Unit]
+Description=NoraStock co-hosted workloads (containers + dedicated PostgreSQL cluster)
+
+[Slice]
+CPUQuota=250%
+CPUWeight=50
+MemoryHigh=1700M
+MemoryMax=2000M
+MemorySwapMax=0
+IOWeight=50
+TasksMax=1024
