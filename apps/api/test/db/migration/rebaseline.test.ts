@@ -433,6 +433,31 @@ describe('corroborated gap (SPEC-011-CORROBORATED-GAP): backup + bounded, indivi
   const ns = (id: string) => tgt('SELECT * FROM "InventoryTransaction" WHERE id = $1', [id]);
   beforeEach(() => gapSetup());
 
+  it('GAP_LEDGER_NOT_IMMUTABLE: the gap values come from NoraStock imported copy, so the append-only trigger must be enabled (disabled / replica-only -> refused)', async () => {
+    for (const mode of ['DISABLE TRIGGER', 'ENABLE REPLICA TRIGGER']) {
+      await tgt(`ALTER TABLE "InventoryTransaction" ${mode} ns_append_only_tx`);
+      try {
+        refused(await run(gapDir()), 'REBASELINE_GAP_LEDGER_NOT_IMMUTABLE', 2);
+      } finally {
+        await tgt('ALTER TABLE "InventoryTransaction" ENABLE TRIGGER ns_append_only_tx');
+      }
+    }
+    expect(await tgt('SELECT id FROM "MigrationRebaselineRun"')).toHaveLength(0);
+  });
+
+  it('GAP_LEDGER_NOT_IMMUTABLE: the append-only migration applied AFTER the original import gives no guarantee for the imported copy', async () => {
+    const name = '20261129070000_integrity_guards';
+    const [orig] = await tgt('SELECT finished_at FROM "_prisma_migrations" WHERE migration_name = $1', [name]);
+    expect(orig).toBeDefined();
+    await tgt(`UPDATE "_prisma_migrations" SET finished_at = now() + interval '1 day' WHERE migration_name = $1`, [name]);
+    try {
+      refused(await run(gapDir()), 'REBASELINE_GAP_LEDGER_NOT_IMMUTABLE', 2);
+    } finally {
+      await tgt('UPDATE "_prisma_migrations" SET finished_at = $2 WHERE migration_name = $1', [name, orig!.finished_at]);
+    }
+    expect(await tgt('SELECT id FROM "MigrationRebaselineRun"')).toHaveLength(0);
+  });
+
   it('valid gap: verified, evidence class + gap recorded, run is idempotent, signed-relevant fields persisted', async () => {
     const dir = gapDir();
     const dry = await run(dir);

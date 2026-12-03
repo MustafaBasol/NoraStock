@@ -62,14 +62,21 @@ export const REBASELINE_CODES = {
   GAP_DIGEST_MISMATCH: 'REBASELINE_GAP_DIGEST_MISMATCH',
   GAP_NOT_IMPORTED: 'REBASELINE_GAP_NOT_IMPORTED',
   GAP_ROW_MISMATCH: 'REBASELINE_GAP_ROW_MISMATCH',
+  GAP_LEDGER_NOT_IMMUTABLE: 'REBASELINE_GAP_LEDGER_NOT_IMMUTABLE',
 } as const;
+/**
+ * The corroborated gap takes the gap rows' VALUES from NoraStock's copy written by the original import (NoraMedi's projection sync may later rewrite
+ * type / quantity / unitCost / quantityInBaseUnit of a legacy NoraMedi row, so the live NoraMedi copy is not independent for those columns). That copy is
+ * trustworthy only while the ledger is append-only: the trigger must exist and be enabled, and its migration must have been applied BEFORE the original import.
+ */
+export const GAP_LEDGER_IMMUTABILITY = { trigger: 'ns_append_only_tx', table: 'InventoryTransaction', migration: '20261129070000_integrity_guards' } as const;
 export type RebaselineCode = (typeof REBASELINE_CODES)[keyof typeof REBASELINE_CODES];
 /** Codes that mean "verification failed" (exit 2); every other code is a refusal / usage error (exit 1). */
 export const VERIFICATION_FAILED_CODES: ReadonlySet<string> = new Set([
   REBASELINE_CODES.BASELINE_COUNT_MISMATCH, REBASELINE_CODES.BASELINE_DIGEST_MISMATCH, REBASELINE_CODES.BUNDLE_CHECKSUM_MISMATCH, REBASELINE_CODES.BUNDLE_UNMAPPABLE, REBASELINE_CODES.MISSING_LEGACY_ROW,
   REBASELINE_CODES.IMMUTABLE_CHANGED, REBASELINE_CODES.UNEXPLAINED_CHANGE, REBASELINE_CODES.UNAUTHORIZED_ROW, REBASELINE_CODES.UNEXPLAINED_EXTRA,
   REBASELINE_CODES.UNAUDITED_WRITE_PATH, REBASELINE_CODES.LEDGER_MISMATCH, REBASELINE_CODES.CONCURRENT_MUTATION,
-  REBASELINE_CODES.GAP_INTERVAL_END_MISMATCH, REBASELINE_CODES.GAP_ROW_OUT_OF_INTERVAL, REBASELINE_CODES.GAP_DUPLICATE, REBASELINE_CODES.GAP_DIGEST_MISMATCH, REBASELINE_CODES.GAP_NOT_IMPORTED, REBASELINE_CODES.GAP_ROW_MISMATCH,
+  REBASELINE_CODES.GAP_INTERVAL_END_MISMATCH, REBASELINE_CODES.GAP_ROW_OUT_OF_INTERVAL, REBASELINE_CODES.GAP_DUPLICATE, REBASELINE_CODES.GAP_DIGEST_MISMATCH, REBASELINE_CODES.GAP_NOT_IMPORTED, REBASELINE_CODES.GAP_ROW_MISMATCH, REBASELINE_CODES.GAP_LEDGER_NOT_IMMUTABLE,
 ]);
 
 // ───────────────────────────── immutable / mutable column sets ─────────────────────────────

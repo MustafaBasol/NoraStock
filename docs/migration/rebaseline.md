@@ -141,3 +141,13 @@ Gap rows are in `gap.InventoryTransaction.jsonl` (source row format, same redact
 2. NoraStock dry run: `tsx scripts/migration/rebaseline.ts --bundle <run dir> --issuer <iss> --reason ORIGINAL_BUNDLE_LOST --operator <ref> --dry-run --json-out <new file>`; the JSON shows `evidenceClass` and `gap`.
 3. Same with `--apply`; the migration `20261215100000_migration_rebaseline_gap` (additive: `evidenceClass`, `gap`) must be deployed first.
 4. If any bound or check fails, do NOT widen it: use a later backup or keep the organization refused.
+
+### 7.x Why the gap values come from NoraStock's imported copy (REBASELINE_GAP_LEDGER_NOT_IMMUTABLE)
+NoraMedi's projection sync may rewrite `type`, `quantity`, `unitCost` and `quantityInBaseUnit` of an already-present NoraMedi `InventoryTransaction`
+row with the NoraStock feed values (it never touches `id`, `clinicId`, `itemId`, `createdAt`, `batchId`). The live NoraMedi copy of a gap row is
+therefore NOT independent evidence for those four columns. The authoritative values are NoraStock's copy written by the ORIGINAL import (A1 audit,
+`createdAt <= importedAt`), which the `ns_append_only_tx` trigger keeps immutable. The verifier therefore refuses the corroborated-gap class unless
+that trigger exists and is enabled (`O`/`A`, not disabled or replica-only) and its migration `20261129070000_integrity_guards` finished BEFORE the
+original import. Independent corroboration that remains: id / clinic / item / createdAt / batch from NoraMedi, the A1 counts, the A2 id digest, and
+the stock replay against the independent historical backup. Residual trust assumption: no database superuser disabled the trigger temporarily
+(same assumption as every other database-resident evidence).

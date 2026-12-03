@@ -21,7 +21,7 @@ import { newClient, type Queryable, type Rec } from './pgutil.js';
 import { scanBundlePrivacy, type SensitiveValues } from './privacy.js';
 import { Provenance, kindOf, type Audit } from './rebaselineProvenance.js';
 import {
-  AUDIT_ACTION_IMPORT, AUDIT_ACTION_REBASELINE, ENTITY_COLUMN_SPECS, EVIDENCE_CLASSES, GAP_ALLOWED_TABLES, GAP_MAX_INTERVAL_MS, GAP_MAX_ROWS_PER_ORG, NON_PROBE_ENTITIES, OPERATOR_REF_RE, REASONS_AFTER_REVOKED_RUN, REBASELINE_CODES,
+  AUDIT_ACTION_IMPORT, AUDIT_ACTION_REBASELINE, ENTITY_COLUMN_SPECS, EVIDENCE_CLASSES, GAP_ALLOWED_TABLES, GAP_LEDGER_IMMUTABILITY, GAP_MAX_INTERVAL_MS, GAP_MAX_ROWS_PER_ORG, NON_PROBE_ENTITIES, OPERATOR_REF_RE, REASONS_AFTER_REVOKED_RUN, REBASELINE_CODES,
   REBASELINE_REASONS, REBASELINE_VERIFIER_VERSION, VERIFICATION_FAILED_CODES, WRITE_PATHS, TERMINAL_CUSTODY_LOCATIONS, custodyEventEffects, signedDeltaOfPlainMovement, type EvidenceClass, type ImportedEntity, type RebaselineReason,
 } from './rebaselineSpec.js';
 import { lookupUserMap, resolveTarget, TargetError, type TargetInfo } from './target.js';
@@ -434,6 +434,15 @@ async function verify(db: Queryable, bundle: Bundle, baseline: BaselineInfo, gap
  */
 async function verifyGap(db: Queryable, bundle: Bundle, baseline: BaselineInfo, src: Rec[], target: TargetInfo, original: { exportedAt: string; importedAt: string }, ctx: TargetCtx): Promise<Rec[]> {
   const g = baseline.gap!;
+  const imm = (await db.query(
+    `SELECT (SELECT t.tgenabled::text FROM pg_trigger t WHERE t.tgname = $1 AND t.tgrelid = to_regclass(format('%I', $2::text)) AND NOT t.tgisinternal) AS enabled,
+            (SELECT m.finished_at FROM "_prisma_migrations" m WHERE m.migration_name = $3 AND m.finished_at IS NOT NULL AND m.rolled_back_at IS NULL ORDER BY m.finished_at LIMIT 1) AS applied_at`,
+    [GAP_LEDGER_IMMUTABILITY.trigger, GAP_LEDGER_IMMUTABILITY.table, GAP_LEDGER_IMMUTABILITY.migration],
+  )).rows[0] as { enabled: string | null; applied_at: Date | null } | undefined;
+  // 'O' (origin) / 'A' (always) = enabled; 'D' disabled, 'R' replica-only, null = missing. Applied after the original import = no guarantee for the imported copy.
+  if (!imm || (imm.enabled !== 'O' && imm.enabled !== 'A') || !imm.applied_at || new Date(imm.applied_at).getTime() >= Date.parse(original.importedAt)) {
+    throw new Refusal(REBASELINE_CODES.GAP_LEDGER_NOT_IMMUTABLE, { entity: GAP_LEDGER_IMMUTABILITY.table });
+  }
   if (g.intervalEnd !== original.exportedAt || g.intervalStart !== baseline.asOf) throw new Refusal(REBASELINE_CODES.GAP_INTERVAL_END_MISMATCH);
   const start = Date.parse(g.intervalStart);
   const end = Date.parse(g.intervalEnd);
