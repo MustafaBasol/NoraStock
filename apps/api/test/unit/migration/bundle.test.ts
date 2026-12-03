@@ -3,7 +3,7 @@ import { createHash } from 'node:crypto';
 import { mkdtempSync, rmSync, writeFileSync, appendFileSync, readFileSync, readdirSync } from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
-import { BUNDLE_ENTITIES, BundleError, loadBundle, readAll, readBatches } from '../../../scripts/migration/lib/bundle.js';
+import { BUNDLE_ENTITIES, BundleError, loadBundle, readAll, readBatches, readGapRows } from '../../../scripts/migration/lib/bundle.js';
 
 const dirs: string[] = [];
 afterAll(() => dirs.forEach((d) => rmSync(d, { recursive: true, force: true })));
@@ -132,5 +132,29 @@ describe('SHA256SUMS (exporter 1.1.0) and baseline manifest fields', () => {
     const loaded = await loadBundle(b.dir);
     expect(loaded.manifest.baseline?.sourceKind).toBe('HISTORICAL_BACKUP');
     expect(loaded.manifest.excludedProjectionRows).toEqual({ InventoryItem: 2 });
+  });
+
+  const gapManifest = (m: Record<string, any>) => { // eslint-disable-line @typescript-eslint/no-explicit-any
+    m.baseline = { asOf: '2026-12-01T09:00:00.000Z', sourceKind: 'HISTORICAL_BACKUP', sourceEvidenceSha256: 'e'.repeat(64), evidenceClass: 'HISTORICAL_BACKUP_CORROBORATED_GAP',
+      gap: { table: 'InventoryTransaction', rows: 1, rowIds: ['t1'], rowIdsSha256: 'a'.repeat(64), rowsCanonicalSha256: 'b'.repeat(64), intervalStart: '2026-12-01T09:00:00.000Z', intervalEnd: '2026-12-01T09:30:00.000Z' } };
+  };
+
+  it('gap file: accepted only with manifest.baseline.gap, covered by SHA256SUMS, read back as rows', async () => {
+    const b = makeBundle({}, gapManifest);
+    writeFileSync(path.join(b.dir, 'gap.InventoryTransaction.jsonl'), JSON.stringify({ id: 't1', quantity: 1 }) + NL);
+    withSums(b);
+    const loaded = await loadBundle(b.dir);
+    expect(await readGapRows(loaded)).toEqual([{ id: 't1', quantity: 1 }]);
+    // present in the directory but missing from SHA256SUMS
+    withSums(b, ['gap.InventoryTransaction.jsonl']);
+    expect(await problems(b.dir)).toMatch(/gap.InventoryTransaction.jsonl is not listed in SHA256SUMS/);
+    // gap declared but file absent
+    const b2 = makeBundle({}, gapManifest);
+    expect(await problems(b2.dir)).toMatch(/gap file gap.InventoryTransaction.jsonl missing/);
+    // gap file without a declared gap is an unexpected extra file
+    const b3 = makeBundle();
+    writeFileSync(path.join(b3.dir, 'gap.InventoryTransaction.jsonl'), '{}' + NL);
+    expect(await problems(b3.dir)).toMatch(/unexpected extra file in bundle: gap.InventoryTransaction.jsonl/);
+    expect(await readGapRows(await loadBundle(makeBundle().dir))).toEqual([]);
   });
 });

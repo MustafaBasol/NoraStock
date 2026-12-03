@@ -674,7 +674,27 @@ export type MigrationAttestationResponse = { payload: string; signature: string 
 /** Closed reason codes of a re-baseline (scripts/migration/rebaseline.ts --reason). */
 export const MIGRATION_REBASELINE_REASONS = ['PRE_ATTESTATION_IMPORT', 'ORIGINAL_BUNDLE_LOST', 'RUN_RECORD_MISSING'] as const;
 export const MIGRATION_REBASELINE_SOURCE_KINDS = ['HISTORICAL_BACKUP'] as const;
+/**
+ * Evidence classes of a re-baseline (SPEC-011-CORROBORATED-GAP). HISTORICAL_BACKUP_CORROBORATED_GAP = a historical backup plus a bounded
+ * supplement of append-only ledger rows from the backup -> original-export interval, each corroborated by NoraStock's own import copy.
+ * ORIGINAL_IMPORT (a MigrationImportRun) is NOT a re-baseline class.
+ */
+export const MIGRATION_REBASELINE_EVIDENCE_CLASSES = ['HISTORICAL_BACKUP', 'HISTORICAL_BACKUP_CORROBORATED_GAP'] as const;
+/** Hard bounds of the gap class (code constants, not configurable; pinned by tests in both repositories). */
+export const MIGRATION_REBASELINE_GAP_ALLOWED_TABLES = ['InventoryTransaction'] as const;
+export const MIGRATION_REBASELINE_GAP_MAX_ROWS = 20;
+export const MIGRATION_REBASELINE_GAP_MAX_INTERVAL_MS = 60 * 60 * 1000;
 const Sha256Hex = z.string().regex(/^[0-9a-f]{64}$/);
+const RebaselineGap = z
+  .object({
+    table: z.enum(MIGRATION_REBASELINE_GAP_ALLOWED_TABLES),
+    rows: z.number().int().min(1).max(MIGRATION_REBASELINE_GAP_MAX_ROWS),
+    rowIdsSha256: Sha256Hex,
+    rowsCanonicalSha256: Sha256Hex,
+    intervalStart: z.string(),
+    intervalEnd: z.string(),
+  })
+  .strict();
 const ProbeTableDigest = z.object({ rows: z.number().int().nonnegative(), idsSha256: Sha256Hex }).strict();
 /**
  * Canonical payload of GET /migrations/rebaseline-attestation. Keys appear in EXACTLY this order in the signed JSON (no whitespace);
@@ -707,6 +727,9 @@ export const MigrationRebaselinePayload = z
         asOf: z.string(),
       })
       .strict(),
+    /** Key order is pinned: evidenceClass and gap follow baseline. gap is null for HISTORICAL_BACKUP and set for HISTORICAL_BACKUP_CORROBORATED_GAP. */
+    evidenceClass: z.enum(MIGRATION_REBASELINE_EVIDENCE_CLASSES),
+    gap: RebaselineGap.nullable(),
     tables: z.record(z.string(), ProbeTableDigest),
     current: z
       .object({

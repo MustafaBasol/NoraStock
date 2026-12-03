@@ -14,7 +14,8 @@ import { runRebaseline, type RebaselineResult } from '../../../scripts/migration
 import { revokeImportRun, revokeRebaselineRun } from '../../../scripts/migration/lib/importRun.js';
 import { newClient } from '../../../scripts/migration/lib/pgutil.js';
 import { API_ROOT, ISSUER, TARGET_URL, assertDisposable, connect, provisionTarget, resetTarget, runTsx, type Provisioned } from './support.js';
-import { buildSyntheticBundle, type SyntheticBundle } from './syntheticBundle.js';
+import { GAP_AS_OF, GAP_EXPORTED_AT, GAP_TAG, buildGapOriginal, buildSyntheticBundle, deriveGapBaseline, gapTransactions, type GapBaselineOver, type SyntheticBundle } from './syntheticBundle.js';
+import { gapRowsCanonicalSha256 } from '../../../scripts/migration/lib/digest.js';
 
 const ORG = 'nm-org-rb';
 const CLINICS = [{ id: 'clinic-a', name: 'A' }, { id: 'clinic-b', name: 'B' }];
@@ -38,18 +39,18 @@ function baselineOf(b: SyntheticBundle, over: { asOf?: string; baseline?: unknow
   mkdirSync(dir);
   for (const f of readdirSync(b.dir)) copyFileSync(path.join(b.dir, f), path.join(dir, f));
   const m = JSON.parse(readFileSync(path.join(dir, 'manifest.json'), 'utf8'));
-  m.baseline = over.baseline === undefined ? { asOf: over.asOf ?? '2026-12-01T09:00:00.000Z', sourceKind: 'HISTORICAL_BACKUP', sourceEvidenceSha256: 'e'.repeat(64) } : over.baseline;
+  m.baseline = over.baseline === undefined ? { asOf: over.asOf ?? '2026-12-01T09:00:00.000Z', sourceKind: 'HISTORICAL_BACKUP', sourceEvidenceSha256: 'e'.repeat(64), evidenceClass: 'HISTORICAL_BACKUP', gap: null } : over.baseline;
   if (m.baseline === null) delete m.baseline;
   writeFileSync(path.join(dir, 'manifest.json'), JSON.stringify(m, null, 2) + '\n');
   toClean.push(() => rmSync(root, { recursive: true, force: true }));
   return dir;
 }
 
-async function setup(opts: { keepRun?: boolean; skipImport?: boolean } = {}): Promise<void> {
+async function setup(opts: { keepRun?: boolean; skipImport?: boolean; build?: (clinicIds: string[]) => SyntheticBundle } = {}): Promise<void> {
   assertDisposable(TARGET_URL, 'DATABASE_URL (target)');
   await resetTarget();
   prov = await provisionTarget({ externalOrganizationId: ORG, clinics: CLINICS });
-  imported = buildSyntheticBundle({ organizationId: ORG, clinicIds: CLINICS.map((c) => c.id) });
+  imported = opts.build ? opts.build(CLINICS.map((c) => c.id)) : buildSyntheticBundle({ organizationId: ORG, clinicIds: CLINICS.map((c) => c.id) });
   toClean.push(imported.cleanup);
   if (!opts.skipImport) {
     const r = await runImport({ bundleDir: imported.dir, databaseUrl: TARGET_URL, issuer: ISSUER, apply: true });
@@ -191,7 +192,7 @@ describe('refusals (each proves zero business-table writes)', () => {
   });
   it('BUNDLE_NOT_BASELINE: an ordinary (non-baseline) bundle, and a baseline with a wrong sourceKind', async () => {
     refused(await run(imported.dir), 'REBASELINE_BUNDLE_NOT_BASELINE', 1);
-    refused(await run(baselineOf(imported, { baseline: { asOf: '2026-12-01T09:00:00.000Z', sourceKind: 'LIVE', sourceEvidenceSha256: 'e'.repeat(64) } })), 'REBASELINE_BUNDLE_NOT_BASELINE', 1);
+    refused(await run(baselineOf(imported, { baseline: { asOf: '2026-12-01T09:00:00.000Z', sourceKind: 'LIVE', sourceEvidenceSha256: 'e'.repeat(64), evidenceClass: 'HISTORICAL_BACKUP', gap: null } })), 'REBASELINE_BUNDLE_NOT_BASELINE', 1);
   });
   it('BASELINE_AFTER_IMPORT: asOf later than the original import', async () => {
     refused(await run(baselineOf(imported, { asOf: '2099-01-01T00:00:00.000Z' })), 'REBASELINE_BASELINE_AFTER_IMPORT', 1);
@@ -402,4 +403,198 @@ describe('revoke-run --kind rebaseline', () => {
     expect(cli.stdout).toMatch(/already REVOKED/);
   });
 });
+
+describe('evidence class of the baseline manifest', () => {
+  it('a baseline without evidenceClass, with an unknown class, or with a gap on HISTORICAL_BACKUP is BUNDLE_NOT_BASELINE', async () => {
+    const mut = (f: (b: Record<string, unknown>) => void): string => {
+      const dir = baselineOf(imported);
+      const m = JSON.parse(readFileSync(path.join(dir, 'manifest.json'), 'utf8'));
+      f(m.baseline);
+      writeFileSync(path.join(dir, 'manifest.json'), JSON.stringify(m, null, 2) + '\n');
+      return dir;
+    };
+    refused(await run(mut((b) => { delete b.evidenceClass; })), 'REBASELINE_BUNDLE_NOT_BASELINE', 1);
+    refused(await run(mut((b) => { b.evidenceClass = 'ORIGINAL_IMPORT'; })), 'REBASELINE_BUNDLE_NOT_BASELINE', 1);
+    refused(await run(mut((b) => { b.gap = { table: 'InventoryTransaction', rows: 1 }; })), 'REBASELINE_BUNDLE_NOT_BASELINE', 1);
+    refused(await run(mut((b) => { b.evidenceClass = 'HISTORICAL_BACKUP_CORROBORATED_GAP'; b.gap = null; })), 'REBASELINE_BUNDLE_NOT_BASELINE', 1);
+  });
+  it('a plain HISTORICAL_BACKUP run records evidenceClass HISTORICAL_BACKUP and gap NULL', async () => {
+    const r = await run(baselineOf(imported), { apply: true });
+    expect(r).toMatchObject({ ok: true, evidenceClass: 'HISTORICAL_BACKUP', gap: null });
+    expect((await tgt('SELECT "evidenceClass", gap FROM "MigrationRebaselineRun"'))[0]).toMatchObject({ evidenceClass: 'HISTORICAL_BACKUP', gap: null });
+  });
+});
+
+describe('corroborated gap (SPEC-011-CORROBORATED-GAP): backup + bounded, individually corroborated append-only rows', () => {
+  const T = gapTransactions('clinic-a');
+  const world = { organizationId: ORG, clinicIds: ['clinic-a', 'clinic-b'] };
+  const gapSetup = (o: { skipImport?: boolean } = {}) => setup({ ...o, build: () => { const b = buildGapOriginal(world); return b; } });
+  const gapDir = (over: GapBaselineOver = {}): string => { const g = deriveGapBaseline(world, over); toClean.push(g.cleanup); return g.dir; };
+  const ns = (id: string) => tgt('SELECT * FROM "InventoryTransaction" WHERE id = $1', [id]);
+  beforeEach(() => gapSetup());
+
+  it('valid gap: verified, evidence class + gap recorded, run is idempotent, signed-relevant fields persisted', async () => {
+    const dir = gapDir();
+    const dry = await run(dir);
+    expect(dry).toMatchObject({ ok: true, exitCode: 0, evidenceClass: 'HISTORICAL_BACKUP_CORROBORATED_GAP' });
+    expect(dry.gap).toMatchObject({ table: 'InventoryTransaction', rows: 2, intervalStart: GAP_AS_OF, intervalEnd: GAP_EXPORTED_AT });
+    const applied = await run(dir, { apply: true });
+    expect(applied).toMatchObject({ ok: true, recorded: true });
+    const row = (await tgt('SELECT * FROM "MigrationRebaselineRun"'))[0]!;
+    expect(row.evidenceClass).toBe('HISTORICAL_BACKUP_CORROBORATED_GAP');
+    expect(row.gap).toMatchObject({ table: 'InventoryTransaction', rows: 2, rowIds: [T.g1.id, T.g2.id].sort(), intervalStart: GAP_AS_OF, intervalEnd: GAP_EXPORTED_AT });
+    expect(row.gap.rowIdsSha256).toMatch(/^[0-9a-f]{64}$/);
+    expect(row.gap.rowsCanonicalSha256).toMatch(/^[0-9a-f]{64}$/);
+    expect(row.originalExportedAt.toISOString()).toBe(GAP_EXPORTED_AT);
+    // baseline digests cover historical + gap rows: 3 transactions in clinic-a
+    expect(row.clinics.find((c: { externalSiteId: string }) => c.externalSiteId === 'clinic-a').tables.InventoryTransaction.rows).toBe(3);
+    const audit = (await tgt(`SELECT metadata FROM "AuditLog" WHERE action = 'migration.noramedi.rebaseline_recorded'`))[0]!.metadata;
+    expect(audit).toMatchObject({ evidenceClass: 'HISTORICAL_BACKUP_CORROBORATED_GAP', gap: { rows: 2 } });
+    expect(await run(dir, { apply: true })).toMatchObject({ ok: true, recorded: false, runId: applied.runId });
+  });
+
+  it('a gap whose pair nets to zero is still replayed (the verifier does not rely on netting): the replay catches a missing leg', async () => {
+    // only the IN leg survived in NoraStock's stock: baseline 10 + replay(+5 -2) = 13 expected, NoraStock says 15
+    await tgt('UPDATE "InventoryItem" SET "currentStock" = 15 WHERE id = $1', [`item-${GAP_TAG}-clinic-a-0`]);
+    await sleep(1300);
+    const r = await run(gapDir());
+    refused(r, 'REBASELINE_LEDGER_MISMATCH', 2);
+    expect(r.detail).toMatchObject({ entity: 'InventoryItem', field: 'currentStock' });
+  });
+
+  it('LEDGER_MISMATCH: the gap deltas do not reproduce NoraStock stock (stock never moved)', async () => {
+    await tgt('UPDATE "InventoryItem" SET "currentStock" = 10 WHERE id = $1', [`item-${GAP_TAG}-clinic-a-0`]);
+    await sleep(1300);
+    const r = await run(gapDir());
+    refused(r, 'REBASELINE_LEDGER_MISMATCH', 2);
+    expect(r.detail).toMatchObject({ entity: 'InventoryItem', field: 'currentStock' });
+  });
+
+  it.each([
+    ['reason', (r: Array<Record<string, unknown>>) => { r[0]!.reason = 'tampered'; return r; }, 'reason'],
+    ['quantity', (r: Array<Record<string, unknown>>) => { r[0]!.quantity = 6; return r; }, 'quantity'],
+    ['unitCost', (r: Array<Record<string, unknown>>) => { r[1]!.unitCost = 321; return r; }, 'unitCost'],
+    ['createdAt (to the ms, still inside the interval)', (r: Array<Record<string, unknown>>) => { r[0]!.createdAt = '2026-12-01T09:10:00.001Z'; return r; }, 'createdAt'],
+    ['type', (r: Array<Record<string, unknown>>) => { r[0]!.type = 'out'; return r; }, 'type'],
+    ['item mapping', (r: Array<Record<string, unknown>>) => { r[0]!.itemId = `item-${GAP_TAG}-clinic-a-1`; return r; }, 'itemId'],
+  ])('ROW_MISMATCH: a modified supplemental row (%s) is refused even though its digests are self-consistent', async (_n, mutateRows, field) => {
+    const r = await run(gapDir({ mutateRows }));
+    refused(r, 'REBASELINE_GAP_ROW_MISMATCH', 2);
+    expect(r.detail).toMatchObject({ entity: 'InventoryTransaction', field });
+  });
+
+  it('ROW_OUT_OF_INTERVAL: a row after intervalEnd (created after the original export) and a row at / before asOf', async () => {
+    refused(await run(gapDir({ mutateRows: (r) => { r[0]!.createdAt = '2026-12-01T09:50:00.000Z'; return r; } })), 'REBASELINE_GAP_ROW_OUT_OF_INTERVAL', 2);
+    refused(await run(gapDir({ mutateRows: (r) => { r[0]!.createdAt = GAP_AS_OF; return r; } })), 'REBASELINE_GAP_ROW_OUT_OF_INTERVAL', 2);
+  });
+
+  it('NOT_IMPORTED: the id exists in NoraStock only as a NATIVE post-import row (post-cutover write)', async () => {
+    await tgt('INSERT INTO "InventoryTransaction" (id, "siteId", "itemId", type, quantity, "performedById") VALUES ($1,$2,$3,\'in\',1,$4)', ['native-post-cutover', siteA(), `item-${GAP_TAG}-clinic-a-1`, userId]);
+    await sleep(1300);
+    const r = await run(gapDir({ mutateRows: (rows) => { rows[0]!.id = 'native-post-cutover'; rows[0]!.itemId = `item-${GAP_TAG}-clinic-a-1`; return rows; } }));
+    refused(r, 'REBASELINE_GAP_NOT_IMPORTED', 2);
+    expect(r.detail).toMatchObject({ id: 'native-post-cutover' });
+  });
+
+  it('NOT_IMPORTED: the NoraStock copy is an integration-written (projection-origin) row', async () => {
+    await tgt('INSERT INTO "InventoryTransaction" (id, "siteId", "itemId", type, quantity, "performedById", "writtenByIntegrationId") VALUES ($1,$2,$3,\'in\',1,$4,$5)', ['projected-1', siteA(), `item-${GAP_TAG}-clinic-a-1`, userId, prov.integrationId]);
+    await sleep(1300);
+    refused(await run(gapDir({ mutateRows: (rows) => { rows[0]!.id = 'projected-1'; rows[0]!.itemId = `item-${GAP_TAG}-clinic-a-1`; return rows; } })), 'REBASELINE_GAP_NOT_IMPORTED', 2);
+  });
+
+  it('NOT_IMPORTED: a never-imported id, and an id that exists only in ANOTHER organization (cross-tenant)', async () => {
+    refused(await run(gapDir({ mutateRows: (rows) => { rows[0]!.id = 'never-imported'; return rows; } })), 'REBASELINE_GAP_NOT_IMPORTED', 2);
+    const other = await provisionTarget({ externalOrganizationId: 'other-org', clinics: [{ id: 'x1', name: 'X' }] });
+    const otherItem = randomUUID();
+    await tgt('INSERT INTO "InventoryItem" (id, "siteId", "organizationId", name, "updatedAt") VALUES ($1,$2,$3,\'O\',now())', [otherItem, other.siteIdByClinic.x1, other.organizationId]);
+    await tgt('INSERT INTO "InventoryTransaction" (id, "siteId", "itemId", type, quantity, "performedById", "createdAt") VALUES ($1,$2,$3,\'in\',5,$4,$5)', ['xtenant-1', other.siteIdByClinic.x1, otherItem, userId, '2026-12-01T09:10:00.000Z']);
+    await sleep(1300);
+    refused(await run(gapDir({ mutateRows: (rows) => { rows[0]!.id = 'xtenant-1'; return rows; } })), 'REBASELINE_GAP_NOT_IMPORTED', 2);
+  });
+
+  it('DUPLICATE: an id twice in the gap file, and a gap id that is also a historical row', async () => {
+    refused(await run(gapDir({ mutateRows: (r) => [r[0]!, { ...r[0]! }] })), 'REBASELINE_GAP_DUPLICATE', 2);
+    refused(await run(gapDir({ mutateRows: (r) => { r[0]!.id = T.h1.id; return r; } })), 'REBASELINE_GAP_DUPLICATE', 2);
+  });
+
+  it('TOO_LARGE: 21 rows (the bound is a code constant)', async () => {
+    refused(await run(gapDir({ mutateRows: (r) => { const out = [...r]; while (out.length < 21) out.push({ ...r[0]!, id: `bulk-${out.length}` }); return out; } })), 'REBASELINE_GAP_TOO_LARGE', 1);
+  });
+
+  it('exactly 20 rows pass the size bound (the next check - corroboration - then refuses the synthetic extras)', async () => {
+    const r = await run(gapDir({ mutateRows: (rows) => { const out = [...rows]; while (out.length < 20) out.push({ ...rows[0]!, id: `bulk-${out.length}` }); return out; } }));
+    refused(r, 'REBASELINE_GAP_NOT_IMPORTED', 2);
+  });
+
+  it('INTERVAL_TOO_LONG: asOf more than one hour before the original export', async () => {
+    refused(await run(gapDir({ asOf: '2026-12-01T08:30:00.000Z' })), 'REBASELINE_GAP_INTERVAL_TOO_LONG', 1);
+  });
+
+  it('exactly one hour is within the bound', async () => {
+    expect((await run(gapDir({ asOf: '2026-12-01T08:40:00.000Z' }))).ok).toBe(true);
+  });
+
+  it('INTERVAL_END_MISMATCH: intervalEnd differs from the original import export time, or intervalStart from asOf', async () => {
+    refused(await run(gapDir({ gap: { intervalEnd: '2026-12-01T09:41:00.000Z' } })), 'REBASELINE_GAP_INTERVAL_END_MISMATCH', 2);
+    refused(await run(gapDir({ gap: { intervalStart: '2026-12-01T09:01:00.000Z' } })), 'REBASELINE_GAP_INTERVAL_END_MISMATCH', 2);
+  });
+
+  it('TABLE_NOT_ALLOWED: any table other than InventoryTransaction', async () => {
+    refused(await run(gapDir({ gap: { table: 'InventoryItem' } })), 'REBASELINE_GAP_TABLE_NOT_ALLOWED', 1);
+  });
+
+  it('DIGEST_MISMATCH: ids digest, canonical digest, row count', async () => {
+    refused(await run(gapDir({ gap: { rowIdsSha256: '0'.repeat(64) } })), 'REBASELINE_GAP_DIGEST_MISMATCH', 2);
+    refused(await run(gapDir({ gap: { rowsCanonicalSha256: '0'.repeat(64) } })), 'REBASELINE_GAP_DIGEST_MISMATCH', 2);
+    refused(await run(gapDir({ gap: { rows: 1 } })), 'REBASELINE_GAP_DIGEST_MISMATCH', 2);
+  });
+
+  it('the gap file is covered by SHA256SUMS: a tampered gap file is BUNDLE_CHECKSUM_MISMATCH', async () => {
+    const dir = gapDir();
+    writeFileSync(path.join(dir, 'gap.InventoryTransaction.jsonl'), readFileSync(path.join(dir, 'gap.InventoryTransaction.jsonl'), 'utf8').replace('"quantity":5', '"quantity":4'));
+    refused(await run(dir), 'REBASELINE_BUNDLE_CHECKSUM_MISMATCH', 2);
+  });
+
+  it('an evidence-class / gap inconsistency is BUNDLE_NOT_BASELINE (gap class without a gap)', async () => {
+    refused(await run(gapDir({ noGap: true })), 'REBASELINE_BUNDLE_NOT_BASELINE', 1);
+  });
+
+  it('NO_ORIGINAL_IMPORT: a gap baseline without A1 is refused (a gap is never evidence on its own)', async () => {
+    await gapSetup({ skipImport: true });
+    refused(await run(gapDir()), 'REBASELINE_NO_ORIGINAL_IMPORT', 1);
+  });
+
+  it('COUNT_MISMATCH: dropping a gap row (consistent digests) leaves the counts short of what the original import inserted', async () => {
+    const r = await run(gapDir({ mutateRows: (rows) => rows.slice(0, 1) }));
+    refused(r, 'REBASELINE_BASELINE_COUNT_MISMATCH', 2);
+    expect(r.detail).toMatchObject({ entity: 'InventoryTransaction' });
+  });
+
+  it('CONCURRENT_MUTATION with a gap bundle: nothing is recorded', async () => {
+    const r = await run(gapDir(), { apply: true, hooks: { afterVerify: async () => { await nativeStockOut(`item-${GAP_TAG}-clinic-a-0`, 1); } } });
+    refused(r, 'REBASELINE_CONCURRENT_MUTATION', 2);
+    expect(await tgt('SELECT id FROM "MigrationRebaselineRun"')).toHaveLength(0);
+  });
+
+  it('native activity on top of a gap baseline (audited stock-out) is still verified: replay = gap deltas first, then native rows', async () => {
+    await nativeStockOut(`item-${GAP_TAG}-clinic-a-0`, 3);
+    await sleep(1300);
+    const r = await run(gapDir(), { apply: true });
+    expect(r).toMatchObject({ ok: true, evidenceClass: 'HISTORICAL_BACKUP_CORROBORATED_GAP' });
+    expect(r.counters!.nativeRows.InventoryTransaction).toBe(1);
+  });
+
+  it('the NoraStock copy of a gap row can never be altered (append-only trigger): the corroboration anchor is immutable', async () => {
+    await expect(tgt('UPDATE "InventoryTransaction" SET quantity = 6 WHERE id = $1', [T.g1.id])).rejects.toThrow();
+    expect((await ns(T.g1.id))[0]!.quantity).toBe(5);
+  });
+
+  it('the CLI reports the evidence class and the gap', async () => {
+    const dir = gapDir();
+    const out = runTsx(CLI, ['--bundle', dir, '--issuer', ISSUER, '--reason', 'PRE_ATTESTATION_IMPORT', '--operator', 'op.cli', '--dry-run'], { NORASTOCK_IMPORT_DATABASE_URL: TARGET_URL });
+    expect(out.status).toBe(0);
+    expect(JSON.parse(out.stdout)).toMatchObject({ ok: true, evidenceClass: 'HISTORICAL_BACKUP_CORROBORATED_GAP', gap: { table: 'InventoryTransaction', rows: 2 } });
+  });
+});
+void gapRowsCanonicalSha256;
 void existsSync;

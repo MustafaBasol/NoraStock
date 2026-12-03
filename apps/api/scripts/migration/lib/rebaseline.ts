@@ -346,12 +346,14 @@ async function verify(db: Queryable, bundle: Bundle, baseline: BaselineInfo, gap
   const prov = new Provenance({ audits, db: db_, baselineIds, orgUserIds, integrationId: target.integrationId, importedAt });
 
   // 6. imported-row integrity
+  const gapItems = new Set(gapRows.map((t) => String(t.itemId)));
+  const gapBatches = new Set(gapRows.filter((t) => t.batchId).map((t) => String(t.batchId)));
   const explainedByAction = new Map<string, number>();
   const explainedBySite = new Map<string, number>();
   const breakdown = { audit: 0, ledgerReplay: 0, selfHeal: 0 };
   const hasLedgerTx = (itemId: string): boolean => prov.nativeTransactionsOfItem(itemId).some((t) => { const x = prov.explanationOf('transactions', String(t.id)); return x !== null && kindOf(x) === 'ledgerReplay'; });
   const countExplained = (path: string, siteId: string, itemId?: string): void => {
-    if (path === 'custody_events' || (path === 'stock_movement' && itemId && hasLedgerTx(itemId))) breakdown.ledgerReplay++; else breakdown.audit++;
+    if (path === 'custody_events' || path === 'gap_replay' || (path === 'stock_movement' && itemId && hasLedgerTx(itemId))) breakdown.ledgerReplay++; else breakdown.audit++;
     explainedByAction.set(path, (explainedByAction.get(path) ?? 0) + 1);
     explainedBySite.set(siteId, (explainedBySite.get(siteId) ?? 0) + 1);
   };
@@ -366,7 +368,9 @@ async function verify(db: Queryable, bundle: Bundle, baseline: BaselineInfo, gap
       const mutableDiff = diffFields(mapped, cur, [...spec.mutable]);
       const nonUpdatedAt = mutableDiff.filter((f) => f !== 'updatedAt');
       for (const field of nonUpdatedAt) {
-        const path = prov.changeExplanation(entity, cur, field);
+        // a stock / batch quantity that moved because of a corroborated gap row is explained by the gap replay (the ledger closure then checks it EXACTLY)
+        const gapMoved = (entity === 'items' && field === 'currentStock' && gapItems.has(String(cur.id))) || (entity === 'batches' && field === 'quantity' && gapBatches.has(String(cur.id)));
+        const path = gapMoved ? 'gap_replay' : prov.changeExplanation(entity, cur, field);
         if (!path) throw new Refusal(REBASELINE_CODES.UNEXPLAINED_CHANGE, { entity: spec.table, id: String(mapped.id), field });
         countExplained(path, String(cur.siteId), entity === 'items' ? String(cur.id) : undefined);
       }

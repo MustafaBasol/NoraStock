@@ -9,7 +9,7 @@ import { INTEGRATION_CONTRACT_VERSION, MIGRATION_REBASELINE_REASONS, MigrationRe
 import { ENTITY_DEFS } from '../../../scripts/migration/lib/mapping.js';
 import { MUST_BE_NULL } from '../../../scripts/migration/lib/privacy.js';
 import {
-  ENTITY_COLUMN_SPECS, LEDGER_CUSTODY_EVENT_TYPES, LEDGER_REPLAY_PATH_IDS, LEDGER_TRANSACTION_SHAPES, OPERATOR_REF_RE, SELF_HEAL_LOCATION, TERMINAL_CUSTODY_LOCATIONS, REBASELINE_CODES, REBASELINE_REASONS, UNAUDITED_PATH_IDS, VERIFICATION_FAILED_CODES, WRITE_PATHS, custodyEventEffects, signedDeltaOfPlainMovement,
+  EVIDENCE_CLASSES, GAP_ALLOWED_TABLES, GAP_MAX_INTERVAL_MS, GAP_MAX_ROWS_PER_ORG, ENTITY_COLUMN_SPECS, LEDGER_CUSTODY_EVENT_TYPES, LEDGER_REPLAY_PATH_IDS, LEDGER_TRANSACTION_SHAPES, OPERATOR_REF_RE, SELF_HEAL_LOCATION, TERMINAL_CUSTODY_LOCATIONS, REBASELINE_CODES, REBASELINE_REASONS, UNAUDITED_PATH_IDS, VERIFICATION_FAILED_CODES, WRITE_PATHS, custodyEventEffects, signedDeltaOfPlainMovement,
 } from '../../../scripts/migration/lib/rebaselineSpec.js';
 import { exitCodeFor, validateRebaselineArgs } from '../../../scripts/migration/lib/rebaseline.js';
 
@@ -98,6 +98,7 @@ describe('codes, arguments and exit codes', () => {
       'REBASELINE_BUNDLE_UNMAPPABLE', 'REBASELINE_CONCURRENT_MUTATION', 'REBASELINE_IMMUTABLE_CHANGED', 'REBASELINE_LEDGER_MISMATCH', 'REBASELINE_MISSING_LEGACY_ROW', 'REBASELINE_NOT_NEEDED',
       'REBASELINE_NO_ORIGINAL_IMPORT', 'REBASELINE_REASON_NOT_ALLOWED', 'REBASELINE_RUN_REVOKED', 'REBASELINE_TARGET_NOT_READY', 'REBASELINE_UNAUDITED_WRITE_PATH', 'REBASELINE_UNAUTHORIZED_ROW',
       'REBASELINE_UNEXPLAINED_CHANGE', 'REBASELINE_UNEXPLAINED_EXTRA', 'REBASELINE_USAGE',
+      'REBASELINE_GAP_DIGEST_MISMATCH', 'REBASELINE_GAP_DUPLICATE', 'REBASELINE_GAP_INTERVAL_END_MISMATCH', 'REBASELINE_GAP_INTERVAL_TOO_LONG', 'REBASELINE_GAP_NOT_IMPORTED', 'REBASELINE_GAP_ROW_MISMATCH', 'REBASELINE_GAP_ROW_OUT_OF_INTERVAL', 'REBASELINE_GAP_TABLE_NOT_ALLOWED', 'REBASELINE_GAP_TOO_LARGE',
     ].sort());
     expect(exitCodeFor(null)).toBe(0);
     expect(exitCodeFor('REBASELINE_NO_ORIGINAL_IMPORT')).toBe(1);
@@ -179,6 +180,7 @@ describe('contract 1.5.0 payload', () => {
       reason: 'PRE_ATTESTATION_IMPORT', operatorRef: 'op', verifierVersion: 'v',
       original: { manifestSha256: h, exportedAt: 'x', importedAt: 'y', importAuditIds: ['a'] },
       baseline: { manifestSha256: h, exporterVersion: 'e', sourceKind: 'HISTORICAL_BACKUP', sourceEvidenceSha256: h, asOf: 'z' },
+      evidenceClass: 'HISTORICAL_BACKUP', gap: null,
       tables: { InventoryItem: { rows: 1, idsSha256: h } }, current: { fingerprintSha256: h, rows: { InventoryItem: 1 }, nativeRows: {}, explainedChanges: 0 },
       status: 'COMPLETED', revokedAt: null, revokedReason: null, verifiedAt: 'v', supersededByLaterRun: false, issuedAt: 'i',
     };
@@ -188,5 +190,53 @@ describe('contract 1.5.0 payload', () => {
     expect(MigrationRebaselinePayload.safeParse({ ...ok, original: { ...ok.original, extra: 1 } }).success).toBe(false);
     expect(MigrationRebaselinePayload.safeParse({ ...ok, baseline: { ...ok.baseline, sourceKind: 'LIVE' } }).success).toBe(false);
     expect(MigrationRebaselinePayload.safeParse({ ...ok, reason: 'OTHER' }).success).toBe(false);
+  });
+
+  it('evidenceClass and gap are mandatory, strict and follow baseline in the pinned key order', () => {
+    const h = 'a'.repeat(64);
+    const gap = { table: 'InventoryTransaction', rows: 2, rowIdsSha256: h, rowsCanonicalSha256: h, intervalStart: 'a', intervalEnd: 'b' };
+    const base = {
+      v: 1, kind: 'REBASELINE', runId: 'r', issuer: 'i', externalOrganizationId: 'o', organizationId: 'O', externalSiteId: 's', siteId: 'S', siteLinkMatches: true,
+      reason: 'PRE_ATTESTATION_IMPORT', operatorRef: 'op', verifierVersion: 'v',
+      original: { manifestSha256: h, exportedAt: 'x', importedAt: 'y', importAuditIds: ['a'] },
+      baseline: { manifestSha256: h, exporterVersion: 'e', sourceKind: 'HISTORICAL_BACKUP', sourceEvidenceSha256: h, asOf: 'z' },
+      evidenceClass: 'HISTORICAL_BACKUP_CORROBORATED_GAP', gap,
+      tables: {}, current: { fingerprintSha256: h, rows: {}, nativeRows: {}, explainedChanges: 0 },
+      status: 'COMPLETED', revokedAt: null, revokedReason: null, verifiedAt: 'v', supersededByLaterRun: false, issuedAt: 'i',
+    };
+    const p = MigrationRebaselinePayload;
+    expect(p.safeParse(base).success).toBe(true);
+    expect(Object.keys(p.shape)).toEqual(['v', 'kind', 'runId', 'issuer', 'externalOrganizationId', 'organizationId', 'externalSiteId', 'siteId', 'siteLinkMatches', 'reason', 'operatorRef', 'verifierVersion', 'original', 'baseline', 'evidenceClass', 'gap', 'tables', 'current', 'status', 'revokedAt', 'revokedReason', 'verifiedAt', 'supersededByLaterRun', 'issuedAt']);
+    const { evidenceClass: _e, ...noClass } = base; // eslint-disable-line @typescript-eslint/no-unused-vars
+    expect(p.safeParse(noClass).success).toBe(false);
+    const { gap: _g, ...noGap } = base; // eslint-disable-line @typescript-eslint/no-unused-vars
+    expect(p.safeParse(noGap).success).toBe(false);
+    expect(p.safeParse({ ...base, evidenceClass: 'ORIGINAL_IMPORT' }).success).toBe(false);
+    expect(p.safeParse({ ...base, gap: { ...gap, extra: 1 } }).success).toBe(false);
+    expect(p.safeParse({ ...base, gap: { ...gap, table: 'InventoryItem' } }).success).toBe(false);
+    expect(p.safeParse({ ...base, gap: { ...gap, rows: 0 } }).success).toBe(false);
+    expect(p.safeParse({ ...base, gap: { ...gap, rows: 21 } }).success).toBe(false);
+    expect(p.safeParse({ ...base, evidenceClass: 'HISTORICAL_BACKUP', gap: null }).success).toBe(true);
+  });
+});
+
+describe('corroborated-gap hard bounds (SPEC-011-CORROBORATED-GAP section 2; NOT configurable)', () => {
+  it('the constants are pinned: any change is a reviewed act (the same values are pinned in NoraMedi)', () => {
+    expect([...EVIDENCE_CLASSES]).toEqual(['HISTORICAL_BACKUP', 'HISTORICAL_BACKUP_CORROBORATED_GAP']);
+    expect([...GAP_ALLOWED_TABLES]).toEqual(['InventoryTransaction']);
+    expect(GAP_MAX_ROWS_PER_ORG).toBe(20);
+    expect(GAP_MAX_INTERVAL_MS).toBe(3_600_000);
+  });
+  it('no CLI flag or environment variable can override a bound', () => {
+    const lib = path.resolve(import.meta.dirname, '../../../scripts/migration');
+    for (const f of ['rebaseline.ts', 'lib/rebaseline.ts', 'lib/rebaselineSpec.ts']) {
+      const src = readFileSync(path.join(lib, f), 'utf8');
+      expect(src).not.toMatch(/process\.env[^\n]*GAP/i);
+      expect(src).not.toMatch(/--[a-z-]*gap[a-z-]*/i);
+    }
+  });
+  it('the gap refusal codes exist; verification failures exit 2, bound violations exit 1', () => {
+    for (const c of ['INTERVAL_END_MISMATCH', 'ROW_OUT_OF_INTERVAL', 'DUPLICATE', 'DIGEST_MISMATCH', 'NOT_IMPORTED', 'ROW_MISMATCH']) expect(exitCodeFor(`REBASELINE_GAP_${c}`)).toBe(2);
+    for (const c of ['TABLE_NOT_ALLOWED', 'TOO_LARGE', 'INTERVAL_TOO_LONG']) { expect(REBASELINE_CODES[`GAP_${c}` as keyof typeof REBASELINE_CODES]).toBe(`REBASELINE_GAP_${c}`); expect(exitCodeFor(`REBASELINE_GAP_${c}`)).toBe(1); }
   });
 });

@@ -30,6 +30,13 @@ function inContractOrder<T>(m: Record<string, T>): Record<string, T> {
 }
 const sortedKeys = <T>(m: Record<string, T>): Record<string, T> => Object.fromEntries(Object.keys(m).sort().map((k) => [k, m[k]!]));
 
+/** Canonical gap object of the payload (fixed key order, rowIds are not part of the signed payload: only their digest). */
+function gapOf(json: unknown): { table: string; rows: number; rowIdsSha256: string; rowsCanonicalSha256: string; intervalStart: string; intervalEnd: string } | null {
+  if (json === null || json === undefined || typeof json !== 'object') return null;
+  const g = json as Record<string, unknown>;
+  return { table: String(g.table), rows: Number(g.rows), rowIdsSha256: String(g.rowIdsSha256), rowsCanonicalSha256: String(g.rowsCanonicalSha256), intervalStart: String(g.intervalStart), intervalEnd: String(g.intervalEnd) };
+}
+
 const notFound = () => new HttpError(404, 'REBASELINE_RUN_NOT_FOUND', 'No re-baseline run found');
 
 export async function buildRebaselineAttestation(
@@ -99,6 +106,8 @@ export async function buildRebaselineAttestation(
       sourceEvidenceSha256: run.baselineSourceEvidenceSha256,
       asOf: run.baselineAsOf.toISOString(),
     },
+    evidenceClass: run.evidenceClass,
+    gap: gapOf(run.gap),
     tables: Object.fromEntries(Object.entries(inContractOrder(clinic.tables)).map(([k, v]) => [k, { rows: v.rows, idsSha256: v.idsSha256 }])),
     current: {
       fingerprintSha256: run.currentFingerprintSha256,
