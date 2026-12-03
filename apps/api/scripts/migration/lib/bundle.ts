@@ -10,6 +10,19 @@ import type { Rec } from './pgutil.js';
 
 export const BUNDLE_FORMAT = 'norastock-migration-bundle';
 export const BUNDLE_FORMAT_VERSION = 1;
+/** Supplemental append-only rows of a HISTORICAL_BACKUP_CORROBORATED_GAP baseline (SPEC-011-CORROBORATED-GAP). Not a manifest.files entry; covered by SHA256SUMS. */
+export const GAP_FILE = 'gap.InventoryTransaction.jsonl';
+
+export interface BaselineGap {
+  table: string;
+  rows: number;
+  rowIds: string[];
+  rowIdsSha256: string;
+  rowsCanonicalSha256: string;
+  intervalStart: string;
+  intervalEnd: string;
+  liveSnapshotAt?: string;
+}
 
 /** Every entity a v1 bundle carries, in the exporter's order. */
 export const BUNDLE_ENTITIES = [
@@ -59,7 +72,7 @@ export interface BundleManifest {
   };
   warnings: string[];
   /** Present ONLY in a reconstructed historical baseline bundle (NoraMedi exporter --baseline-as-of): the re-baseline tool requires it. */
-  baseline?: { asOf: string; sourceKind: string; sourceEvidenceSha256: string };
+  baseline?: { asOf: string; sourceKind: string; sourceEvidenceSha256: string; evidenceClass?: string; gap?: BaselineGap | null };
   excludedProjectionRows?: Record<string, number>;
 }
 
@@ -167,6 +180,12 @@ export async function loadBundle(dir: string, opts: { expectManifestSha256?: str
   const sums = path.join(abs, 'SHA256SUMS');
   const hasSums = existsSync(sums);
   if (hasSums) await verifySha256Sums(abs, sums, problems);
+  const hasGap = manifest.baseline?.gap != null;
+  if (hasGap) {
+    declared.add(GAP_FILE);
+    if (!existsSync(path.join(abs, GAP_FILE))) problems.push(`gap file ${GAP_FILE} missing`);
+    else if (hasSums && !readFileSync(sums, 'utf8').split(String.fromCharCode(10)).some((l) => l.trimEnd().endsWith(` ${GAP_FILE}`) || l.trimEnd().endsWith(`*${GAP_FILE}`))) problems.push(`BUNDLE_CHECKSUM_MISMATCH: ${GAP_FILE} is not listed in SHA256SUMS`);
+  }
   for (const name of readdirSync(abs)) {
     if (name === 'manifest.json' || (hasSums && name === 'SHA256SUMS')) continue;
     if (!declared.has(name) && statSync(path.join(abs, name)).isFile()) problems.push(`unexpected extra file in bundle: ${name}`);
@@ -198,4 +217,13 @@ export async function* readBatches(bundle: Bundle, entity: BundleEntity, size: n
     }
   }
   if (buf.length) yield buf;
+}
+
+/** Rows of the gap file (source format, one JSON object per line). Empty when the bundle has no gap. */
+export async function readGapRows(bundle: Bundle): Promise<Rec[]> {
+  if (bundle.manifest.baseline?.gap == null) return [];
+  const out: Rec[] = [];
+  const rl = createInterface({ input: createReadStream(path.join(bundle.dir, GAP_FILE), { encoding: 'utf8' }), crlfDelay: Infinity });
+  for await (const line of rl) if (line.trim()) out.push(JSON.parse(line) as Rec);
+  return out;
 }

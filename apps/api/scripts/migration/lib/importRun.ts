@@ -7,7 +7,7 @@ import { existsSync, readdirSync } from 'node:fs';
 import path from 'node:path';
 import { readEntity, type Bundle, type BundleEntity } from './bundle.js';
 import { idsSha256 } from './digest.js';
-import type { Queryable } from './pgutil.js';
+import type { Queryable, Rec } from './pgutil.js';
 import type { ReconcileReport } from './reconciler.js';
 import type { TargetInfo } from './target.js';
 
@@ -26,7 +26,7 @@ export const PROBE_TABLE_ENTITIES: ReadonlyArray<readonly [string, BundleEntity]
 export type ClinicRunEntry = { externalSiteId: string; siteId: string; tables: Record<string, { rows: number; idsSha256: string }> };
 
 /** Per-clinic row count + id digest of the probe tables, computed from the BUNDLE rows whose clinicId is that clinic. */
-export async function computeClinicTables(bundle: Bundle, siteIdByClinic: ReadonlyMap<string, string>): Promise<ClinicRunEntry[]> {
+export async function computeClinicTables(bundle: Bundle, siteIdByClinic: ReadonlyMap<string, string>, extra: Partial<Record<string, readonly Rec[]>> = {}): Promise<ClinicRunEntry[]> {
   const clinicIds = bundle.manifest.clinicIds;
   const idsByClinic = new Map<string, Map<string, string[]>>(clinicIds.map((c) => [c, new Map(PROBE_TABLE_ENTITIES.map(([table]) => [table, [] as string[]]))]));
   for (const [table, entity] of PROBE_TABLE_ENTITIES) {
@@ -34,6 +34,8 @@ export async function computeClinicTables(bundle: Bundle, siteIdByClinic: Readon
       const tables = idsByClinic.get(String(row.clinicId));
       if (tables) tables.get(table)!.push(String(row.id));
     }
+    // supplemental rows of a corroborated-gap baseline count as baseline rows of their clinic
+    for (const row of extra[entity] ?? []) idsByClinic.get(String(row.clinicId))?.get(table)!.push(String(row.id));
   }
   return clinicIds.map((externalSiteId) => ({
     externalSiteId,

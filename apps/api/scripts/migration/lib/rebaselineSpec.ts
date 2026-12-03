@@ -6,7 +6,20 @@
 import { ENTITY_DEFS } from './mapping.js';
 import type { BundleEntity } from './bundle.js';
 
-export const REBASELINE_VERIFIER_VERSION = 'norastock-rebaseline/1';
+export const REBASELINE_VERIFIER_VERSION = 'norastock-rebaseline/2';
+
+/** Evidence classes of a baseline (SPEC-011-CORROBORATED-GAP section 1). ORIGINAL_IMPORT is a MigrationImportRun, not a rebaseline run. */
+export const EVIDENCE_CLASSES = ['HISTORICAL_BACKUP', 'HISTORICAL_BACKUP_CORROBORATED_GAP'] as const;
+export type EvidenceClass = (typeof EVIDENCE_CLASSES)[number];
+
+/**
+ * HARD BOUNDS of the corroborated-gap evidence class. Code constants: NOT configurable, no CLI flag, no env override; pinned by
+ * test/unit/migration/rebaselineSpec.test.ts here and by the NoraMedi attestation tests. Justification (docs/migration/rebaseline.md): a
+ * pre-deploy backup is taken minutes before a migration step; a gap beyond 1 h / 20 rows is no longer a small, fully cross-checkable window.
+ */
+export const GAP_ALLOWED_TABLES: readonly string[] = ['InventoryTransaction'];
+export const GAP_MAX_ROWS_PER_ORG = 20;
+export const GAP_MAX_INTERVAL_MS = 60 * 60 * 1000;
 export const REBASELINE_REASONS = ['PRE_ATTESTATION_IMPORT', 'ORIGINAL_BUNDLE_LOST', 'RUN_RECORD_MISSING'] as const;
 export type RebaselineReason = (typeof REBASELINE_REASONS)[number];
 /** Reasons a REVOKED earlier import run still allows (the run record is gone / its bundle is gone). */
@@ -28,6 +41,9 @@ export const REBASELINE_CODES = {
   NOT_NEEDED: 'REBASELINE_NOT_NEEDED',
   REASON_NOT_ALLOWED: 'REBASELINE_REASON_NOT_ALLOWED',
   RUN_REVOKED: 'REBASELINE_RUN_REVOKED',
+  GAP_TABLE_NOT_ALLOWED: 'REBASELINE_GAP_TABLE_NOT_ALLOWED',
+  GAP_TOO_LARGE: 'REBASELINE_GAP_TOO_LARGE',
+  GAP_INTERVAL_TOO_LONG: 'REBASELINE_GAP_INTERVAL_TOO_LONG',
   // verification failures (exit 2)
   BASELINE_COUNT_MISMATCH: 'REBASELINE_BASELINE_COUNT_MISMATCH',
   BASELINE_DIGEST_MISMATCH: 'REBASELINE_BASELINE_DIGEST_MISMATCH',
@@ -40,6 +56,12 @@ export const REBASELINE_CODES = {
   UNAUDITED_WRITE_PATH: 'REBASELINE_UNAUDITED_WRITE_PATH',
   LEDGER_MISMATCH: 'REBASELINE_LEDGER_MISMATCH',
   CONCURRENT_MUTATION: 'REBASELINE_CONCURRENT_MUTATION',
+  GAP_INTERVAL_END_MISMATCH: 'REBASELINE_GAP_INTERVAL_END_MISMATCH',
+  GAP_ROW_OUT_OF_INTERVAL: 'REBASELINE_GAP_ROW_OUT_OF_INTERVAL',
+  GAP_DUPLICATE: 'REBASELINE_GAP_DUPLICATE',
+  GAP_DIGEST_MISMATCH: 'REBASELINE_GAP_DIGEST_MISMATCH',
+  GAP_NOT_IMPORTED: 'REBASELINE_GAP_NOT_IMPORTED',
+  GAP_ROW_MISMATCH: 'REBASELINE_GAP_ROW_MISMATCH',
 } as const;
 export type RebaselineCode = (typeof REBASELINE_CODES)[keyof typeof REBASELINE_CODES];
 /** Codes that mean "verification failed" (exit 2); every other code is a refusal / usage error (exit 1). */
@@ -47,6 +69,7 @@ export const VERIFICATION_FAILED_CODES: ReadonlySet<string> = new Set([
   REBASELINE_CODES.BASELINE_COUNT_MISMATCH, REBASELINE_CODES.BASELINE_DIGEST_MISMATCH, REBASELINE_CODES.BUNDLE_CHECKSUM_MISMATCH, REBASELINE_CODES.BUNDLE_UNMAPPABLE, REBASELINE_CODES.MISSING_LEGACY_ROW,
   REBASELINE_CODES.IMMUTABLE_CHANGED, REBASELINE_CODES.UNEXPLAINED_CHANGE, REBASELINE_CODES.UNAUTHORIZED_ROW, REBASELINE_CODES.UNEXPLAINED_EXTRA,
   REBASELINE_CODES.UNAUDITED_WRITE_PATH, REBASELINE_CODES.LEDGER_MISMATCH, REBASELINE_CODES.CONCURRENT_MUTATION,
+  REBASELINE_CODES.GAP_INTERVAL_END_MISMATCH, REBASELINE_CODES.GAP_ROW_OUT_OF_INTERVAL, REBASELINE_CODES.GAP_DUPLICATE, REBASELINE_CODES.GAP_DIGEST_MISMATCH, REBASELINE_CODES.GAP_NOT_IMPORTED, REBASELINE_CODES.GAP_ROW_MISMATCH,
 ]);
 
 // ───────────────────────────── immutable / mutable column sets ─────────────────────────────

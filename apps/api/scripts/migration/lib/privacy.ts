@@ -13,6 +13,7 @@ import { createReadStream, readFileSync, readdirSync } from 'node:fs';
 import { createInterface } from 'node:readline';
 import path from 'node:path';
 import pg from 'pg';
+import { GAP_FILE } from './bundle.js';
 
 export interface SensitiveValues {
   patientIds?: string[];
@@ -188,7 +189,7 @@ export async function scanBundlePrivacy(
   let nFiles = 0;
 
   for (const name of readdirSync(dir).sort()) {
-    if (!name.endsWith('.ndjson') && name !== 'manifest.json') continue;
+    if (!name.endsWith('.ndjson') && name !== 'manifest.json' && name !== GAP_FILE) continue;
     nFiles++;
     const entity = name.replace(/\.ndjson$/, '');
     const rl = createInterface({ input: createReadStream(path.join(dir, name), { encoding: 'utf8' }), crlfDelay: Infinity });

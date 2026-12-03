@@ -13,16 +13,16 @@
 import { createHash, randomUUID } from 'node:crypto';
 import { readFileSync } from 'node:fs';
 import path from 'node:path';
-import { BundleError, loadBundle, readAll, readBatches, type Bundle } from './bundle.js';
-import { idsSha256 } from './digest.js';
+import { BundleError, loadBundle, readAll, readBatches, readEntity, readGapRows, type Bundle } from './bundle.js';
+import { gapRowsCanonicalSha256, idsSha256 } from './digest.js';
 import { computeClinicTables, PROBE_TABLE_ENTITIES } from './importRun.js';
 import { ENTITY_DEFS, MappingError, diffFields, sameQty, type EntityDef, type TargetCtx } from './mapping.js';
 import { newClient, type Queryable, type Rec } from './pgutil.js';
 import { scanBundlePrivacy, type SensitiveValues } from './privacy.js';
 import { Provenance, kindOf, type Audit } from './rebaselineProvenance.js';
 import {
-  AUDIT_ACTION_IMPORT, AUDIT_ACTION_REBASELINE, ENTITY_COLUMN_SPECS, NON_PROBE_ENTITIES, OPERATOR_REF_RE, REASONS_AFTER_REVOKED_RUN, REBASELINE_CODES,
-  REBASELINE_REASONS, REBASELINE_VERIFIER_VERSION, VERIFICATION_FAILED_CODES, WRITE_PATHS, TERMINAL_CUSTODY_LOCATIONS, custodyEventEffects, type ImportedEntity, type RebaselineReason,
+  AUDIT_ACTION_IMPORT, AUDIT_ACTION_REBASELINE, ENTITY_COLUMN_SPECS, EVIDENCE_CLASSES, GAP_ALLOWED_TABLES, GAP_MAX_INTERVAL_MS, GAP_MAX_ROWS_PER_ORG, NON_PROBE_ENTITIES, OPERATOR_REF_RE, REASONS_AFTER_REVOKED_RUN, REBASELINE_CODES,
+  REBASELINE_REASONS, REBASELINE_VERIFIER_VERSION, VERIFICATION_FAILED_CODES, WRITE_PATHS, TERMINAL_CUSTODY_LOCATIONS, custodyEventEffects, signedDeltaOfPlainMovement, type EvidenceClass, type ImportedEntity, type RebaselineReason,
 } from './rebaselineSpec.js';
 import { lookupUserMap, resolveTarget, TargetError, type TargetInfo } from './target.js';
 
@@ -63,6 +63,9 @@ export interface RebaselineResult {
   fingerprintSha256: string | null;
   original: { manifestSha256: string; importedAt: string; importAuditIds: string[] } | null;
   baseline: { manifestSha256: string; asOf: string; sourceEvidenceSha256: string } | null;
+  /** Evidence class of the baseline (kept distinct from ORIGINAL_IMPORT everywhere); null until the manifest was read. */
+  evidenceClass: EvidenceClass | null;
+  gap: { table: string; rows: number; rowIdsSha256: string; rowsCanonicalSha256: string; intervalStart: string; intervalEnd: string } | null;
   counters: { nativeRows: Record<string, number>; explainedChanges: Record<string, number>; baselineRows: Record<string, number> } | null;
 }
 
@@ -87,7 +90,7 @@ export function exitCodeFor(code: string | null): 0 | 1 | 2 {
 }
 
 function emptyResult(opts: RebaselineOptions): RebaselineResult {
-  return { ok: false, mode: opts.apply ? 'apply' : 'dry-run', code: null, detail: null, exitCode: 1, runId: null, recorded: false, organizationId: null, verifierVersion: REBASELINE_VERIFIER_VERSION, fingerprintSha256: null, original: null, baseline: null, counters: null };
+  return { ok: false, mode: opts.apply ? 'apply' : 'dry-run', code: null, detail: null, exitCode: 1, runId: null, recorded: false, organizationId: null, verifierVersion: REBASELINE_VERIFIER_VERSION, fingerprintSha256: null, original: null, baseline: null, evidenceClass: null, gap: null, counters: null };
 }
 
 /** Argument validation shared by the CLI and the library (closed reason, operator token). */
@@ -106,6 +109,7 @@ interface Verified {
   nativeRows: Record<string, number>;
   baselineRows: Record<string, number>;
   watermark: Watermark;
+  baseline: BaselineInfo;
 }
 
 interface Watermark {
@@ -135,6 +139,10 @@ export async function runRebaseline(opts: RebaselineOptions): Promise<Rebaseline
     if (!privacy.ok) throw new Refusal(REBASELINE_CODES.BUNDLE_INVALID, { field: 'privacy', count: privacy.findingsTotal });
     const baseline = baselineOf(bundle);
     res.baseline = { manifestSha256: bundle.manifestSha256, asOf: baseline.asOf, sourceEvidenceSha256: baseline.sourceEvidenceSha256 };
+    res.evidenceClass = baseline.evidenceClass;
+    res.gap = baseline.gap ? { table: baseline.gap.table, rows: baseline.gap.rows, rowIdsSha256: baseline.gap.rowIdsSha256, rowsCanonicalSha256: baseline.gap.rowsCanonicalSha256, intervalStart: baseline.gap.intervalStart, intervalEnd: baseline.gap.intervalEnd } : null;
+    const gapRows = baseline.gap ? await readGapRows(bundle) : [];
+    staticGapChecks(baseline, gapRows);
 
     const client = newClient(opts.databaseUrl, 'norastock-migration-rebaseline');
     await client.connect();
@@ -145,7 +153,7 @@ export async function runRebaseline(opts: RebaselineOptions): Promise<Rebaseline
       await client.query("SET LOCAL TIME ZONE 'UTC'");
       let v: Verified;
       try {
-        v = await verify(client, bundle, baseline, opts);
+        v = await verify(client, bundle, baseline, gapRows, opts);
       } finally {
         await client.query('ROLLBACK'); // read only: nothing to commit
       }
@@ -193,18 +201,49 @@ export async function runRebaseline(opts: RebaselineOptions): Promise<Rebaseline
   }
 }
 
-function baselineOf(bundle: Bundle): { asOf: string; sourceKind: string; sourceEvidenceSha256: string } {
+interface BaselineInfo {
+  asOf: string;
+  sourceKind: string;
+  sourceEvidenceSha256: string;
+  evidenceClass: EvidenceClass;
+  gap: { table: string; rows: number; rowIds: string[]; rowIdsSha256: string; rowsCanonicalSha256: string; intervalStart: string; intervalEnd: string } | null;
+}
+
+const isoOk = (v: unknown): v is string => typeof v === 'string' && Number.isFinite(Date.parse(v)) && new Date(Date.parse(v)).toISOString() === v;
+const hex64 = (v: unknown): v is string => typeof v === 'string' && /^[0-9a-f]{64}$/.test(v);
+
+/** manifest.baseline: sourceKind HISTORICAL_BACKUP, a closed evidenceClass, and a gap that is null for HISTORICAL_BACKUP and present for the corroborated-gap class (anything else: BUNDLE_NOT_BASELINE). */
+function baselineOf(bundle: Bundle): BaselineInfo {
   const b = (bundle.manifest as unknown as { baseline?: Record<string, unknown> }).baseline;
-  const asOf = typeof b?.asOf === 'string' ? b.asOf : '';
-  if (!b || b.sourceKind !== 'HISTORICAL_BACKUP' || typeof b.sourceEvidenceSha256 !== 'string' || !/^[0-9a-f]{64}$/.test(b.sourceEvidenceSha256) || !Number.isFinite(Date.parse(asOf)) || new Date(Date.parse(asOf)).toISOString() !== asOf) {
-    throw new Refusal(REBASELINE_CODES.BUNDLE_NOT_BASELINE);
+  const bad = (): never => { throw new Refusal(REBASELINE_CODES.BUNDLE_NOT_BASELINE); };
+  if (!b || b.sourceKind !== 'HISTORICAL_BACKUP' || !hex64(b.sourceEvidenceSha256) || !isoOk(b.asOf)) return bad();
+  if (typeof b.evidenceClass !== 'string' || !(EVIDENCE_CLASSES as readonly string[]).includes(b.evidenceClass)) return bad();
+  const evidenceClass = b.evidenceClass as EvidenceClass;
+  const base = { asOf: b.asOf, sourceKind: 'HISTORICAL_BACKUP', sourceEvidenceSha256: b.sourceEvidenceSha256, evidenceClass };
+  if (evidenceClass === 'HISTORICAL_BACKUP') {
+    if (b.gap !== null && b.gap !== undefined) return bad();
+    return { ...base, gap: null };
   }
-  return { asOf, sourceKind: 'HISTORICAL_BACKUP', sourceEvidenceSha256: b.sourceEvidenceSha256 };
+  const g = b.gap as Record<string, unknown> | null | undefined;
+  if (!g || typeof g !== 'object' || typeof g.table !== 'string' || !Number.isInteger(g.rows) || (g.rows as number) < 1 || !Array.isArray(g.rowIds) || !(g.rowIds as unknown[]).every((x) => typeof x === 'string')
+    || !hex64(g.rowIdsSha256) || !hex64(g.rowsCanonicalSha256) || !isoOk(g.intervalStart) || !isoOk(g.intervalEnd)) return bad();
+  return { ...base, gap: { table: g.table, rows: g.rows as number, rowIds: [...(g.rowIds as string[])].sort((a, b) => (a < b ? -1 : a > b ? 1 : 0)), rowIdsSha256: g.rowIdsSha256, rowsCanonicalSha256: g.rowsCanonicalSha256, intervalStart: g.intervalStart, intervalEnd: g.intervalEnd } };
+}
+
+/** Gap bounds that need no database (hard constants, never configurable): table, size, interval length. */
+function staticGapChecks(b: BaselineInfo, rows: Rec[]): void {
+  const g = b.gap;
+  if (!g) return;
+  if (!GAP_ALLOWED_TABLES.includes(g.table)) throw new Refusal(REBASELINE_CODES.GAP_TABLE_NOT_ALLOWED, { entity: g.table });
+  if (g.rows > GAP_MAX_ROWS_PER_ORG || rows.length > GAP_MAX_ROWS_PER_ORG || g.rowIds.length > GAP_MAX_ROWS_PER_ORG) throw new Refusal(REBASELINE_CODES.GAP_TOO_LARGE, { count: Math.max(g.rows, rows.length, g.rowIds.length) });
+  const span = Date.parse(g.intervalEnd) - Date.parse(g.intervalStart);
+  if (span > GAP_MAX_INTERVAL_MS) throw new Refusal(REBASELINE_CODES.GAP_INTERVAL_TOO_LONG);
+  if (span <= 0 || g.intervalStart !== b.asOf) throw new Refusal(REBASELINE_CODES.GAP_INTERVAL_END_MISMATCH);
 }
 
 // ───────────────────────────── verification (steps 1-9) ─────────────────────────────
 
-async function verify(db: Queryable, bundle: Bundle, baseline: { asOf: string; sourceEvidenceSha256: string }, opts: RebaselineOptions): Promise<Verified> {
+async function verify(db: Queryable, bundle: Bundle, baseline: BaselineInfo, gapSource: Rec[], opts: RebaselineOptions): Promise<Verified> {
   const m = bundle.manifest;
   // 1. target
   let target: TargetInfo;
@@ -238,19 +277,23 @@ async function verify(db: Queryable, bundle: Bundle, baseline: { asOf: string; s
   if (completedLive.length > 0) throw new Refusal(REBASELINE_CODES.NOT_NEEDED);
   if (coveringRuns.some((r) => r.status === 'REVOKED') && !(REASONS_AFTER_REVOKED_RUN as readonly string[]).includes(opts.reason)) throw new Refusal(REBASELINE_CODES.REASON_NOT_ALLOWED, { field: 'reason' });
 
-  // 4. baseline vs A1 (counts)
-  const inserted = new Map<string, number>();
-  for (const r of a1) for (const [k, n] of Object.entries((r.metadata?.inserted ?? {}) as Record<string, unknown>)) inserted.set(k, (inserted.get(k) ?? 0) + (Number(n) || 0));
-  for (const def of ENTITY_DEFS) {
-    if ((m.rowCounts[def.entity] ?? 0) !== (inserted.get(def.entity) ?? 0)) throw new Refusal(REBASELINE_CODES.BASELINE_COUNT_MISMATCH, { entity: def.table });
-  }
-
-  // baseline rows, mapped to NoraStock shape (the importer's own mapping)
   const userRows = await readAll(bundle, 'users');
   const known = await lookupUserMap(db, target, userRows.map((u: Rec) => String(u.id)));
   const userIdBySource = new Map<string, string>();
   for (const [src, k] of known) if (k.organizationId === target.organizationId) userIdBySource.set(src, k.userId);
   const ctx: TargetCtx = { organizationId: target.organizationId, siteIdByClinic: target.siteIdByClinic, userIdBySource };
+
+  // 3b. corroborated gap (evidence class HISTORICAL_BACKUP_CORROBORATED_GAP): every supplemental row is cross-checked against NoraStock's own copy of the original import
+  const gapRows = baseline.gap ? await verifyGap(db, bundle, baseline, gapSource, target, original, ctx) : [];
+
+  // 4. baseline vs A1 (counts)
+  const inserted = new Map<string, number>();
+  for (const r of a1) for (const [k, n] of Object.entries((r.metadata?.inserted ?? {}) as Record<string, unknown>)) inserted.set(k, (inserted.get(k) ?? 0) + (Number(n) || 0));
+  for (const def of ENTITY_DEFS) {
+    if ((m.rowCounts[def.entity] ?? 0) + (def.entity === 'transactions' ? gapRows.length : 0) !== (inserted.get(def.entity) ?? 0)) throw new Refusal(REBASELINE_CODES.BASELINE_COUNT_MISMATCH, { entity: def.table });
+  }
+
+  // baseline rows, mapped to NoraStock shape (the importer's own mapping); gap rows join the historical transactions (union)
   const baselineRows = {} as Record<ImportedEntity, Rec[]>;
   const baselineIds = {} as Record<ImportedEntity, Set<string>>;
   for (const def of ENTITY_DEFS) {
@@ -265,6 +308,7 @@ async function verify(db: Queryable, bundle: Bundle, baseline: { asOf: string; s
         }
       }
     }
+    if (def.entity === 'transactions') rows.push(...gapRows);
     baselineRows[def.entity as ImportedEntity] = rows;
     baselineIds[def.entity as ImportedEntity] = new Set(rows.map((r) => String(r.id)));
   }
@@ -354,14 +398,14 @@ async function verify(db: Queryable, bundle: Bundle, baseline: { asOf: string; s
   }
 
   // 8. ledger closure
-  ledgerClosure(prov, db_, baselineRows, audits);
+  ledgerClosure(prov, db_, baselineRows, audits, gapRows);
   custodyRecordReplay(prov, db_, baselineRows);
 
   // 9. fingerprint + watermark
   const fingerprintSha256 = await computeFingerprint(db, target.siteIds);
   const watermark = await readWatermark(db, target);
 
-  const clinics = await computeClinicTables(bundle, target.siteIdByClinic);
+  const clinics = await computeClinicTables(bundle, target.siteIdByClinic, { transactions: gapSource });
   const nativeRows: Record<string, number> = {};
   for (const e of ENTITIES) nativeRows[tableOf(e)] = prov.nativeIds[e].length;
   const baselineCount: Record<string, number> = {};
@@ -374,13 +418,58 @@ async function verify(db: Queryable, bundle: Bundle, baseline: { asOf: string; s
     return { externalSiteId, siteId, rows, nativeRows: native, explainedChanges: explainedBySite.get(siteId) ?? 0 };
   });
   return {
-    bundle, target, originalAudits, original, clinics, nativeRows, baselineRows: baselineCount, watermark,
+    bundle, target, originalAudits, original, clinics, nativeRows, baselineRows: baselineCount, watermark, baseline,
     current: { fingerprintSha256, sites, explainedChangesByAction: Object.fromEntries([...explainedByAction].sort(([a], [b]) => (a < b ? -1 : 1))), explainedBreakdown: breakdown },
   };
 }
 
+/**
+ * Corroborated-gap checks (SPEC-011-CORROBORATED-GAP 4.2); the first failing check aborts. Returns the gap rows mapped to NoraStock shape.
+ * The digest alone is NOT accepted as integrity proof: every immutable field of every gap row is compared with NoraStock's own copy of the
+ * original import (a row of this organization's mapped sites with createdAt <= originalImportedAt).
+ */
+async function verifyGap(db: Queryable, bundle: Bundle, baseline: BaselineInfo, src: Rec[], target: TargetInfo, original: { exportedAt: string; importedAt: string }, ctx: TargetCtx): Promise<Rec[]> {
+  const g = baseline.gap!;
+  if (g.intervalEnd !== original.exportedAt || g.intervalStart !== baseline.asOf) throw new Refusal(REBASELINE_CODES.GAP_INTERVAL_END_MISMATCH);
+  const start = Date.parse(g.intervalStart);
+  const end = Date.parse(g.intervalEnd);
+  for (const r of src) {
+    const at = Date.parse(String(r.createdAt));
+    if (!Number.isFinite(at) || at <= start || at > end) throw new Refusal(REBASELINE_CODES.GAP_ROW_OUT_OF_INTERVAL, { entity: 'InventoryTransaction', id: String(r.id) });
+  }
+  const seen = new Set<string>();
+  for (const r of src) {
+    if (seen.has(String(r.id))) throw new Refusal(REBASELINE_CODES.GAP_DUPLICATE, { entity: 'InventoryTransaction', id: String(r.id) });
+    seen.add(String(r.id));
+  }
+  for await (const h of readEntity(bundle, 'transactions')) if (seen.has(String(h.id))) throw new Refusal(REBASELINE_CODES.GAP_DUPLICATE, { entity: 'InventoryTransaction', id: String(h.id) });
+  const ids = src.map((r) => String(r.id));
+  if (src.length !== g.rows || ids.length !== g.rowIds.length || idsSha256(ids) !== g.rowIdsSha256 || idsSha256(g.rowIds) !== g.rowIdsSha256 || gapRowsCanonicalSha256(src) !== g.rowsCanonicalSha256) throw new Refusal(REBASELINE_CODES.GAP_DIGEST_MISMATCH);
+  const def = defOf('transactions');
+  const mapped: Rec[] = [];
+  for (const r of src) {
+    try { mapped.push(def.map(r, ctx, [])); } catch (e) {
+      if (!(e instanceof MappingError)) throw e;
+      throw new Refusal(REBASELINE_CODES.BUNDLE_UNMAPPABLE, { entity: 'InventoryTransaction', id: String(r.id) });
+    }
+  }
+  const cols = def.columns.map((c) => `"${c}"`).join(', ');
+  const ns = new Map((await db.query(
+    `SELECT ${cols} FROM "InventoryTransaction" WHERE id = ANY($1) AND "siteId" = ANY($2) AND "createdAt" <= $3::timestamp`,
+    [ids, target.siteIds, original.importedAt],
+  )).rows.map((r: Rec) => [String(r.id), r]));
+  const immutable = [...ENTITY_COLUMN_SPECS.transactions.immutable];
+  for (const m of [...mapped].sort((a, b) => (String(a.id) < String(b.id) ? -1 : 1))) {
+    const cur = ns.get(String(m.id));
+    if (!cur) throw new Refusal(REBASELINE_CODES.GAP_NOT_IMPORTED, { entity: 'InventoryTransaction', id: String(m.id) });
+    const diff = diffFields(m, cur, immutable);
+    if (diff.length > 0) throw new Refusal(REBASELINE_CODES.GAP_ROW_MISMATCH, { entity: 'InventoryTransaction', id: String(m.id), field: diff[0]! });
+  }
+  return mapped;
+}
+
 /** Step 8: stock (per item / per batch), custody (per item, batch, location label) and financial (invoice totals, supplier ledger) closure. */
-function ledgerClosure(prov: Provenance, db: Record<ImportedEntity, Map<string, Rec>>, baseline: Record<ImportedEntity, Rec[]>, audits: Audit[]): void {
+function ledgerClosure(prov: Provenance, db: Record<ImportedEntity, Map<string, Rec>>, baseline: Record<ImportedEntity, Rec[]>, audits: Audit[], gapRows: Rec[]): void {
   const mismatch = (entity: ImportedEntity, id: string, field: string): never => { throw new Refusal(REBASELINE_CODES.LEDGER_MISMATCH, { entity: tableOf(entity), id, field }); };
   // stock
   const itemDelta = new Map<string, number>();
@@ -401,11 +490,19 @@ function ledgerClosure(prov: Provenance, db: Record<ImportedEntity, Map<string, 
     }
   }
   const baseItem = new Map(baseline.items.map((r) => [String(r.id), Number(r.currentStock)]));
+  const baseBatch = new Map(baseline.batches.map((r) => [String(r.id), Number(r.quantity)]));
+  // corroborated gap: the baseline mutable state is the historical snapshot PLUS the replayed deltas of the gap rows ((createdAt, id) order, same delta function as native ledger rows)
+  for (const t of [...gapRows].sort((a, b) => (Date.parse(String(a.createdAt)) - Date.parse(String(b.createdAt))) || (String(a.id) < String(b.id) ? -1 : 1))) {
+    const d = signedDeltaOfPlainMovement(String(t.type), Number(t.quantity), t.quantityInBaseUnit == null ? null : Number(t.quantityInBaseUnit));
+    if (d === null) mismatch('transactions', String(t.id), 'type'); // an adjustment carries no signed delta and has no audit row in the gap
+    if (!baseItem.has(String(t.itemId)) || (t.batchId && !baseBatch.has(String(t.batchId)))) throw new Refusal(REBASELINE_CODES.GAP_ROW_MISMATCH, { entity: 'InventoryTransaction', id: String(t.id), field: t.batchId && baseItem.has(String(t.itemId)) ? 'batchId' : 'itemId' });
+    baseItem.set(String(t.itemId), baseItem.get(String(t.itemId))! + d!);
+    if (t.batchId) baseBatch.set(String(t.batchId), baseBatch.get(String(t.batchId))! + d!);
+  }
   for (const [id, row] of db.items) {
     const expected = (baseItem.get(id) ?? 0) + (itemDelta.get(id) ?? 0);
     if (!sameQty(expected, Number(row.currentStock))) mismatch('items', id, 'currentStock');
   }
-  const baseBatch = new Map(baseline.batches.map((r) => [String(r.id), Number(r.quantity)]));
   for (const [id, row] of db.batches) {
     const expected = (baseBatch.get(id) ?? 0) + (batchDelta.get(id) ?? 0);
     if (!sameQty(expected, Number(row.quantity))) mismatch('batches', id, 'quantity');
@@ -494,8 +591,8 @@ async function recordRun(db: Queryable, opts: RebaselineOptions, v: Verified): P
        ("id", "integrationId", "tenantLinkId", "organizationId", "externalOrganizationId", "reason", "operatorRef", "verifierVersion",
         "originalManifestSha256", "originalExportedAt", "originalImportedAt", "originalImportAuditIds",
         "baselineManifestSha256", "baselineExporterVersion", "baselineSourceKind", "baselineSourceEvidenceSha256", "baselineAsOf",
-        "clinics", "current", "currentFingerprintSha256", "status")
-     VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10::timestamp,$11::timestamp,$12::jsonb,$13,$14,$15,$16,$17::timestamp,$18::jsonb,$19::jsonb,$20,'COMPLETED')
+        "clinics", "current", "currentFingerprintSha256", "evidenceClass", "gap", "status")
+     VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10::timestamp,$11::timestamp,$12::jsonb,$13,$14,$15,$16,$17::timestamp,$18::jsonb,$19::jsonb,$20,$21,$22::jsonb,'COMPLETED')
      ON CONFLICT ("integrationId", "organizationId", "baselineManifestSha256", "currentFingerprintSha256") DO NOTHING
      RETURNING "id"`,
     [
@@ -503,6 +600,7 @@ async function recordRun(db: Queryable, opts: RebaselineOptions, v: Verified): P
       v.original.manifestSha256, v.original.exportedAt, v.original.importedAt, JSON.stringify(v.originalAudits.map((a) => a.id)),
       v.bundle.manifestSha256, String(m.exporter?.version ?? 'unknown').slice(0, 200), b.sourceKind, b.sourceEvidenceSha256, b.asOf,
       JSON.stringify(v.clinics), JSON.stringify(current), v.current.fingerprintSha256,
+      b.evidenceClass, b.gap ? JSON.stringify(b.gap) : null,
     ],
   );
   if (!ins.rows[0]) {
@@ -518,7 +616,7 @@ async function recordRun(db: Queryable, opts: RebaselineOptions, v: Verified): P
      VALUES ($1, $2, 'SYSTEM', $3, $4, 'MigrationRebaselineRun', $5, $6::jsonb)`,
     [randomUUID(), v.target.organizationId, v.target.integrationId, AUDIT_ACTION_REBASELINE, runId, JSON.stringify({
       reason: opts.reason, operatorRef: opts.operatorRef, verifierVersion: REBASELINE_VERIFIER_VERSION, baselineManifestSha256: v.bundle.manifestSha256,
-      originalManifestSha256: v.original.manifestSha256, fingerprintSha256: v.current.fingerprintSha256, nativeRows: v.nativeRows, explainedChanges: v.current.explainedChangesByAction,
+      originalManifestSha256: v.original.manifestSha256, evidenceClass: b.evidenceClass, gap: b.gap ? { rows: b.gap.rows, rowIdsSha256: b.gap.rowIdsSha256, rowsCanonicalSha256: b.gap.rowsCanonicalSha256 } : null, fingerprintSha256: v.current.fingerprintSha256, nativeRows: v.nativeRows, explainedChanges: v.current.explainedChangesByAction,
     })],
   );
   return { runId, recorded: true };

@@ -1277,6 +1277,10 @@ model MigrationRebaselineRun {
   baselineSourceKind          String
   baselineSourceEvidenceSha256 String
   baselineAsOf                DateTime
+  /// HISTORICAL_BACKUP | HISTORICAL_BACKUP_CORROBORATED_GAP (SPEC-011-CORROBORATED-GAP)
+  evidenceClass               String            @default("HISTORICAL_BACKUP")
+  /// null for HISTORICAL_BACKUP; { table, rows, rowIds, rowIdsSha256, rowsCanonicalSha256, intervalStart, intervalEnd } for the corroborated-gap class
+  gap                         Json?
   /// [{ externalSiteId, siteId, tables: { <probe table>: { rows, idsSha256 } } }] digests of the BASELINE legacy ids.
   clinics                     Json
   /// { fingerprintSha256, sites: [{ externalSiteId, siteId, tables: { <probe table>: { rows } } }], nativeRows: { <table>: n }, explainedChanges: { <action>: n } }
