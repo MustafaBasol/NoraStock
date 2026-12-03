@@ -536,3 +536,33 @@ tracked tables = `{}` (zero rows left behind); the clean rerun applied (exit 0, 
 "NO-OP: every bundle row is already present and identical"). The cross-repo E2E additionally covers the pre-import backup restore + re-apply, the
 tamper drills, and privacy-deletion replay after a projection re-sync. Note: the E2E driver spawns `node_modules/.bin/tsx` directly and uses
 process-group SIGKILL, so on Windows hosts run it on Linux/CI (the SIGKILL drill and the API/provision phases are not meaningful there).
+
+## 17. Import run record, signed attestation and revoke (NORASTOCK-011, contract 1.4.0)
+
+Cutover evidence is machine-verifiable. Design and trust model: `docs/architecture/integration-remote-state-and-migration-attestation.md`.
+
+**17.1 The run record.** `import.ts --apply` writes one `MigrationImportRun` row inside the import transaction (same COMMIT as the data) when, and only when, the
+import is clean (no conflicts/failures and the reconciliation passed). It stores the manifest sha256, exporter/format version, `exportedAt`, the latest applied
+NoraStock migration, the reconciliation mode (`pre-live` / `post-live`) and, per clinic and probe table (items, movements, batches, locations, custody records,
+count sessions, suppliers, purchase invoices), the row count and the sha256 of the sorted ids. Dry-runs and failed runs record nothing.
+The importer prints `MigrationImportRun <id> recorded` in its notes.
+
+**17.2 Organizations migrated before 1.4.0.** Re-run the SAME bundle: `import.ts --bundle <dir> --integration-issuer <iss> --apply --confirm-database <name> [--post-live]`.
+It is a clean no-op on the data and inserts the run when absent (idempotent; a second re-run adds nothing). Use `--post-live` if NoraStock already took live writes
+(the mode is recorded and NoraMedi sees it). Verify: `SELECT id, "manifestSha256", status, "reconcileMode", "importedAt" FROM "MigrationImportRun" ORDER BY "importedAt"`.
+
+**17.3 The signed attestation.** NoraMedi calls `GET /api/integration/v1/migrations/attestation?externalOrganizationId=<noramedi org>&externalSiteId=<clinic>[&runId=<id>]`
+with a provision assertion, verifies `signature` (HMAC with the integration's webhook secret) over `payload`, then compares counts and id digests with its own rows
+and refuses a revoked or superseded run or a mismatching site link. An integration without a webhook secret gets `409 ATTESTATION_KEY_MISSING`: set the secret first.
+
+**17.4 Revoke a run [AUTH].** If a recorded run turns out to be wrong (bad data, re-migration required) revoke it so every attestation reports `REVOKED`:
+```bash
+cd <norastock>/apps/api
+NORASTOCK_IMPORT_DATABASE_URL='<dsn>' ../../node_modules/.bin/tsx scripts/migration/revoke-run.ts \
+  --run <runId> --reason DATA_ERROR|RE_MIGRATION_REQUIRED|OPERATOR_REQUEST|SUPERSEDED [--allow-remote-target]
+```
+Idempotent (an already revoked run keeps its first reason); one audit row `migration.noramedi.run_revoked`. After a revoke, import the corrected bundle (a new manifest
+creates a new run; the older run then reports `supersededByLaterRun`) and re-record NoraMedi's evidence.
+
+**17.5 Access state at cutover.** Managed clinics are suspended/resumed in NoraStock through `POST /api/integration/v1/state` (NoraMedi delivers it). Before the cutover
+window check `GET /api/integration/v1/state?externalOrganizationId=<org>`: every clinic that NoraMedi has not suspended must read `ACTIVE`.

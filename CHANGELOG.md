@@ -6,6 +6,8 @@ Each entry for a migration states `expand` or `contract`.
 ## [Unreleased]
 
 ### Added
+- NORASTOCK-011 (contract 1.4.0, additive): NoraMedi-managed access state. `POST /api/integration/v1/state` records, per integration, whether a NoraMedi clinic (site) is `ACTIVE`/`SUSPENDED` and a NoraMedi user is `ACTIVE`/`DISABLED` (versioned CAS: stale, duplicate and conflicting versions are answered explicitly); `GET /api/integration/v1/state?externalOrganizationId` lists it. Enforced on EVERY request (assertion exchange, launch, service/delegated site resolution, feeds, tenancy, authenticate, refresh), so previously issued SERVICE/DELEGATED/FEDERATED sessions lose a suspended site / disabled user immediately; SERVICE sessions of a suspended site and human sessions of a disabled user are also revoked. Never changes the owner's link suspension, organization status, subscriptions, native memberships/sessions or API keys. See `docs/architecture/integration-remote-state-and-migration-attestation.md`.
+- NORASTOCK-011 migration attestation: the importer records a durable `MigrationImportRun` (per clinic and probe table: row count + sorted-id sha256) inside the import transaction for every clean `--apply` (also a clean no-op re-import); `GET /api/integration/v1/migrations/attestation` returns it signed with the integration's webhook secret; `scripts/migration/revoke-run.ts` revokes a run.
 - NORASTOCK-003 (contract 1.3.0, additive): `GET /api/integration/v1/procurement?siteRef&entity=suppliers|locations|purchaseInvoices|units|countSessions|custodyRecords&cursor&limit&overlapSeconds` — keyset projection feed for NoraMedi's regulatory (VEM) projection; no free text, money cost-gated, approved count sessions and non-draft invoices only. `GET /items` additionally returns `purchaseUnitId`, `consumptionUnitId`, `conversionFactor`, `minimumStock`, `maximumStock`, `barcode`, `productIdScheme`, `productIdValue`.
 - NORASTOCK-003 privacy: `FreeTextOwnership` markers (trigger on UPDATE of free-text columns, append-only) and `POST /api/v1/inventory/free-text-ownership` so NoraMedi never resurrects deleted free text.
 - Operational readiness: `GET /readyz` now also verifies that every migration bundled in the image is applied (database ahead of the image is allowed for rollback); `GET /healthz` and `/readyz` report `version`.
@@ -21,8 +23,10 @@ Each entry for a migration states `expand` or `contract`.
 - CI: concurrency per branch (main never cancelled), buildx layer cache, compose smoke job.
 
 ### Migrations
+- `20261213100000_integration_remote_state` (expand): `IntegrationRemoteState` table, index `ExternalIdentity(integrationId, userId)`.
+- `20261213110000_migration_import_run` (expand): `MigrationImportRun` table.
 - `20261211100000_free_text_ownership` (expand): FreeTextOwnership table + triggers.
 - `20261212140000_procurement_feed_indexes`, `20261212150000_procurement_feed_stock_indexes` (expand): additive indexes only.
 
 ### Contract
-- `INTEGRATION_CONTRACT_VERSION` 1.3.0 (additive: procurement feed, item lookup structural fields).
+- `INTEGRATION_CONTRACT_VERSION` 1.4.0 (additive: `/state`, `/migrations/attestation`; 1.3.0 added the procurement feed and item lookup structural fields).

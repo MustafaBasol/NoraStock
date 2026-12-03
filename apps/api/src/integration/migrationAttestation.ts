@@ -8,7 +8,7 @@
  * caller can refuse them; `siteLinkMatches` is false when the clinic is no longer linked to the site / tenant link the run imported into.
  */
 import type { IntegrationClient } from '@prisma/client';
-import type { MigrationAttestationResponse } from '@norastock/contracts';
+import { MIGRATION_PROBE_TABLES, type MigrationAttestationResponse } from '@norastock/contracts';
 import { signWebhook } from '@norastock/contracts/webhook-signature';
 import prisma from '../db.js';
 import { conflict, HttpError } from '../http/errors.js';
@@ -19,6 +19,13 @@ export type RunClinic = { externalSiteId: string; siteId: string; tables: Clinic
 
 function clinicsOf(json: unknown): RunClinic[] {
   return Array.isArray(json) ? (json as RunClinic[]).filter((c) => c && typeof c.externalSiteId === 'string' && typeof c.siteId === 'string') : [];
+}
+
+/** jsonb does not preserve key order: emit the probe tables in their contract order (then any unknown key alphabetically) so the payload is deterministic. */
+function orderedTables(tables: ClinicTables): ClinicTables {
+  const known = MIGRATION_PROBE_TABLES.filter((k) => k in tables);
+  const rest = Object.keys(tables).filter((k) => !(MIGRATION_PROBE_TABLES as readonly string[]).includes(k)).sort();
+  return Object.fromEntries([...known, ...rest].map((k) => [k, { rows: tables[k]!.rows, idsSha256: tables[k]!.idsSha256 }]));
 }
 
 const notFound = () => new HttpError(404, 'MIGRATION_RUN_NOT_FOUND', 'No migration run found');
@@ -73,7 +80,7 @@ export async function buildMigrationAttestation(
     targetSchemaMigration: run.targetSchemaMigration,
     reconcileMode: run.reconcileMode,
     reconcileChecks: run.reconcileChecks,
-    tables: clinic.tables,
+    tables: orderedTables(clinic.tables),
     status: run.status,
     revokedAt: run.revokedAt ? run.revokedAt.toISOString() : null,
     revokedReason: run.revokedReason,

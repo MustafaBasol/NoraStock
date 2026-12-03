@@ -12,6 +12,7 @@ import { ENTITY_DEFS, MappingError, diffFields, syntheticEmail, type Anomaly, ty
 import { chunk, newClient, type Queryable, type Rec } from './pgutil.js';
 import { resolveTarget, lookupUserMap, TargetError, type TargetInfo } from './target.js';
 import { runReconcile, type ReconcileReport } from './reconciler.js';
+import { recordImportRun } from './importRun.js';
 
 export interface ImportOptions {
   bundleDir: string;
@@ -327,6 +328,17 @@ export async function runImport(opts: ImportOptions): Promise<ImportResult> {
             users: userStats,
           })],
         );
+      }
+      // Durable, machine-verifiable evidence (contract 1.4.0): written ONLY for a clean apply, in the same transaction as the data. A clean
+      // NO-OP re-import records the run when it is still absent (already-migrated organizations obtain one by re-running --apply).
+      const runId = await recordImportRun(client, bundle, target, reconcile!);
+      if (runId) {
+        await client.query(
+          `INSERT INTO "AuditLog" (id, "organizationId", "actorType", "integrationId", action, "entityType", "entityId", metadata)
+           VALUES ($1, $2, 'SYSTEM', $3, 'migration.noramedi.run_recorded', 'MigrationImportRun', $4, $5::jsonb)`,
+          [randomUUID(), target.organizationId, target.integrationId, runId, JSON.stringify({ manifestSha256: bundle.manifestSha256, reconcileMode: reconcile!.mode, noop: everythingPresent })],
+        );
+        notes.push(`MigrationImportRun ${runId} recorded (attestation endpoint: GET /api/integration/v1/migrations/attestation).`);
       }
       await client.query('COMMIT');
       committed = true;
