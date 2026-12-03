@@ -11,7 +11,7 @@ and a durable, signed `MigrationRebaselineRun` is recorded. The tool never write
 | --- | --- | --- |
 | A1 | `AuditLog` row `migration.noramedi.import` written by the importer inside the import transaction (`manifestSha256`, `exportedAt`, `clinics`, `inserted{entity:n}`) | an import really happened, when (`importedAt` = its `createdAt`), and how many rows per entity it inserted |
 | A2 | NoraStock's own rows with `createdAt <= importedAt` | the imported set as it is now |
-| A3 | the reconstructed baseline bundle (`manifest.baseline = {asOf, sourceKind: HISTORICAL_BACKUP, sourceEvidenceSha256}`), exported from a backup / PITR restore, `SHA256SUMS` verified | what NoraMedi held at `asOf <= importedAt` |
+| A3 | the reconstructed baseline bundle (`manifest.baseline = {asOf, sourceKind: HISTORICAL_BACKUP, sourceEvidenceSha256, evidenceClass, gap}`, see section 7), exported from a backup / PITR restore, `SHA256SUMS` verified | what NoraMedi held at `asOf <= importedAt` |
 | A4 | NoraMedi-side verification (cutover evidence `MIGRATED_REBASELINED`) | the NoraMedi side agrees; done by NoraMedi at record time |
 
 ## 2. Operator procedure
@@ -47,9 +47,9 @@ the ledger sign conventions (in +, out -, adjustment = absolute set whose delta 
 
 ## 4. Codes
 
-Exit 1 (refusal): `REBASELINE_USAGE`, `_BUNDLE_INVALID`, `_BUNDLE_CHECKSUM_MISMATCH` (exit 2), `_BUNDLE_NOT_BASELINE`, `_TARGET_NOT_READY` (cross-tenant / unlinked), `_NO_ORIGINAL_IMPORT`, `_BASELINE_AFTER_IMPORT`, `_NOT_NEEDED`, `_REASON_NOT_ALLOWED`, `_RUN_REVOKED`.
+Exit 1 (refusal): `REBASELINE_USAGE`, `_GAP_TABLE_NOT_ALLOWED`, `_GAP_TOO_LARGE`, `_GAP_INTERVAL_TOO_LONG`, `_BUNDLE_INVALID`, `_BUNDLE_CHECKSUM_MISMATCH` (exit 2), `_BUNDLE_NOT_BASELINE`, `_TARGET_NOT_READY` (cross-tenant / unlinked), `_NO_ORIGINAL_IMPORT`, `_BASELINE_AFTER_IMPORT`, `_NOT_NEEDED`, `_REASON_NOT_ALLOWED`, `_RUN_REVOKED`.
 Exit 2 (verification failed): `_BASELINE_COUNT_MISMATCH`, `_BASELINE_DIGEST_MISMATCH`, `_BUNDLE_UNMAPPABLE`, `_MISSING_LEGACY_ROW`, `_IMMUTABLE_CHANGED`, `_UNEXPLAINED_CHANGE` (e.g. a direct SQL quantity update),
-`_UNAUTHORIZED_ROW` (extra row with an old `createdAt`), `_UNEXPLAINED_EXTRA` (native row without audit), `_UNAUDITED_WRITE_PATH:<path>`, `_LEDGER_MISMATCH` (quantity or financial value), `_CONCURRENT_MUTATION`.
+`_UNAUTHORIZED_ROW` (extra row with an old `createdAt`), `_UNEXPLAINED_EXTRA` (native row without audit), `_UNAUDITED_WRITE_PATH:<path>`, `_LEDGER_MISMATCH` (quantity or financial value), `_CONCURRENT_MUTATION`, and the gap checks of section 7: `_GAP_INTERVAL_END_MISMATCH`, `_GAP_ROW_OUT_OF_INTERVAL`, `_GAP_DUPLICATE`, `_GAP_DIGEST_MISMATCH`, `_GAP_NOT_IMPORTED`, `_GAP_ROW_MISMATCH`.
 Reports carry codes, entity names, ids and counters only, never row values.
 
 ## 5. Write-path / audit table (built from the code; pinned by the unit test)
@@ -97,3 +97,47 @@ NoraStock write paths without an audit row: manual stock-in, lot receive, defaul
 - Custody ledger closure models the event types the code writes; an unmodelled event type fails closed.
 - Retention: never delete a bundle referenced by an apply / rebaseline report or run record.
 - The staging driver (`deploy/staging-rehearsal/migrate.sh`) writes run-specific bundle directories and never removes bundles.
+
+## 7. Evidence classes and the corroborated gap (SPEC-011-CORROBORATED-GAP)
+
+The class is kept distinct in the run record (`MigrationRebaselineRun.evidenceClass`, `gap`), the signed attestation payload (`evidenceClass`, `gap` directly after `baseline`), the NoraMedi evidence row, the CLI JSON (`evidenceClass`, `gap`) and the audit row.
+
+| Class | Where it lives | Meaning |
+| --- | --- | --- |
+| `ORIGINAL_IMPORT` | `MigrationImportRun` / `MIGRATED_RECONCILED` | original bundle + import run (unchanged, not a re-baseline class) |
+| `HISTORICAL_BACKUP` | `MigrationRebaselineRun.evidenceClass` | the baseline is fully reconstructed from ONE historical backup; `gap` is null |
+| `HISTORICAL_BACKUP_CORROBORATED_GAP` | `MigrationRebaselineRun.evidenceClass` | historical backup + a bounded supplement of append-only ledger rows from the backup -> original-export interval, each corroborated by NoraStock's own copy of the original import |
+| (refused) | no evidence row | insufficient evidence: the startup guard keeps refusing the clinic |
+
+A reconstructed bundle is never represented as an original bundle: `manifest.baseline` is mandatory, `original.*` comes only from the A1 audit row, and a baseline without a closed `evidenceClass` (or with an inconsistent `gap`) is `REBASELINE_BUNDLE_NOT_BASELINE`.
+
+### Why a gap exists
+A pre-deploy backup is taken some minutes BEFORE the original export. Rows written in between (for example a write-probe IN/OUT pair) are in the original import but not in the backup, so counts and digests of the backup alone cannot match A1/A2. The supplement closes exactly that interval and nothing else.
+
+### Hard bounds (code constants in `rebaselineSpec.ts`; not configurable; no CLI flag or environment override; pinned by unit tests in both repositories)
+
+| Bound | Value | Justification |
+| --- | --- | --- |
+| `GAP_ALLOWED_TABLES` | `InventoryTransaction` only | the only legacy NoraMedi inventory table that is append-only (no `updatedAt`, no application update/delete path); a mutable table cannot be corroborated by an old copy |
+| `GAP_MAX_ROWS_PER_ORG` | 20 | a gap this small can be reviewed row by row |
+| `GAP_MAX_INTERVAL_MS` | 1 hour (backup `asOf` -> original export) | pre-deploy backups are taken minutes before a migration step; beyond 1 h / 20 rows the window is no longer small and fully cross-checkable: use a later backup or keep the organization refused |
+
+A small gap alone is never sufficient: every other check (A1 counts, A2 digests, immutable columns, ledger closure, fingerprint) must also pass, on the union of historical and gap rows.
+
+### Gap checks (all before the A1/A2 checks; first failure is reported; zero writes)
+`GAP_TABLE_NOT_ALLOWED`, `GAP_TOO_LARGE`, `GAP_INTERVAL_TOO_LONG` (static); then, with A1 loaded: `GAP_INTERVAL_END_MISMATCH` (`gap.intervalEnd` must equal the A1 `exportedAt` exactly and `intervalStart` the baseline `asOf`), `GAP_ROW_OUT_OF_INTERVAL` (a row must satisfy `intervalStart < createdAt <= intervalEnd`), `GAP_DUPLICATE` (twice in the gap, or also a historical row), `GAP_DIGEST_MISMATCH` (row count, `rowIdsSha256`, `rowsCanonicalSha256` recomputed from `gap.InventoryTransaction.jsonl`), `GAP_NOT_IMPORTED` (no NoraStock row of this organization's mapped sites with `createdAt <= importedAt`: covers post-cutover, projection/native, cross-tenant and never-imported ids), `GAP_ROW_MISMATCH` (any immutable field differs from NoraStock's imported copy: field-level corroboration; the ids digest alone is not accepted as integrity proof).
+
+Then `BASELINE_COUNT_MISMATCH` / `BASELINE_DIGEST_MISMATCH` run on historical + gap rows. Ledger replay: the baseline item stock / batch quantity is the historical snapshot PLUS the replayed gap deltas (the same `signedDeltaOfPlainMovement` as for native rows, in `(createdAt, id)` order, never relying on the pair netting to zero), then native post-import rows as before; a difference is `LEDGER_MISMATCH`. A stock change explained only by the gap replay is reported as `gap_replay` in the explained-change counters. A gap `adjustment` row (no signed delta, no audit) is refused with `LEDGER_MISMATCH`.
+
+### Canonical gap digest (shared byte-for-byte with NoraMedi)
+`rowsCanonicalSha256` = sha256 hex of the gap rows sorted by id (byte order), each serialised as JSON with keys sorted recursively and no whitespace, joined by LF, no trailing LF. `rowIdsSha256` = the existing ids digest. Pinned vector (`test/unit/migration/gapDigest.test.ts`):
+rows `[{"id":"b","quantity":1,"type":"out"},{"id":"a","quantity":2,"type":"in"}]` -> `ddcdefd377d5a31d68de0b0a1ccb42215a93d9bce1896f2c829b834c0245ad2c`.
+
+### Bundle format
+Gap rows are in `gap.InventoryTransaction.jsonl` (source row format, same redaction as transactions, scanned by the privacy check, covered by `SHA256SUMS`; it is accepted only when `manifest.baseline.gap` is set). `manifest.baseline.gap = { table, rows, rowIds (sorted), rowIdsSha256, rowsCanonicalSha256, intervalStart, intervalEnd, liveSnapshotAt }`.
+
+### Operator commands
+1. NoraMedi (baseline mode, historical DB + live source READ ONLY): `export.ts --baseline-as-of <backup archive time> --source-kind HISTORICAL_BACKUP --source-evidence-sha256 <dump sha256> --gap-source-url <live url> --gap-until <original exportedAt ISO> --out-root <dir>`. Without the two gap flags the class is `HISTORICAL_BACKUP`.
+2. NoraStock dry run: `tsx scripts/migration/rebaseline.ts --bundle <run dir> --issuer <iss> --reason ORIGINAL_BUNDLE_LOST --operator <ref> --dry-run --json-out <new file>`; the JSON shows `evidenceClass` and `gap`.
+3. Same with `--apply`; the migration `20261215100000_migration_rebaseline_gap` (additive: `evidenceClass`, `gap`) must be deployed first.
+4. If any bound or check fails, do NOT widen it: use a later backup or keep the organization refused.

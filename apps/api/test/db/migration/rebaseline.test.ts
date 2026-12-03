@@ -415,7 +415,7 @@ describe('evidence class of the baseline manifest', () => {
     };
     refused(await run(mut((b) => { delete b.evidenceClass; })), 'REBASELINE_BUNDLE_NOT_BASELINE', 1);
     refused(await run(mut((b) => { b.evidenceClass = 'ORIGINAL_IMPORT'; })), 'REBASELINE_BUNDLE_NOT_BASELINE', 1);
-    refused(await run(mut((b) => { b.gap = { table: 'InventoryTransaction', rows: 1 }; })), 'REBASELINE_BUNDLE_NOT_BASELINE', 1);
+    refused(await run(mut((b) => { b.gap = { table: 'InventoryTransaction', rows: 1 }; })), 'REBASELINE_BUNDLE_INVALID', 1); // declared gap without its file: the bundle itself is invalid
     refused(await run(mut((b) => { b.evidenceClass = 'HISTORICAL_BACKUP_CORROBORATED_GAP'; b.gap = null; })), 'REBASELINE_BUNDLE_NOT_BASELINE', 1);
   });
   it('a plain HISTORICAL_BACKUP run records evidenceClass HISTORICAL_BACKUP and gap NULL', async () => {
@@ -453,7 +453,7 @@ describe('corroborated gap (SPEC-011-CORROBORATED-GAP): backup + bounded, indivi
     expect(await run(dir, { apply: true })).toMatchObject({ ok: true, recorded: false, runId: applied.runId });
   });
 
-  it('a gap whose pair nets to zero is still replayed (the verifier does not rely on netting): the replay catches a missing leg', async () => {
+  it('the gap deltas are replayed exactly (never relied on netting): stock that differs from baseline + replay by the size of one leg is refused', async () => {
     // only the IN leg survived in NoraStock's stock: baseline 10 + replay(+5 -2) = 13 expected, NoraStock says 15
     await tgt('UPDATE "InventoryItem" SET "currentStock" = 15 WHERE id = $1', [`item-${GAP_TAG}-clinic-a-0`]);
     await sleep(1300);
@@ -504,10 +504,11 @@ describe('corroborated gap (SPEC-011-CORROBORATED-GAP): backup + bounded, indivi
 
   it('NOT_IMPORTED: a never-imported id, and an id that exists only in ANOTHER organization (cross-tenant)', async () => {
     refused(await run(gapDir({ mutateRows: (rows) => { rows[0]!.id = 'never-imported'; return rows; } })), 'REBASELINE_GAP_NOT_IMPORTED', 2);
-    const other = await provisionTarget({ externalOrganizationId: 'other-org', clinics: [{ id: 'x1', name: 'X' }] });
-    const otherItem = randomUUID();
-    await tgt('INSERT INTO "InventoryItem" (id, "siteId", "organizationId", name, "updatedAt") VALUES ($1,$2,$3,\'O\',now())', [otherItem, other.siteIdByClinic.x1, other.organizationId]);
-    await tgt('INSERT INTO "InventoryTransaction" (id, "siteId", "itemId", type, quantity, "performedById", "createdAt") VALUES ($1,$2,$3,\'in\',5,$4,$5)', ['xtenant-1', other.siteIdByClinic.x1, otherItem, userId, '2026-12-01T09:10:00.000Z']);
+    const otherOrg = randomUUID(), otherSite = randomUUID(), otherItem = randomUUID();
+    await tgt('INSERT INTO "Organization" (id, name, slug, "updatedAt") VALUES ($1, $2, $3, now())', [otherOrg, 'Other', `other-${otherOrg.slice(0, 6)}`]);
+    await tgt('INSERT INTO "Site" (id, "organizationId", name, "updatedAt") VALUES ($1, $2, $3, now())', [otherSite, otherOrg, 'X']);
+    await tgt('INSERT INTO "InventoryItem" (id, "siteId", "organizationId", name, "updatedAt") VALUES ($1, $2, $3, $4, now())', [otherItem, otherSite, otherOrg, 'O']);
+    await tgt('INSERT INTO "InventoryTransaction" (id, "siteId", "itemId", type, quantity, "performedById", "createdAt") VALUES ($1, $2, $3, $4, 5, $5, $6)', ['xtenant-1', otherSite, otherItem, 'in', userId, '2026-12-01T09:10:00.000Z']);
     await sleep(1300);
     refused(await run(gapDir({ mutateRows: (rows) => { rows[0]!.id = 'xtenant-1'; return rows; } })), 'REBASELINE_GAP_NOT_IMPORTED', 2);
   });

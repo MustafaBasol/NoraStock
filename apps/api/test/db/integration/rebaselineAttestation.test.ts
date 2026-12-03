@@ -6,13 +6,14 @@ import { afterAll, afterEach, beforeEach, describe, expect, it } from 'vitest';
 import { copyFileSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
+import { Prisma } from '@prisma/client';
 import { verifyWebhookSignature } from '@norastock/contracts/webhook-signature';
 import { MigrationRebaselinePayload } from '@norastock/contracts';
 import { prisma, resetDatabase } from '../../support/db.js';
 import { api } from '../../support/http.js';
 import { runImport } from '../../../scripts/migration/lib/importer.js';
 import { runRebaseline } from '../../../scripts/migration/lib/rebaseline.js';
-import { buildSyntheticBundle, type SyntheticBundle } from '../migration/syntheticBundle.js';
+import { buildGapOriginal, buildSyntheticBundle, deriveGapBaseline, GAP_AS_OF, GAP_EXPORTED_AT, type SyntheticBundle } from '../migration/syntheticBundle.js';
 import { createIntegration, mintProvision, mintService, mintUser, provisionTenant, type TestIntegration } from './helpers.js';
 
 const SECRET = 'whsec_rebaseline_test_secret';
@@ -34,7 +35,7 @@ function baselineDir(b: SyntheticBundle): string {
   mkdirSync(dir);
   for (const f of readdirSync(b.dir)) copyFileSync(path.join(b.dir, f), path.join(dir, f));
   const m = JSON.parse(readFileSync(path.join(dir, 'manifest.json'), 'utf8'));
-  m.baseline = { asOf: '2026-12-01T09:00:00.000Z', sourceKind: 'HISTORICAL_BACKUP', sourceEvidenceSha256: 'e'.repeat(64) };
+  m.baseline = { asOf: '2026-12-01T09:00:00.000Z', sourceKind: 'HISTORICAL_BACKUP', sourceEvidenceSha256: 'e'.repeat(64), evidenceClass: 'HISTORICAL_BACKUP', gap: null };
   writeFileSync(path.join(dir, 'manifest.json'), JSON.stringify(m, null, 2) + '\n');
   cleanups.push(() => rmSync(root, { recursive: true, force: true }));
   return dir;
@@ -69,7 +70,7 @@ describe('payload, canonical key order and signature', () => {
     const p = JSON.parse(payload) as Record<string, any>; // eslint-disable-line @typescript-eslint/no-explicit-any
     expect(Object.keys(p)).toEqual([
       'v', 'kind', 'runId', 'issuer', 'externalOrganizationId', 'organizationId', 'externalSiteId', 'siteId', 'siteLinkMatches', 'reason', 'operatorRef', 'verifierVersion',
-      'original', 'baseline', 'tables', 'current', 'status', 'revokedAt', 'revokedReason', 'verifiedAt', 'supersededByLaterRun', 'issuedAt',
+      'original', 'baseline', 'evidenceClass', 'gap', 'tables', 'current', 'status', 'revokedAt', 'revokedReason', 'verifiedAt', 'supersededByLaterRun', 'issuedAt',
     ]);
     expect(Object.keys(p.original)).toEqual(['manifestSha256', 'exportedAt', 'importedAt', 'importAuditIds']);
     expect(Object.keys(p.baseline)).toEqual(['manifestSha256', 'exporterVersion', 'sourceKind', 'sourceEvidenceSha256', 'asOf']);
@@ -78,6 +79,8 @@ describe('payload, canonical key order and signature', () => {
     expect(MigrationRebaselinePayload.safeParse(p).success).toBe(true);
     expect(p).toMatchObject({ v: 1, kind: 'REBASELINE', runId, issuer: integ.issuer, externalOrganizationId: t.extOrg, organizationId: t.organizationId, externalSiteId: 's1', siteId: t.s1, siteLinkMatches: true, reason: 'PRE_ATTESTATION_IMPORT', operatorRef: 'op.test', status: 'COMPLETED', revokedAt: null, supersededByLaterRun: false });
     expect(p.baseline).toMatchObject({ sourceKind: 'HISTORICAL_BACKUP', asOf: '2026-12-01T09:00:00.000Z' });
+    expect(p.evidenceClass).toBe('HISTORICAL_BACKUP');
+    expect(p.gap).toBeNull();
     expect(p.tables.InventoryItem.rows).toBe(2);
     // the pre-existing import attestation endpoint still answers (404: no import run exists) with its own error code
     const old = await api().get('/api/integration/v1/migrations/attestation').query(q()).set('Authorization', `Assertion ${mintProvision(integ)}`);
@@ -90,6 +93,37 @@ describe('payload, canonical key order and signature', () => {
     const res = await attest(q());
     expect(res.status).toBe(409);
     expect(res.body.code).toBe('ATTESTATION_KEY_MISSING');
+  });
+});
+
+describe('evidence class HISTORICAL_BACKUP_CORROBORATED_GAP', () => {
+  it('the signed payload carries evidenceClass and gap right after baseline, in the pinned key order; rowIds are not signed (digests only)', async () => {
+    const b = buildGapOriginal({ organizationId: t.extOrg, clinicIds: ['s1', 's2'] });
+    cleanups.push(b.cleanup);
+    const imp = await runImport({ bundleDir: b.dir, databaseUrl: process.env.DATABASE_URL!, issuer: integ.issuer, apply: true });
+    if (!imp.ok || !imp.committed) throw new Error('import failed');
+    await prisma.migrationImportRun.deleteMany({ where: { externalOrganizationId: t.extOrg } });
+    const g = deriveGapBaseline({ organizationId: t.extOrg, clinicIds: ['s1', 's2'] });
+    cleanups.push(g.cleanup);
+    const r = await runRebaseline({ bundleDir: g.dir, databaseUrl: process.env.DATABASE_URL!, issuer: integ.issuer, reason: 'PRE_ATTESTATION_IMPORT', operatorRef: 'op.test', apply: true });
+    if (!r.ok || !r.runId) throw new Error(`rebaseline failed: ${r.code}`);
+
+    const res = await attest(q('s1'));
+    expect(res.status).toBe(200);
+    const { payload, signature } = res.body as { payload: string; signature: string };
+    expect(verifyWebhookSignature(SECRET, signature, payload).ok).toBe(true);
+    const p = JSON.parse(payload) as Record<string, any>; // eslint-disable-line @typescript-eslint/no-explicit-any
+    expect(Object.keys(p).slice(11, 18)).toEqual(['verifierVersion', 'original', 'baseline', 'evidenceClass', 'gap', 'tables', 'current']);
+    expect(p.evidenceClass).toBe('HISTORICAL_BACKUP_CORROBORATED_GAP');
+    expect(Object.keys(p.gap)).toEqual(['table', 'rows', 'rowIdsSha256', 'rowsCanonicalSha256', 'intervalStart', 'intervalEnd']);
+    expect(p.gap).toMatchObject({ table: 'InventoryTransaction', rows: 2, intervalStart: GAP_AS_OF, intervalEnd: GAP_EXPORTED_AT });
+    expect(p.gap.rowIdsSha256).toMatch(/^[0-9a-f]{64}$/);
+    expect(p.original.exportedAt).toBe(GAP_EXPORTED_AT);
+    expect(p.baseline.sourceKind).toBe('HISTORICAL_BACKUP'); // the source kind stays the backup; the class is a separate field
+    expect(payload).toBe(JSON.stringify(p));
+    expect(MigrationRebaselinePayload.safeParse(p).success).toBe(true);
+    // the other site of the same run carries the same class + gap
+    expect(JSON.parse((await attest(q('s2'))).body.payload).evidenceClass).toBe('HISTORICAL_BACKUP_CORROBORATED_GAP');
   });
 });
 
@@ -150,7 +184,7 @@ describe('status and supersession', () => {
     const first = await rebaselined();
     const row = await prisma.migrationRebaselineRun.findUniqueOrThrow({ where: { id: first } });
     const { id: _id, ...rest } = row; // eslint-disable-line @typescript-eslint/no-unused-vars
-    const second = await prisma.migrationRebaselineRun.create({ data: { ...rest, currentFingerprintSha256: 'b'.repeat(64), verifiedAt: new Date(Date.now() + 60_000) } as never });
+    const second = await prisma.migrationRebaselineRun.create({ data: { ...rest, gap: Prisma.DbNull, currentFingerprintSha256: 'b'.repeat(64), verifiedAt: new Date(Date.now() + 60_000) } as never });
     const latest = JSON.parse((await attest(q('s1'))).body.payload);
     expect(latest).toMatchObject({ runId: second.id, supersededByLaterRun: false });
     const old = JSON.parse((await attest(q('s1', { runId: first }))).body.payload);
