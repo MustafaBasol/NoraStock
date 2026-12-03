@@ -82,15 +82,31 @@ export async function federatedSiteLinkStates(userId: string, organizationId: st
   return rows;
 }
 
+/**
+ * Subset of `userIds` that NoraMedi disabled (any integration the user is federated through) or that are federated for `organizationId` through an
+ * integration that suspended `siteId`. Used by directories / custodian validation so such users are not offered or accepted as site staff.
+ * Native users (no ExternalIdentity) are never returned.
+ */
+export async function usersBlockedAtSite(userIds: readonly string[], organizationId: string, siteId: string): Promise<Set<string>> {
+  if (userIds.length === 0) return new Set();
+  const rows = await prisma.$queryRaw<Array<{ userId: string }>>`
+    SELECT DISTINCT e."userId" AS "userId"
+      FROM "ExternalIdentity" e
+     WHERE e."userId" = ANY(${[...userIds]}::text[])
+       AND (
+         EXISTS (SELECT 1 FROM "IntegrationRemoteState" r
+                  WHERE r."integrationId" = e."integrationId" AND r."kind" = 'SUBJECT' AND r."externalRef" = e."externalSubject" AND r."state" = 'DISABLED')
+         OR EXISTS (SELECT 1 FROM "IntegrationTenantLink" t
+                      JOIN "IntegrationSiteLink" l ON l."tenantLinkId" = t."id" AND l."siteId" = ${siteId}
+                      JOIN "IntegrationRemoteState" r ON r."integrationId" = l."integrationId" AND r."kind" = 'SITE' AND r."externalRef" = l."externalSiteId" AND r."state" = 'SUSPENDED'
+                     WHERE t."integrationId" = e."integrationId" AND t."organizationId" = ${organizationId})
+       )`;
+  return new Set(rows.map((r) => r.userId));
+}
+
 /** Sites of `organizationId` at which a federated user is denied because NoraMedi suspended them (any integration the user is federated through). */
 export function suspendedSitesOf(states: readonly FederatedSiteLinkState[]): Set<string> {
   return new Set(states.filter((s) => s.suspended).map((s) => s.siteId));
-}
-
-/** true when the user's ACTIVE integration links in the organization have at least one site link and EVERY one of them is suspended. */
-export function allActiveSiteLinksSuspended(states: readonly FederatedSiteLinkState[]): boolean {
-  const active = states.filter((s) => s.active);
-  return active.length > 0 && active.every((s) => s.suspended);
 }
 
 // ── State write (POST /state) ───────────────────────────────────────────────
@@ -130,7 +146,22 @@ export async function applyRemoteState(client: Pick<IntegrationClient, 'id'>, bo
          WHERE "integrationId" = ${client.id} AND "kind" = ${kind} AND "externalRef" = ${externalRef} FOR UPDATE`;
       const cur = locked[0];
       if (!cur) throw new Error('IntegrationRemoteState row vanished under lock');
-      if (site && cur.externalOrganizationId !== externalOrganizationId) throw forbidden('SITE_ORGANIZATION_MISMATCH', 'The site belongs to another organization');
+      if (site && cur.externalOrganizationId !== externalOrganizationId) {
+        // The row was bound (before the site was linked) to another organization. If the site is NOW linked under the organization of this request,
+        // the live link is the authority: rebind the row (audited; the version CAS below still decides the state). Otherwise refuse.
+        const live = await tx.integrationSiteLink.findUnique({ where: { integrationId_externalSiteId: { integrationId: client.id, externalSiteId: externalRef } }, include: { tenantLink: { select: { externalOrganizationId: true, organizationId: true } } } });
+        if (!live || live.tenantLink.externalOrganizationId !== externalOrganizationId) throw forbidden('SITE_ORGANIZATION_MISMATCH', 'The site belongs to another organization');
+        await tx.integrationRemoteState.update({ where: { id: cur.id }, data: { externalOrganizationId } });
+        await writeAuditLogInTx(tx, {
+          organizationId: live.tenantLink.organizationId,
+          actorType: 'INTEGRATION',
+          integrationId: client.id,
+          action: 'integration.site.state.rebound',
+          entityType: 'IntegrationRemoteState',
+          entityId: cur.id,
+          metadata: { version: cur.version, state: cur.state } as Prisma.InputJsonValue,
+        });
+      }
       if (body.version < cur.version) return { status: 'STALE' as const, kind: body.kind, state: cur.state, version: cur.version, sessionsRevoked: 0 };
       if (body.version === cur.version) {
         if (body.state === cur.state) return { status: 'DUPLICATE' as const, kind: body.kind, state: cur.state, version: cur.version, sessionsRevoked: 0 };

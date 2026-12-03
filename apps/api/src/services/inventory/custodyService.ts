@@ -94,6 +94,8 @@ import {
   type ManualOutUnitEligibilityCode,
 } from './manualStockOutReconciliation.js';
 
+import { usersBlockedAtSite } from '../../integration/remoteState.js';
+
 type TxClient = DbTx;
 
 /**
@@ -405,6 +407,8 @@ async function assertCustodianInSite(
   if (!membership || membership.status !== 'ACTIVE') {
     throw denied();
   }
+  // NoraMedi-managed state (contract 1.4.0): a disabled subject, or a user federated through an integration that suspended this site, is not site staff.
+  if ((await usersBlockedAtSite([targetUserId], organizationId, siteId)).size > 0) throw denied();
   let effectiveRole: StockRole | null;
   if (ORG_WIDE_ROLES.has(membership.role) || membership.allSites) {
     effectiveRole = membership.role;

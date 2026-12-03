@@ -6,7 +6,7 @@ import { afterAll, beforeEach, describe, expect, it } from 'vitest';
 import { randomUUID } from 'node:crypto';
 import { prisma, resetDatabase } from '../../support/db.js';
 import { api } from '../../support/http.js';
-import { createMember, createOrganization, createSite } from '../../support/factories.js';
+import { createMember, createOrganization, createSite, createTenantWithRoles } from '../../support/factories.js';
 import { createIntegration, createItem, exchange, exchangeService, federatedToken, mintProvision, mintService, mintUser, provision, provisionTenant, serviceToken, type TestIntegration } from './helpers.js';
 import { accessibleSites, isFederationBlocked, resolveSiteRole } from '../../../src/tenancy/context.js';
 import { rotateRefreshToken } from '../../../src/auth/sessions.js';
@@ -44,7 +44,7 @@ const subjectState = (externalSubject: string, state: 'ACTIVE' | 'DISABLED', ver
 });
 const principal = (id: string) => ({ id, email: '', name: '', locale: 'tr', isPlatformAdmin: false, kind: 'session' as const });
 const items = (token: string, siteRef: string) => api(token).get('/api/integration/v1/items').query({ siteRef });
-const native = (token: string, siteId: string) => api(token).get('/api/v1/inventory').query({ siteId });
+const native_ = (token: string, siteId: string) => api(token).get('/api/v1/inventory').query({ siteId });
 
 /** Browser (FEDERATED) session through launch code redemption. */
 async function browserSession(sub: string, opts: { org?: string; site?: string; orgRole?: string; siteRoles?: Array<{ site: string; role: string }> } = {}) {
@@ -260,8 +260,8 @@ describe('site suspension: tokens ISSUED BEFORE lose the site immediately, sibli
   it('FEDERATED browser session: native routes deny the suspended site at once; sibling works; native OWNER / member / independent org unaffected', async () => {
     const owner = await browserSession('owner-b', { orgRole: 'OWNER' });
     const dentist = await browserSession('dentist-b', { siteRoles: [{ site: 's1', role: 'DENTIST' }, { site: 's2', role: 'DENTIST' }] });
-    expect((await native(owner.token, t.s1)).status).toBe(200);
-    expect((await native(dentist.token, t.s1)).status).toBe(200);
+    expect((await native_(owner.token, t.s1)).status).toBe(200);
+    expect((await native_(dentist.token, t.s1)).status).toBe(200);
 
     const nativeOwner = await createMember(t.organizationId, { role: 'OWNER' });
     const nativeMember = await createMember(t.organizationId, { role: 'PRACTITIONER', sites: [{ siteId: t.s1 }] });
@@ -284,33 +284,57 @@ describe('site suspension: tokens ISSUED BEFORE lose the site immediately, sibli
     expect(await snap()).toEqual(before);
 
     for (const s of [owner, dentist]) {
-      const cut = await native(s.token, t.s1);
+      const cut = await native_(s.token, t.s1);
       expect(cut.status).toBe(403);
       expect(cut.body.code).toBe('SITE_ACCESS_DENIED');
     }
-    expect((await native(owner.token, t.s2)).status).toBe(200);
-    expect((await native(dentist.token, t.s2)).status).toBe(200);
+    expect((await native_(owner.token, t.s2)).status).toBe(200);
+    expect((await native_(dentist.token, t.s2)).status).toBe(200);
     // the browser session itself is NOT revoked by a site suspension
     expect((await api(owner.token).get('/api/v1/auth/me')).status).toBe(200);
     // native members keep the suspended site; so does the independent organization
-    expect((await native(nativeOwner.token, t.s1)).status).toBe(200);
-    expect((await native(nativeMember.token, t.s1)).status).toBe(200);
-    expect((await native(indepOwner.token, indepSite.id)).status).toBe(200);
+    expect((await native_(nativeOwner.token, t.s1)).status).toBe(200);
+    expect((await native_(nativeMember.token, t.s1)).status).toBe(200);
+    expect((await native_(indepOwner.token, indepSite.id)).status).toBe(200);
   });
 
-  it('isFederationBlocked: a user whose every linked site is suspended is blocked at organization level; native users never', async () => {
-    const owner = await federatedToken(integ, { org: t.extOrg, orgRole: 'OWNER', sub: 'o1' });
+  it('site suspension is PER SITE only: with every linked site suspended a federated ORG_ADMIN keeps the native site and org-level routes, loses the linked ones', async () => {
+    const native = await createSite(t.organizationId, 'Native site'); // not linked to the integration
+    const admin = await federatedToken(integ, { org: t.extOrg, orgRole: 'ORG_ADMIN', sub: 'admin-1' });
+    const browser = await browserSession('admin-b', { orgRole: 'ORG_ADMIN' });
     const nativeOwner = await createMember(t.organizationId, { role: 'OWNER' });
-    expect(await isFederationBlocked(owner.userId, t.organizationId)).toBe(false);
     await postState(siteState('SUSPENDED', 1));
-    expect(await isFederationBlocked(owner.userId, t.organizationId)).toBe(false); // s2 still active
     await postState(siteState('SUSPENDED', 1, { externalSiteId: 's2' }));
-    expect(await isFederationBlocked(owner.userId, t.organizationId)).toBe(true);
+    for (const uid of [admin.userId, browser.userId]) {
+      expect(await isFederationBlocked(uid, t.organizationId)).toBe(false);
+      expect((await resolveSiteRole(principal(uid), native.id)).ok).toBe(true);
+      expect((await resolveSiteRole(principal(uid), t.s1)).ok).toBe(false);
+      expect((await resolveSiteRole(principal(uid), t.s2)).ok).toBe(false);
+      expect((await accessibleSites(principal(uid), t.organizationId)).map((x) => x.siteId)).toEqual([native.id]);
+    }
     expect(await isFederationBlocked(nativeOwner.user.id, t.organizationId)).toBe(false);
-    expect((await api(owner.token).get(`/api/v1/organizations/${t.organizationId}/members`)).status).toBe(403);
-    expect((await api(nativeOwner.token).get(`/api/v1/organizations/${t.organizationId}/members`)).status).toBe(200);
-    await postState(siteState('ACTIVE', 2, { externalSiteId: 's2' }));
-    expect(await isFederationBlocked(owner.userId, t.organizationId)).toBe(false);
+    // organization-level routes and the native site keep working for the federated admin
+    expect((await api(browser.token).get(`/api/v1/organizations/${t.organizationId}/members`)).status).toBe(200);
+    expect((await native_(browser.token, native.id)).status).toBe(200);
+    expect((await native_(browser.token, t.s1)).status).toBe(403);
+    expect((await native_(browser.token, t.s2)).status).toBe(403);
+    expect((await items(admin.token, 's1')).status).toBe(403);
+    // the pre-011 link-status block is unchanged
+    await prisma.integrationTenantLink.updateMany({ where: { organizationId: t.organizationId }, data: { status: 'SUSPENDED' } });
+    expect(await isFederationBlocked(admin.userId, t.organizationId)).toBe(true);
+  });
+
+  it('GET /organizations/:id/audit-logs hides per-site rows of suspended sites from a federated admin only', async () => {
+    const browser = await browserSession('admin-al', { orgRole: 'ORG_ADMIN' });
+    const nativeOwner = await createMember(t.organizationId, { role: 'OWNER' });
+    for (const [siteId, action] of [[t.s1, 'x.at.s1'], [t.s2, 'x.at.s2'], [null, 'x.org.level']] as const) {
+      await prisma.auditLog.create({ data: { organizationId: t.organizationId, siteId, action, actorType: 'SYSTEM' } });
+    }
+    const actions = async (token: string) => ((await api(token).get(`/api/v1/organizations/${t.organizationId}/audit-logs`).query({ limit: 200 })).body.items as Array<{ action: string }>).map((r) => r.action).filter((a) => a.startsWith('x.'));
+    expect((await actions(browser.token)).sort()).toEqual(['x.at.s1', 'x.at.s2', 'x.org.level']);
+    await postState(siteState('SUSPENDED', 1));
+    expect((await actions(browser.token)).sort()).toEqual(['x.at.s2', 'x.org.level']);
+    expect((await actions(nativeOwner.token)).sort()).toEqual(['x.at.s1', 'x.at.s2', 'x.org.level']);
   });
 
   it('events (subject.erased) keep working for an organization with a suspended site', async () => {
@@ -329,13 +353,13 @@ describe('subject state', () => {
     const otherBrw = await browserSession('bystander', { orgRole: 'OWNER' });
     const nativeOwner = await createMember(t.organizationId, { role: 'OWNER' });
     expect((await items(del.token, 's1')).status).toBe(200);
-    expect((await native(brw.token, t.s1)).status).toBe(200);
+    expect((await native_(brw.token, t.s1)).status).toBe(200);
 
     const res = await postState(subjectState('victim', 'DISABLED', 1));
     expect(res.body).toMatchObject({ status: 'APPLIED', kind: 'subject', state: 'DISABLED', version: 1 });
     expect(res.body.sessionsRevoked).toBe(2 + 0); // the victim's DELEGATED + FEDERATED sessions (the launch-created one counts once)
     expect((await items(del.token, 's1')).status).toBe(401);
-    const cutBrowser = await native(brw.token, t.s1);
+    const cutBrowser = await native_(brw.token, t.s1);
     expect(cutBrowser.status).toBe(401);
     expect(cutBrowser.body.code).toBe('SESSION_INVALID');
     // refresh is refused too
@@ -356,8 +380,8 @@ describe('subject state', () => {
     expect((await api().post('/api/v1/auth/launch').send({ code })).status).toBe(401);
     // bystanders and natives are untouched
     expect((await items(otherDel.token, 's1')).status).toBe(200);
-    expect((await native(otherBrw.token, t.s1)).status).toBe(200);
-    expect((await native(nativeOwner.token, t.s1)).status).toBe(200);
+    expect((await native_(otherBrw.token, t.s1)).status).toBe(200);
+    expect((await native_(nativeOwner.token, t.s1)).status).toBe(200);
   });
 
   it('a disabled subject that was never seen creates no user / membership (refused before ensureUser)', async () => {
@@ -425,5 +449,66 @@ describe('audit', () => {
     await postState(siteState('SUSPENDED', 1, { externalSiteId: 'ghost-site', externalOrganizationId: 'ghost-org' }));
     const row = await prisma.auditLog.findFirstOrThrow({ where: { action: 'integration.site.state' } });
     expect(row.organizationId).toBeNull();
+  });
+});
+
+describe('rebinding, request ordering, directories and custodians', () => {
+  it('a row bound to organization X before the site was linked under Y is rebound to the live link (audited); version CAS still decides the state', async () => {
+    expect((await postState(siteState('SUSPENDED', 5, { externalSiteId: 'late', externalOrganizationId: 'org-x' }))).status).toBe(200);
+    // still unlinked: refused as before
+    expect((await postState(siteState('ACTIVE', 6, { externalSiteId: 'late' }))).status).toBe(403);
+    await provision(integ, { externalOrganizationId: t.extOrg, organizationName: 'Klinik Test', sites: [{ externalSiteId: 'late', name: 'Late' }] });
+    // lower version after the rebind: org column is corrected, state stays SUSPENDED (STALE)
+    const stale = await postState(siteState('ACTIVE', 4, { externalSiteId: 'late' }));
+    expect(stale.body).toMatchObject({ status: 'STALE', state: 'SUSPENDED', version: 5 });
+    expect(await prisma.integrationRemoteState.findFirstOrThrow({ where: { externalRef: 'late' } })).toMatchObject({ externalOrganizationId: t.extOrg, state: 'SUSPENDED', version: 5 });
+    expect(await prisma.auditLog.count({ where: { action: 'integration.site.state.rebound' } })).toBe(1);
+    expect((await exchangeService(integ, { org: t.extOrg, sites: ['late'] })).status).toBe(403);
+    // a higher version now applies
+    expect((await postState(siteState('ACTIVE', 6, { externalSiteId: 'late' }))).body.status).toBe('APPLIED');
+    expect((await exchangeService(integ, { org: t.extOrg, sites: ['late'] })).status).toBe(200);
+    // a request for yet another organization is still refused
+    expect((await postState(siteState('SUSPENDED', 7, { externalSiteId: 'late', externalOrganizationId: 'org-z' }))).status).toBe(403);
+  });
+
+  it('the assertion is verified BEFORE the body / query is parsed (401 before 400)', async () => {
+    const bad = (await api().post('/api/integration/v1/state').set('Authorization', 'Assertion ' + 'x'.repeat(40)).send({ junk: true }));
+    expect(bad.status).toBe(401);
+    expect((await api().get('/api/integration/v1/state').set('Authorization', 'Assertion ' + 'x'.repeat(40)))).toMatchObject({ status: 401 });
+    expect((await api().get('/api/integration/v1/migrations/attestation').set('Authorization', 'Assertion ' + 'x'.repeat(40)))).toMatchObject({ status: 401 });
+    // with a valid assertion the same malformed input is a 400
+    expect((await postState({ junk: true })).status).toBe(400);
+  });
+
+  it('custody pickers and custodian validation exclude disabled subjects and users at a suspended site; native staff unaffected', async () => {
+    const w = await createTenantWithRoles(['WAREHOUSE_MANAGER', 'WAREHOUSE_STAFF']);
+    const fed = await createMember(w.org.id, { role: 'WAREHOUSE_STAFF', sites: [{ siteId: w.site.id }] });
+    const tenant = await prisma.integrationTenantLink.create({ data: { integrationId: integ.id, externalOrganizationId: 'ext-dir', organizationId: w.org.id } });
+    await prisma.integrationSiteLink.create({ data: { integrationId: integ.id, tenantLinkId: tenant.id, siteId: w.site.id, externalSiteId: 'dir-site' } });
+    await prisma.externalIdentity.create({ data: { integrationId: integ.id, externalSubject: 'fed-staff', userId: fed.user.id, organizationId: w.org.id } });
+    const mgr = w.members.WAREHOUSE_MANAGER.token;
+    const staffIds = async () => ((await api(mgr).get('/api/v1/users/clinic-staff').query({ siteId: w.site.id })).body as Array<{ id: string }>).map((x) => x.id);
+    const assign = async (to: string) => {
+      const item = await createItem(w.site.id, w.org.id, { currentStock: 10 });
+      return api(mgr).post('/api/v1/inventory/custody/assign-from-stock').query({ siteId: w.site.id }).send({ itemId: item.id, quantity: 1, toCustodianUserId: to });
+    };
+    expect(await staffIds()).toEqual(expect.arrayContaining([fed.user.id, w.members.WAREHOUSE_STAFF.user.id]));
+    expect((await assign(fed.user.id)).status).toBeLessThan(300);
+
+    const siteBody = (state: 'ACTIVE' | 'SUSPENDED', version: number) => ({ kind: 'site', externalOrganizationId: 'ext-dir', externalSiteId: 'dir-site', state, version, reasonCode: state === 'SUSPENDED' ? 'clinic_suspended' : 'resumed' });
+    await postState(siteBody('SUSPENDED', 1));
+    expect(await staffIds()).not.toContain(fed.user.id);
+    expect(await staffIds()).toContain(w.members.WAREHOUSE_STAFF.user.id);
+    const denied = await assign(fed.user.id);
+    expect(denied.status).toBe(400);
+    expect(denied.body.code).toBe('INVENTORY_CUSTODIAN_NOT_IN_CLINIC');
+    expect((await assign(w.members.WAREHOUSE_STAFF.user.id)).status).toBeLessThan(300);
+
+    await postState(siteBody('ACTIVE', 2));
+    expect(await staffIds()).toContain(fed.user.id);
+    await postState(subjectState('fed-staff', 'DISABLED', 1));
+    expect(await staffIds()).not.toContain(fed.user.id);
+    expect((await assign(fed.user.id)).body.code).toBe('INVENTORY_CUSTODIAN_NOT_IN_CLINIC');
+    expect(await staffIds()).toContain(w.members.WAREHOUSE_STAFF.user.id);
   });
 });

@@ -185,7 +185,7 @@ router.post(
   h(async (req, res) => {
     const token = assertionFromHeader(req.headers.authorization);
     if (!token) throw new HttpError(401, 'ASSERTION_REQUIRED', 'Authorization: Assertion <jwt> required');
-    const body = RemoteStateRequest.parse(req.body);
+    // Verify the assertion BEFORE parsing the body: an unauthenticated caller learns nothing about the schema (401 before 400).
     let client: IntegrationClient;
     try {
       client = (await verifyProvisionAssertion(token)).client;
@@ -193,6 +193,7 @@ router.post(
       await auditRejected(req, e, 'integration.state');
       throw e;
     }
+    const body = RemoteStateRequest.parse(req.body);
     res.json(await applyRemoteState(client, body));
   }),
 );
@@ -203,7 +204,6 @@ router.get(
   h(async (req, res) => {
     const token = assertionFromHeader(req.headers.authorization);
     if (!token) throw new HttpError(401, 'ASSERTION_REQUIRED', 'Authorization: Assertion <jwt> required');
-    const q = StateListQuery.parse({ externalOrganizationId: queryString(req.query.externalOrganizationId) });
     let client: IntegrationClient;
     try {
       client = (await verifyProvisionAssertion(token)).client;
@@ -211,6 +211,7 @@ router.get(
       await auditRejected(req, e, 'integration.state');
       throw e;
     }
+    const q = StateListQuery.parse({ externalOrganizationId: queryString(req.query.externalOrganizationId) });
     const out = await listRemoteSiteStates(client.id, q.externalOrganizationId);
     if (!out) throw forbidden('TENANT_NOT_LINKED', 'Organization is not linked to this integration');
     res.json(out);
@@ -227,11 +228,6 @@ router.get(
   h(async (req, res) => {
     const token = assertionFromHeader(req.headers.authorization);
     if (!token) throw new HttpError(401, 'ASSERTION_REQUIRED', 'Authorization: Assertion <jwt> required');
-    const q = AttestationQuery.parse({
-      externalOrganizationId: queryString(req.query.externalOrganizationId),
-      externalSiteId: queryString(req.query.externalSiteId),
-      runId: queryString(req.query.runId),
-    });
     let client: IntegrationClient;
     try {
       client = (await verifyProvisionAssertion(token)).client;
@@ -239,6 +235,11 @@ router.get(
       await auditRejected(req, e, 'integration.migration.attestation');
       throw e;
     }
+    const q = AttestationQuery.parse({
+      externalOrganizationId: queryString(req.query.externalOrganizationId),
+      externalSiteId: queryString(req.query.externalSiteId),
+      runId: queryString(req.query.runId),
+    });
     res.json(await buildMigrationAttestation(client, q));
   }),
 );

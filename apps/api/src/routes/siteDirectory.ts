@@ -27,6 +27,7 @@ import { hasInventoryPermission } from '../permissions/inventoryPermissions.js';
 import { ORG_WIDE_ROLES, type StockRole } from '../permissions/roles.js';
 import { SERVICE_EMAIL_DOMAIN } from '../platform/helpers.js';
 import { queryString } from '../http/validate.js';
+import { usersBlockedAtSite } from '../integration/remoteState.js';
 
 const router = express.Router();
 
@@ -58,7 +59,10 @@ async function listSiteMembersWithEffectiveRole(organizationId: string, siteId: 
     orderBy: { user: { name: 'asc' } },
   });
   const out: Candidate[] = [];
+  // NoraMedi-managed state (contract 1.4.0): disabled subjects and users federated through an integration that suspended this site are not listed.
+  const blocked = await usersBlockedAtSite(memberships.map((m) => m.user.id), organizationId, siteId);
   for (const m of memberships) {
+    if (blocked.has(m.user.id)) continue;
     const effectiveRole = ORG_WIDE_ROLES.has(m.role) || m.allSites ? m.role : m.siteAccess[0]?.role;
     if (!effectiveRole) continue;
     out.push({ id: m.user.id, name: m.user.name, firstName: m.user.name, lastName: '', effectiveRole });

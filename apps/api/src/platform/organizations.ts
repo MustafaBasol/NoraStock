@@ -11,6 +11,7 @@ import { parse, queryString } from '../http/validate.js';
 import { inventoryPermissionsForRole } from '../permissions/inventoryPermissions.js';
 import { resolveFeatures } from '../entitlements/entitlements.js';
 import { accessibleSites } from '../tenancy/context.js';
+import { federatedSiteLinkStates, suspendedSitesOf } from '../integration/remoteState.js';
 import { ADMIN_ROLES, requireNativeSession, requireOrgAccess, sessionPrincipal } from './common.js';
 import { clampLimit, decodeCursor, encodeCursor, INDUSTRIES } from './helpers.js';
 import { createOrganizationWithOwner } from './organizationFactory.js';
@@ -124,8 +125,11 @@ router.get('/organizations/:id/audit-logs', async (req: AuthRequest, res) => {
   const cursor = decodeCursor(queryString(req.query.cursor));
   const action = queryString(req.query.action);
   const entityType = queryString(req.query.entityType);
+  const suspendedHere = suspendedSitesOf(await federatedSiteLinkStates(req.user!.id, ctx.organizationId));
   const where = {
     organizationId: ctx.organizationId,
+    // NoraMedi-suspended sites are invisible to a user federated through that integration: their per-site rows are not listed (org-level rows have siteId null).
+    ...(suspendedHere.size > 0 ? { AND: [{ OR: [{ siteId: null }, { siteId: { notIn: [...suspendedHere] } }] }] } : {}),
     ...(action ? { action } : {}),
     ...(entityType ? { entityType } : {}),
     ...(cursor?.id && cursor.createdAt

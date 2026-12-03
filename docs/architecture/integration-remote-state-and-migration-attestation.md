@@ -44,7 +44,8 @@ Every one is evaluated live on the request; revocation of issued sessions is bel
 | `integration/integrationRoutes.ts` `resolveSite` / `resolveServiceSite` | suspended site -> `403 SITE_SUSPENDED` on every call |
 | `integrationRoutes.ts` feeds (`/movements`, `/batches`, `/procurement`) | suspended sites drop out of the readable set (answered like an unlinked site) |
 | `tenancy/context.ts` `resolveSiteRole`, `accessibleSites` | a user federated through the integration is denied at / does not see its suspended sites |
-| `tenancy/context.ts` `isFederationBlocked` | also true when EVERY site link of the user's active integration links in the organization is suspended |
+| `platform/organizations.ts` `GET /organizations/:id/audit-logs` | per-site rows of a suspended site are not listed to a user federated through the integration |
+| `services/inventory/custodyService.ts`, `routes/siteDirectory.ts` | a disabled subject / a user federated through an integration that suspended the site is not accepted as custodian nor listed as site staff |
 | `auth/sessions.ts` `rotateRefreshToken` | a FEDERATED session of a disabled subject is not rotated |
 
 Not gated, on purpose: `/events` (subject.erased privacy erasure), `/state` itself, `/provision` (provisioning a suspended site does NOT resume it; only a
@@ -61,6 +62,11 @@ full access to a site NoraMedi suspended: that is the NoraStock owner's decision
 * Out-of-order / duplicate delivery is safe (version CAS; STALE/DUPLICATE are successful outcomes).
 * If a site row is bound to organization X and the site is later provisioned under organization Y, the suspension still applies (fail closed, keyed by the
   external site id) and a resume is refused with `SITE_ORGANIZATION_MISMATCH` until the operator corrects the binding.
+* Suspension is strictly PER SITE: it never cuts organization-level access or the user's native / unlinked sites (`isFederationBlocked` only knows the link-status checks that predate 1.4.0).
+* A SITE row bound to organization X before the site was linked, later linked under organization Y: the first request for Y rebinds the row to the live link (audited as `integration.site.state.rebound`); the version CAS still decides the state.
+* `/state` and `/migrations/attestation` verify the assertion before parsing the body / query (401 before 400).
+* Version poisoning: a leaked provision key can post a huge `version` (up to 2^31-1) and thereby freeze a target at that state. The damage is confined to that
+  integration's own rows; recovery = rotate the integration key, then correct the row with operator SQL (see runbook section 17.6).
 * Enforcement adds a few indexed lookups per request for integration-issued sessions only; native requests are unchanged.
 
 ## 2. Machine-verifiable migration attestation
@@ -94,6 +100,8 @@ and tenant link the run imported into (NoraMedi must refuse).
 Idempotent (an already revoked run keeps its first reason), audited once as `migration.noramedi.run_revoked`.
 
 ### Trust and limits
+The per-table `idsSha256` values are computed from the BUNDLE, not from NoraStock's tables at import time (the importer's reconciliation proves the target equals the bundle). NoraMedi
+cross-checks them against its own local digests at export time, so a wrong attestation cannot pass unnoticed.
 The signature proves that THIS NoraStock database recorded a clean import of that bundle; it does not prove NoraMedi data was untouched afterwards.
 NoraMedi therefore also compares the attested counts/digests and the post-export write window with its own rows (cutover evidence verification). A shared
 HMAC secret means NoraMedi (the verifier) could in principle forge an attestation; the threat model is a mistaken or negligent operator, not a malicious

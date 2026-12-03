@@ -10,7 +10,7 @@ import prisma from '../db.js';
 import type { AuthPrincipal, AuthRequest, OrganizationContext } from '../auth/types.js';
 import { ORG_WIDE_ROLES, type StockRole } from '../permissions/roles.js';
 import { queryString } from '../http/validate.js';
-import { allActiveSiteLinksSuspended, federatedSiteLinkStates, suspendedSitesOf } from '../integration/remoteState.js';
+import { federatedSiteLinkStates, suspendedSitesOf } from '../integration/remoteState.js';
 
 export const ORG_HEADER = 'x-organization-id';
 export const SITE_HEADER = 'x-site-id';
@@ -60,10 +60,9 @@ export async function isFederationBlocked(userId: string, organizationId: string
     select: { status: true, integration: { select: { status: true } } },
   });
   if (links.length === 0) return false;
-  if (!links.some((l) => l.status === 'ACTIVE' && l.integration.status === 'ACTIVE')) return true;
-  // NoraMedi-managed site state (contract 1.4.0): when NoraMedi suspended EVERY site linked through the user's active links, the organization-level
-  // access is cut as well (at least one site link must exist; an organization without linked sites is not affected).
-  return allActiveSiteLinksSuspended(await federatedSiteLinkStates(userId, organizationId));
+  // NoraMedi-managed SITE state (contract 1.4.0) is deliberately NOT part of this check: suspending sites is per-site only (resolveSiteRole /
+  // accessibleSites filter them individually) and never cuts organization-level access or the user's native / unlinked sites.
+  return !links.some((l) => l.status === 'ACTIVE' && l.integration.status === 'ACTIVE');
 }
 
 /** Effective role of `user` at `siteId`, or a denial. */

@@ -566,3 +566,9 @@ creates a new run; the older run then reports `supersededByLaterRun`) and re-rec
 
 **17.5 Access state at cutover.** Managed clinics are suspended/resumed in NoraStock through `POST /api/integration/v1/state` (NoraMedi delivers it). Before the cutover
 window check `GET /api/integration/v1/state?externalOrganizationId=<org>`: every clinic that NoraMedi has not suspended must read `ACTIVE`.
+
+**17.6 Recovering a poisoned state row [AUTH].** A leaked provision key can post an absurdly high `version` for a site or subject; because a lower version never overrides a
+higher one, that target is then stuck at the posted state. Rows are confined to the key's own integration. Recovery: (1) rotate the integration key; (2) correct the row with
+operator SQL on the NoraStock database, audited by a ticket, e.g.
+`UPDATE "IntegrationRemoteState" SET "version" = <NoraMedi's current lifecycleVersion>, "state" = '<ACTIVE|SUSPENDED>', "reasonCode" = 'operator' WHERE "integrationId" = '<id>' AND "kind" = 'SITE' AND "externalRef" = '<clinic id>';`
+(3) let NoraMedi's reconciliation (`GET /state` compare) confirm. Never lower a version without rotating the key first.

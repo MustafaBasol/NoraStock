@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import { INTEGRATION_CONTRACT_VERSION, MigrationAttestationPayload, RemoteStateRequest, SITE_STATE_REASONS, SUBJECT_STATE_REASONS } from '@norastock/contracts';
-import { allActiveSiteLinksSuspended, suspendedSitesOf } from '../../src/integration/remoteState.js';
+import { suspendedSitesOf } from '../../src/integration/remoteState.js';
 import { idsSha256 } from '../../scripts/migration/lib/digest.js';
 
 describe('contract 1.4.0 (additive)', () => {
@@ -42,14 +42,9 @@ describe('contract 1.4.0 (additive)', () => {
 
 describe('federated site link state helpers (pure)', () => {
   const s = (siteId: string, suspended: boolean, active = true) => ({ siteId, suspended, active });
-  it('suspendedSitesOf / allActiveSiteLinksSuspended', () => {
+  it('suspendedSitesOf', () => {
     expect([...suspendedSitesOf([s('a', true), s('b', false)])]).toEqual(['a']);
-    expect(allActiveSiteLinksSuspended([])).toBe(false); // no site link -> not blocked
-    expect(allActiveSiteLinksSuspended([s('a', true), s('b', false)])).toBe(false);
-    expect(allActiveSiteLinksSuspended([s('a', true), s('b', true)])).toBe(true);
-    // inactive links are ignored for the organization-level block (the link/integration status gate handles them)
-    expect(allActiveSiteLinksSuspended([s('a', true), s('b', false, false)])).toBe(true);
-    expect(allActiveSiteLinksSuspended([s('a', false, false)])).toBe(false);
+    expect(suspendedSitesOf([]).size).toBe(0);
   });
 });
 
