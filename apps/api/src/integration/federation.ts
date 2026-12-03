@@ -26,6 +26,7 @@ import { writeAuditLogInTx } from '../audit/auditLog.js';
 import { INTEGRATION_PLAN_CODE, upsertIntegrationEntitlements } from './provisioning.js';
 import { verifyUserAssertion } from './assertions.js';
 import { reactivateIfSuspendedByIntegration } from './linkLifecycle.js';
+import { isSubjectDisabledByRef, suspendedSiteIds } from './remoteState.js';
 
 export type FederatedResolution = {
   client: IntegrationClient;
@@ -153,6 +154,8 @@ export async function authenticateAssertion(token: string, action: 'integration.
   const link = await resolveActiveTenantLink(client.id, claims.org);
   const org = await prisma.organization.findUnique({ where: { id: link.organizationId } });
   if (!org || org.status === 'CLOSED') throw forbidden('ORGANIZATION_CLOSED', 'Organization is closed');
+  // NoraMedi-managed subject state (contract 1.4.0): refused BEFORE ensureUser / syncMembership write anything.
+  if (await isSubjectDisabledByRef(client.id, claims.sub)) throw forbidden('USER_DISABLED', 'User is disabled');
 
   const result = await prisma.$transaction(async (tx) => {
     const user = await ensureUser(tx, client, claims, link.organizationId);
@@ -162,7 +165,8 @@ export async function authenticateAssertion(token: string, action: 'integration.
     let siteId: string | null = null;
     if (claims.site) {
       const candidate = m.siteByExternal.get(claims.site) ?? null;
-      if (candidate && (m.orgWide || m.desired.has(candidate))) siteId = candidate;
+      // A site NoraMedi suspended is never selected (siteId null); the exchange itself still works for the user's other sites.
+      if (candidate && (m.orgWide || m.desired.has(candidate)) && !(await suspendedSiteIds(client.id, [candidate], tx)).has(candidate)) siteId = candidate;
     }
     await writeAuditLogInTx(tx, {
       organizationId: link.organizationId,

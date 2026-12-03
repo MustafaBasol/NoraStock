@@ -1,6 +1,7 @@
 import type { NextFunction, Response } from 'express';
 import prisma from '../db.js';
 import { sha256 } from '../lib/crypto.js';
+import { isSubjectDisabled } from '../integration/remoteState.js';
 import { verifyAccessToken } from './tokens.js';
 import type { AuthRequest } from './types.js';
 
@@ -88,6 +89,12 @@ export async function authenticate(req: AuthRequest, res: Response, next: NextFu
           res.status(401).json({ error: 'Session is no longer valid', code: 'SESSION_INVALID' });
           return;
         }
+      }
+      // NoraMedi-managed subject state (contract 1.4.0): a human session (browser FEDERATED / server DELEGATED) of a subject NoraMedi disabled dies
+      // on the very next request, not at expiry. SERVICE sessions have no human subject (cut by the per-site checks / revocation on site suspension).
+      if ((session.kind === 'FEDERATED' || session.kind === 'DELEGATED') && (await isSubjectDisabled(session.integrationId, session.userId))) {
+        res.status(401).json({ error: 'Session is no longer valid', code: 'SESSION_INVALID' });
+        return;
       }
     }
     if (session.kind === 'SERVICE') {

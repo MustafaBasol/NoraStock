@@ -18,7 +18,7 @@
  */
 import { z } from 'zod';
 
-export const INTEGRATION_CONTRACT_VERSION = '1.3.0';
+export const INTEGRATION_CONTRACT_VERSION = '1.4.0';
 export const ASSERTION_AUDIENCE = 'norastock';
 export const ASSERTION_MAX_LIFETIME_SECONDS = 120;
 
@@ -555,6 +555,10 @@ export const IntegrationPaths = {
   movements: '/movements',
   /** v1.3.0: GET procurement projection feed (suppliers / locations / purchaseInvoices / units / countSessions / custodyRecords). */
   procurement: '/procurement',
+  /** v1.4.0: POST/GET NoraMedi-managed access state (Authorization: Assertion <provision jwt>). */
+  state: '/state',
+  /** v1.4.0: GET signed migration attestation (Authorization: Assertion <provision jwt>). */
+  migrationAttestation: '/migrations/attestation',
   consume: '/consume',
   reserve: '/reservations',
   commit: (groupId: string) => `/reservations/${groupId}/commit`,
@@ -580,3 +584,86 @@ export const SubjectErasedPayload = z.object({
 });
 export type InboundEventResponse = { eventId: string; status: 'PROCESSED' | 'DUPLICATE' };
 export type ProvisionAssertionClaims = z.infer<typeof ProvisionAssertionClaims>;
+
+// ── v1.4.0 (additive): NoraMedi-managed access state ─────────────────────────
+// NoraMedi is authoritative for whether ITS clinics (sites) and ITS users may use NoraStock through the integration. NoraStock records the
+// decision per site / subject, scoped to the calling integration, ordered by a per-target monotonic `version`, and enforces it on every request.
+export const SITE_STATE_REASONS = ['operator', 'organization_suspended', 'clinic_suspended', 'entitlement_revoked', 'link_retired', 'resumed'] as const;
+export const SUBJECT_STATE_REASONS = ['user_deactivated', 'user_reactivated', 'role_changed', 'clinic_access_changed', 'reconcile'] as const;
+export const RemoteStateVersion = z.number().int().min(1).max(2_147_483_647);
+export const SiteStateRequest = z
+  .object({
+    kind: z.literal('site'),
+    externalOrganizationId: z.string().min(1).max(200),
+    externalSiteId: z.string().min(1).max(200),
+    state: z.enum(['ACTIVE', 'SUSPENDED']),
+    version: RemoteStateVersion,
+    reasonCode: z.enum(SITE_STATE_REASONS),
+  })
+  .strict();
+export const SubjectStateRequest = z
+  .object({
+    kind: z.literal('subject'),
+    externalSubject: z.string().min(1).max(200),
+    state: z.enum(['ACTIVE', 'DISABLED']),
+    version: RemoteStateVersion,
+    revokeSessions: z.boolean(),
+    reasonCode: z.enum(SUBJECT_STATE_REASONS),
+  })
+  .strict();
+export const RemoteStateRequest = z.discriminatedUnion('kind', [SiteStateRequest, SubjectStateRequest]);
+export type SiteStateRequest = z.infer<typeof SiteStateRequest>;
+export type SubjectStateRequest = z.infer<typeof SubjectStateRequest>;
+export type RemoteStateRequest = z.infer<typeof RemoteStateRequest>;
+export type RemoteStateResponse = {
+  status: 'APPLIED' | 'STALE' | 'DUPLICATE';
+  kind: 'site' | 'subject';
+  /** The STORED state after the call (for STALE: the newer stored state). */
+  state: string;
+  version: number;
+  sessionsRevoked: number;
+};
+export type RemoteSiteStateList = {
+  sites: Array<{ externalSiteId: string; state: 'ACTIVE' | 'SUSPENDED'; version: number; linked: boolean }>;
+};
+
+// ── v1.4.0 (additive): machine-verifiable migration attestation ──────────────
+export const MIGRATION_PROBE_TABLES = [
+  'InventoryItem',
+  'InventoryTransaction',
+  'InventoryBatch',
+  'InventoryLocation',
+  'InventoryCustodyRecord',
+  'InventoryCountSession',
+  'Supplier',
+  'PurchaseInvoice',
+] as const;
+export const MIGRATION_REVOKE_REASONS = ['DATA_ERROR', 'RE_MIGRATION_REQUIRED', 'OPERATOR_REQUEST', 'SUPERSEDED'] as const;
+export const MigrationAttestationPayload = z.object({
+  v: z.literal(1),
+  runId: z.string().min(1),
+  issuer: z.string().min(1),
+  externalOrganizationId: z.string().min(1),
+  organizationId: z.string().min(1),
+  externalSiteId: z.string().min(1),
+  siteId: z.string().min(1),
+  siteLinkMatches: z.boolean(),
+  manifestSha256: z.string().regex(/^[0-9a-f]{64}$/),
+  formatVersion: z.number().int(),
+  exporterVersion: z.string(),
+  exportedAt: z.string(),
+  sourceSnapshot: z.string().nullable(),
+  targetSchemaMigration: z.string(),
+  reconcileMode: z.enum(['pre-live', 'post-live']),
+  reconcileChecks: z.number().int().nonnegative(),
+  tables: z.record(z.string(), z.object({ rows: z.number().int().nonnegative(), idsSha256: z.string().regex(/^[0-9a-f]{64}$/) })),
+  status: z.enum(['COMPLETED', 'REVOKED']),
+  revokedAt: z.string().nullable(),
+  revokedReason: z.string().nullable(),
+  importedAt: z.string(),
+  supersededByLaterRun: z.boolean(),
+  issuedAt: z.string(),
+});
+export type MigrationAttestationPayload = z.infer<typeof MigrationAttestationPayload>;
+/** `payload` = canonical JSON of MigrationAttestationPayload (keys in this order, no whitespace); `signature` = signWebhook(<client webhook secret>, payload). */
+export type MigrationAttestationResponse = { payload: string; signature: string };

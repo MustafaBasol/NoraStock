@@ -2,6 +2,7 @@ import { SERVICE_SESSION_MAX_MINUTES } from '@norastock/contracts';
 import prisma from '../db.js';
 import { config } from '../config.js';
 import { randomToken, sha256 } from '../lib/crypto.js';
+import { isSubjectDisabled } from '../integration/remoteState.js';
 import { signAccessToken } from './tokens.js';
 
 export const REFRESH_COOKIE = 'ns_refresh';
@@ -77,6 +78,8 @@ export async function rotateRefreshToken(refreshToken: string): Promise<(IssuedS
   }
   if (session.kind === 'DELEGATED' || session.kind === 'SERVICE') return null; // never refreshable
   if (session.expiresAt < new Date() || !session.user.isActive) return null;
+  // Defence in depth (authenticate() already refuses it): a federated session whose NoraMedi subject is disabled is never rotated.
+  if (session.kind === 'FEDERATED' && session.integrationId && (await isSubjectDisabled(session.integrationId, session.userId))) return null;
   const next = randomToken(48);
   const rotatedOk = await prisma.$transaction(async (tx) => {
     const updated = await tx.authSession.updateMany({

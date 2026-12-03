@@ -4,6 +4,7 @@ import prisma from '../db.js';
 import { config } from '../config.js';
 import { sha256 } from '../lib/crypto.js';
 import type { FederatedResolution } from './federation.js';
+import { isSiteSuspendedForIntegration, isSubjectDisabled } from './remoteState.js';
 
 export const LAUNCH_CODE_TTL_SECONDS = 60;
 
@@ -40,5 +41,8 @@ export async function redeemLaunchCode(
     prisma.integrationTenantLink.findFirst({ where: { integrationId: row.integrationId, organizationId: row.organizationId } }),
   ]);
   if (!client || client.status !== 'ACTIVE' || !tenant || tenant.status !== 'ACTIVE') return null;
-  return { userId: row.userId, organizationId: row.organizationId, siteId: row.siteId, integrationId: row.integrationId, returnPath: row.returnPath };
+  // NoraMedi-managed state (contract 1.4.0): a code issued before the subject was disabled is dead; a site suspended since issuance is not preselected.
+  if (await isSubjectDisabled(row.integrationId, row.userId)) return null;
+  const siteId = row.siteId && !(await isSiteSuspendedForIntegration(row.integrationId, row.siteId)) ? row.siteId : null;
+  return { userId: row.userId, organizationId: row.organizationId, siteId, integrationId: row.integrationId, returnPath: row.returnPath };
 }

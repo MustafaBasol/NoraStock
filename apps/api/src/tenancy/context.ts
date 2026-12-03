@@ -10,6 +10,7 @@ import prisma from '../db.js';
 import type { AuthPrincipal, AuthRequest, OrganizationContext } from '../auth/types.js';
 import { ORG_WIDE_ROLES, type StockRole } from '../permissions/roles.js';
 import { queryString } from '../http/validate.js';
+import { allActiveSiteLinksSuspended, federatedSiteLinkStates, suspendedSitesOf } from '../integration/remoteState.js';
 
 export const ORG_HEADER = 'x-organization-id';
 export const SITE_HEADER = 'x-site-id';
@@ -59,7 +60,10 @@ export async function isFederationBlocked(userId: string, organizationId: string
     select: { status: true, integration: { select: { status: true } } },
   });
   if (links.length === 0) return false;
-  return !links.some((l) => l.status === 'ACTIVE' && l.integration.status === 'ACTIVE');
+  if (!links.some((l) => l.status === 'ACTIVE' && l.integration.status === 'ACTIVE')) return true;
+  // NoraMedi-managed site state (contract 1.4.0): when NoraMedi suspended EVERY site linked through the user's active links, the organization-level
+  // access is cut as well (at least one site link must exist; an organization without linked sites is not affected).
+  return allActiveSiteLinksSuspended(await federatedSiteLinkStates(userId, organizationId));
 }
 
 /** Effective role of `user` at `siteId`, or a denial. */
@@ -86,6 +90,8 @@ export async function resolveSiteRole(user: AuthPrincipal, siteId: string, metho
   });
   if (!membership || membership.status !== 'ACTIVE') return deny;
   if (await isFederationBlocked(user.id, site.organizationId)) return deny;
+  // NoraMedi-managed site state (contract 1.4.0): a user federated through integration I is denied at a site I suspended.
+  if (suspendedSitesOf(await federatedSiteLinkStates(user.id, site.organizationId)).has(site.id)) return deny;
   if (ORG_WIDE_ROLES.has(membership.role) || membership.allSites) {
     return { ok: true, organizationId: site.organizationId, siteId: site.id, role: membership.role, membershipId: membership.id };
   }
@@ -99,7 +105,7 @@ export async function accessibleSites(
   user: AuthPrincipal,
   organizationId: string,
 ): Promise<Array<{ siteId: string; name: string; role: StockRole; isActive: boolean }>> {
-  const sites = await prisma.site.findMany({ where: { organizationId }, orderBy: { name: 'asc' } });
+  let sites = await prisma.site.findMany({ where: { organizationId }, orderBy: { name: 'asc' } });
   if (user.kind === 'api_key') {
     const key = user.apiKey!;
     if (key.organizationId !== organizationId) return [];
@@ -113,6 +119,8 @@ export async function accessibleSites(
   });
   if (!membership || membership.status !== 'ACTIVE') return [];
   if (await isFederationBlocked(user.id, organizationId)) return [];
+  const suspendedHere = suspendedSitesOf(await federatedSiteLinkStates(user.id, organizationId));
+  if (suspendedHere.size > 0) sites = sites.filter((s) => !suspendedHere.has(s.id));
   if (ORG_WIDE_ROLES.has(membership.role) || membership.allSites) {
     return sites.map((s) => ({ siteId: s.id, name: s.name, role: membership.role, isActive: s.isActive }));
   }

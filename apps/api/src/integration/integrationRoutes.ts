@@ -7,6 +7,7 @@
  * Tenant/site scope is always re-derived from IntegrationTenantLink/SiteLink +
  * Membership/SiteAccess; ids from the body/query are selectors only.
  */
+import { z } from 'zod';
 import { Router, type NextFunction, type Request, type RequestHandler, type Response } from 'express';
 import type { IntegrationClient, IntegrationTenantLink } from '@prisma/client';
 import {
@@ -16,6 +17,7 @@ import {
   InboundEventRequest,
   LaunchRequest,
   ProvisionRequest,
+  RemoteStateRequest,
   ReleaseRequest,
   ReserveRequest,
   ReversalRequest,
@@ -47,6 +49,8 @@ import { hasFeature } from '../entitlements/entitlements.js';
 import { inventoryPermissionsForRole } from '../permissions/inventoryPermissions.js';
 import { sha256 } from '../lib/crypto.js';
 import { assertionFromHeader, AssertionError, peekAssertionTyp, verifyProvisionAssertion } from './assertions.js';
+import { applyRemoteState, isSiteSuspendedForIntegration, listRemoteSiteStates, suspendedSiteIds } from './remoteState.js';
+import { buildMigrationAttestation } from './migrationAttestation.js';
 import { assertServiceLinkUsable, authenticateServiceAssertion } from './serviceIdentity.js';
 import { authenticateAssertion } from './federation.js';
 import { createLaunchCode } from './launch.js';
@@ -108,7 +112,7 @@ const assertionAbuseGuard: RequestHandler = (req, res, next) => {
   });
   next();
 };
-for (const path of ['/provision', '/events', '/token', '/launch']) router.use(path, assertionAbuseGuard);
+for (const path of ['/provision', '/events', '/state', '/migrations/attestation', '/token', '/launch']) router.use(path, assertionAbuseGuard);
 
 // ── System calls ────────────────────────────────────────────────────────────
 router.post(
@@ -171,6 +175,71 @@ router.post(
     }
     await writeAuditLog({ organizationId, actorType: 'INTEGRATION', integrationId: client.id, action: 'integration.subject_erased', entityType: 'InboxEvent', entityId: body.eventId, metadata: { subjectHash: sha256(payload.subjectRef).slice(0, 12) } });
     res.status(202).json({ eventId: body.eventId, status: 'PROCESSED' });
+  }),
+);
+
+// ── NoraMedi-managed access state (contract 1.4.0) ───────────────────────────
+// Same auth as /events: a single-use provision assertion of the calling integration. Everything is scoped by that integration.
+router.post(
+  '/state',
+  h(async (req, res) => {
+    const token = assertionFromHeader(req.headers.authorization);
+    if (!token) throw new HttpError(401, 'ASSERTION_REQUIRED', 'Authorization: Assertion <jwt> required');
+    const body = RemoteStateRequest.parse(req.body);
+    let client: IntegrationClient;
+    try {
+      client = (await verifyProvisionAssertion(token)).client;
+    } catch (e) {
+      await auditRejected(req, e, 'integration.state');
+      throw e;
+    }
+    res.json(await applyRemoteState(client, body));
+  }),
+);
+
+const StateListQuery = z.object({ externalOrganizationId: z.string().min(1).max(200) });
+router.get(
+  '/state',
+  h(async (req, res) => {
+    const token = assertionFromHeader(req.headers.authorization);
+    if (!token) throw new HttpError(401, 'ASSERTION_REQUIRED', 'Authorization: Assertion <jwt> required');
+    const q = StateListQuery.parse({ externalOrganizationId: queryString(req.query.externalOrganizationId) });
+    let client: IntegrationClient;
+    try {
+      client = (await verifyProvisionAssertion(token)).client;
+    } catch (e) {
+      await auditRejected(req, e, 'integration.state');
+      throw e;
+    }
+    const out = await listRemoteSiteStates(client.id, q.externalOrganizationId);
+    if (!out) throw forbidden('TENANT_NOT_LINKED', 'Organization is not linked to this integration');
+    res.json(out);
+  }),
+);
+
+const AttestationQuery = z.object({
+  externalOrganizationId: z.string().min(1).max(200),
+  externalSiteId: z.string().min(1).max(200),
+  runId: z.string().min(1).max(100).optional(),
+});
+router.get(
+  '/migrations/attestation',
+  h(async (req, res) => {
+    const token = assertionFromHeader(req.headers.authorization);
+    if (!token) throw new HttpError(401, 'ASSERTION_REQUIRED', 'Authorization: Assertion <jwt> required');
+    const q = AttestationQuery.parse({
+      externalOrganizationId: queryString(req.query.externalOrganizationId),
+      externalSiteId: queryString(req.query.externalSiteId),
+      runId: queryString(req.query.runId),
+    });
+    let client: IntegrationClient;
+    try {
+      client = (await verifyProvisionAssertion(token)).client;
+    } catch (e) {
+      await auditRejected(req, e, 'integration.migration.attestation');
+      throw e;
+    }
+    res.json(await buildMigrationAttestation(client, q));
   }),
 );
 
@@ -327,6 +396,8 @@ async function resolveSite(req: IntReq, siteRef: string | undefined, required: A
   // Unlinked site / foreign site → same answer: no information about other tenants.
   if (!link) throw forbidden('SITE_NOT_LINKED', 'Site is not linked to this integration');
   if (link.tenantLink.status !== 'ACTIVE') throw forbidden('TENANT_SUSPENDED', 'The integration link for this organization is suspended');
+  // NoraMedi-managed site state (contract 1.4.0), checked live on every request.
+  if (await isSiteSuspendedForIntegration(client.id, link.siteId)) throw forbidden('SITE_SUSPENDED', 'The site is suspended by the integration');
   const check = await checkInventoryAccessForSite(req, link.siteId, required.length ? required : ['inventory.read']);
   if (!check.ok) throw new StockError(check.status, String(check.body.code ?? 'FORBIDDEN'), String(check.body.error ?? 'Forbidden'), check.body);
   return { organizationId: check.ctx.organizationId, siteId: check.ctx.siteId, role: check.ctx.role, permissions: check.ctx.permissions };
@@ -350,6 +421,8 @@ async function resolveServiceSite(req: IntReq, siteRef: string | undefined, requ
   const site = await prisma.site.findUnique({ where: { id: link.siteId }, select: { organizationId: true, isActive: true } });
   if (!site || site.organizationId !== tenant.organizationId) throw forbidden('SITE_NOT_LINKED', 'Site is not linked to this integration');
   if (!site.isActive && !SAFE_METHODS.has(req.method)) throw new HttpError(423, 'SITE_INACTIVE', 'Site is inactive (read-only)');
+  // NoraMedi-managed site state (contract 1.4.0): an already-issued token loses the site immediately.
+  if (await isSiteSuspendedForIntegration(client.id, link.siteId)) throw forbidden('SITE_SUSPENDED', 'The site is suspended by the integration');
   if (!(await hasFeature(tenant.organizationId, 'inventory'))) throw forbidden('MODULE_NOT_ENTITLED', 'inventory module is not enabled');
   const permissions = new Set<import('../permissions/inventoryPermissions.js').InventoryPermission>(['inventory.read']);
   if (svc.scopes.includes('stock.cost.read')) permissions.add('inventory.cost.read');
@@ -544,7 +617,9 @@ async function resolveFeedScope(req: IntReq): Promise<{
       orgId = tenant.organizationId;
       if (!(await hasFeature(orgId, 'inventory'))) throw forbidden('MODULE_NOT_ENTITLED', 'inventory module is not enabled');
       const siteLinks = await prisma.integrationSiteLink.findMany({ where: { integrationId: client.id, tenantLinkId: tenant.id, siteId: { in: user.service.siteIds } } });
-      allowedSiteLinks = siteLinks;
+      // Sites NoraMedi suspended drop out of the readable set (answered like an unlinked site: no existence oracle).
+      const suspended = await suspendedSiteIds(client.id, siteLinks.map((l) => l.siteId));
+      allowedSiteLinks = siteLinks.filter((l) => !suspended.has(l.siteId));
       const cost = user.service.scopes.includes('stock.cost.read');
       canCostAt = () => cost;
     } else {
@@ -565,7 +640,8 @@ async function resolveFeedScope(req: IntReq): Promise<{
 
       const siteLinks = await prisma.integrationSiteLink.findMany({ where: { integrationId: client.id, tenantLinkId: tenant.id } });
       const reach = new Map((await accessibleSites(user, orgId)).map((s) => [s.siteId, s.role]));
-      allowedSiteLinks = siteLinks.filter((l) => reach.has(l.siteId) && inventoryPermissionsForRole(reach.get(l.siteId)!).has('inventory.read'));
+      const suspended = await suspendedSiteIds(client.id, siteLinks.map((l) => l.siteId));
+      allowedSiteLinks = siteLinks.filter((l) => !suspended.has(l.siteId) && reach.has(l.siteId) && inventoryPermissionsForRole(reach.get(l.siteId)!).has('inventory.read'));
       canCostAt = (siteId) => inventoryPermissionsForRole(reach.get(siteId)!).has('inventory.cost.read');
     }
   return { orgId, allowedSiteLinks, canCostAt };

@@ -25,6 +25,7 @@ import { SERVICE_EMAIL_DOMAIN } from '../platform/helpers.js';
 import { sha256 } from '../lib/crypto.js';
 import { verifyServiceAssertion } from './assertions.js';
 import { resolveActiveTenantLink } from './federation.js';
+import { suspendedSiteIds } from './remoteState.js';
 
 export type ServiceResolution = {
   client: IntegrationClient;
@@ -87,6 +88,8 @@ export async function authenticateServiceAssertion(token: string): Promise<Servi
   if (siteLinks.length !== externalSites.length) throw forbidden('SITE_NOT_LINKED', 'A site is not linked to this integration');
   const byExternal = new Map(siteLinks.map((l) => [l.externalSiteId, l.siteId]));
   const siteIds = externalSites.map((e) => byExternal.get(e)!);
+  // NoraMedi-managed site state (contract 1.4.0): NoraMedi asserts one clinic per exchange; a suspended one gets no token.
+  if ((await suspendedSiteIds(client.id, siteIds)).size > 0) throw forbidden('SITE_SUSPENDED', 'The site is suspended by the integration');
 
   if (client.kind === 'NORAMEDI' && client.scopes.length === 0) logger.warn({ integrationId: client.id }, 'NORAMEDI integration client has empty scopes (legacy: full service scope set); set explicit scopes');
   const scopes = grantedServiceScopes(client, claims.scopes);

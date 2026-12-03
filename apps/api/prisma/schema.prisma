@@ -437,6 +437,8 @@ model IntegrationClient {
   siteLinks   IntegrationSiteLink[]
   identities  ExternalIdentity[]
   serviceUsers IntegrationServiceUser[]
+  remoteStates IntegrationRemoteState[]
+  migrationRuns MigrationImportRun[]
 }
 
 model IntegrationKey {
@@ -518,6 +520,7 @@ model ExternalIdentity {
 
   @@unique([integrationId, externalSubject])
   @@index([userId])
+  @@index([integrationId, userId])
 }
 
 /// One row per accepted assertion `jti` (replay protection), pruned after expiry.
@@ -1186,4 +1189,63 @@ model FreeTextOwnership {
 
   @@id([rowId, column, tableName])
   @@index([siteId, rowId])
+}
+
+/// NoraMedi-managed access state (contract 1.4.0): NoraMedi's decision whether ITS clinic (SITE) / ITS user (SUBJECT) may use NoraStock
+/// through this integration. Scoped to the integration, ordered by `version`, enforced on every request. Never touches the NoraStock
+/// owner's link status, organization status, subscriptions, native memberships/sessions or API keys.
+model IntegrationRemoteState {
+  id                     String            @id @default(uuid())
+  integrationId          String
+  integration            IntegrationClient @relation(fields: [integrationId], references: [id])
+  /// SITE | SUBJECT
+  kind                   String
+  /// SITE: externalSiteId (NoraMedi clinic id). SUBJECT: externalSubject (NoraMedi user id).
+  externalRef            String
+  /// SITE: the externalOrganizationId the site belongs to (bound on first write, mismatch refused). SUBJECT: null.
+  externalOrganizationId String?
+  /// SITE: ACTIVE | SUSPENDED. SUBJECT: ACTIVE | DISABLED.
+  state                  String
+  version                Int
+  reasonCode             String
+  createdAt              DateTime          @default(now())
+  updatedAt              DateTime          @updatedAt
+
+  @@unique([integrationId, kind, externalRef])
+  @@index([integrationId, externalOrganizationId])
+}
+
+/// Durable record of a CLEAN NoraMedi -> NoraStock bulk import (written by scripts/migration inside the import transaction). The signed
+/// attestation endpoint serves it so NoraMedi can verify cutover evidence mechanically.
+model MigrationImportRun {
+  id                       String            @id @default(uuid())
+  integrationId            String
+  integration              IntegrationClient @relation(fields: [integrationId], references: [id])
+  tenantLinkId             String
+  organizationId           String
+  /// NoraMedi organization id (manifest.organizationId).
+  externalOrganizationId   String
+  manifestSha256           String
+  formatVersion            Int
+  exporterVersion          String
+  exportedAt               DateTime
+  sourceSnapshot           String?
+  sourceDatabaseNameSha256 String?
+  /// Latest applied NoraStock migration name at import time.
+  targetSchemaMigration    String
+  /// pre-live | post-live
+  reconcileMode            String
+  /// Number of reconciliation checks evaluated (all passed).
+  reconcileChecks          Int
+  /// [{ externalSiteId, siteId, tables: { <probe table>: { rows, idsSha256 } } }]
+  clinics                  Json
+  /// COMPLETED | REVOKED
+  status                   String            @default("COMPLETED")
+  revokedAt                DateTime?
+  /// DATA_ERROR | RE_MIGRATION_REQUIRED | OPERATOR_REQUEST | SUPERSEDED
+  revokedReason            String?
+  importedAt               DateTime          @default(now())
+
+  @@unique([integrationId, manifestSha256])
+  @@index([integrationId, externalOrganizationId, importedAt])
 }
