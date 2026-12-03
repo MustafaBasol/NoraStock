@@ -5,8 +5,11 @@ Durum: HAZIRLIK. Üretim VPS'inde hiçbir değişiklik, deploy, migrasyon, resta
 
 ## 1. Karar özeti
 
-**Verdict: KOŞULLU GO.** CPU, disk ve PostgreSQL bağlantı kapasitesi yeterli; **bellek (RAM/swap) tek gerçek risk**.
-Aşağıdaki ön koşullar (bkz. §9) kapanmadan üretim yürütmesi önerilmez.
+**Verdict: KOŞULLU GO — 8 GB koşullarla yeterli; 16 GB yükseltme ön koşul DEĞİL.** CPU, disk ve PostgreSQL bağlantı kapasitesi yeterli.
+Salt-okunur kanıt (ayrıntı: [prod-capacity-evidence-2026-12-03.md](./prod-capacity-evidence-2026-12-03.md)): swap doluluğu **soğuk sayfa**,
+aktif baskı değil (si/so = 0, pswpin/pswpout 65 sn'de değişmedi, PSI memory ~0, 60 günde OOM yok); swap'ın 1.16 GB'ı boştaki
+`noramedi-stt` konteynerine ait. 9 günlük sar geçmişinde en düşük MemAvailable 4.71 GB, en yüksek yük 0.97/6 vCPU.
+Koşullar §9'dadır; 16 GB'a geçiş yalnız §9.1 tetikleyicileri gerçekleşirse önerilir.
 
 ## 2. Ölçümler
 
@@ -16,10 +19,10 @@ Aşağıdaki ön koşullar (bkz. §9) kapanmadan üretim yürütmesi önerilmez.
 |---|---|---|
 | CPU | 6 vCPU (Xeon E5-2680 v4), load 0.18/0.27/0.28 (72 gün uptime) | bol boşluk |
 | RAM | 7.9 GB toplam; kullanılan 3.0 GB; cache 5.2 GB; available 4.9 GB | dar |
-| Swap | 2 GB, **1.7 GB dolu (%85)** | geçmişte bellek baskısı var; PSI memory şu an 0 |
+| Swap | 2 GB, **1.7–1.85 GB dolu (%85–92)** | soğuk sayfa: si/so 0, PSI ~0, OOM yok; 1.16 GB `noramedi-stt`, ~0.39 GB node |
 | Disk | `/` 76 GB, 39 GB kullanılan, **34 GB boş** | yeterli |
 | PostgreSQL (NoraMedi) | 16/main, `max_connections=100`, 20 aktif, `shared_buffers=128MB`, toplam DB 4.7 GB | |
-| Süreçler (RSS) | api 907 MB, worker 514 MB, govDispatchWorker 307 MB, ~240 MB'lık idle PG backend'leri, 3 docker konteyneri (realdata/migration rehearsal, stt) | rehearsal konteynerleri kalıcı RAM yiyor mu: kontrol edilmeli |
+| Süreçler (RSS) | api 907 MB, worker 514 MB, govDispatchWorker 307 MB, ~240 MB'lık idle PG backend'leri, 3 docker konteyneri (realdata/migration rehearsal, stt) | rehearsal konteynerleri 7–10 MiB RAM (RAM kazancı yok; ~2.2 GB disk) |
 | Dinleyen | 0.0.0.0: 2210 (ssh), 80, 443; 127.0.0.1: 5000, 5432, 55432, 6379, 8090 | |
 
 **NoraStock staging (gerçek, `noramedi-ci`, 175 org / 225 bağlantı, 2026-12-03 anlık):**
@@ -35,10 +38,10 @@ NOT: gerçek yük/performans ölçümü NORASTOCK-011 staging kabulünde (henüz
 | PostgreSQL (ayrı cluster) | 250–350 MB | 900 MB | slice içinde |
 | api | 90–150 MB | 512 MB | 1.0 |
 | worker | 100–150 MB | 384 MB | 0.5 |
-| web (nginx) | 5 MB | 64 MB | 0.25 |
+| proxy (özel mTLS nginx; üretimde `web` YOK) | 5–8 MB | 64 MB | 0.25 |
 | **Toplam** | **~0.5–0.7 GB** | **slice MemoryMax 2.0 GB** | slice 2.5 vCPU |
 
-Disk: imajlar ~1 GB (api 823 MB + web 77 MB), DB 0.3→~2 GB ilk yıl (append-only ledger + audit), WAL/yedek yerel repo ~3–5 GB. 34 GB boşluk yeterli;
+Disk: imajlar ~0.9 GB (api 823 MB + proxy 74 MB), DB 0.3→~2 GB ilk yıl (append-only ledger + audit), WAL/yedek yerel repo ~3–5 GB. 34 GB boşluk yeterli;
 büyüme alarmı: `/` > %75.
 
 ## 4. Mimari (bağımsızlık gereksinimleri → karşılık)
@@ -119,7 +122,12 @@ Mevcut SIEM/probe (VPS1 agent → `ci` collector) kapsamına eklenecek: `norasto
 - Ortak arıza noktaları (VPS çökmesi, disk dolması, ağ): izolasyon yok; azaltma = disk alarmı, ayrı yedek repo, ileride ayrı VPS.
 
 ## 9. Üretim yürütmesi için ön koşullar (hepsi karşılanmalı, ayrı yetki gerekir)
-1. **Bellek:** (a) kullanılmayan rehearsal konteynerleri (`noramedi-realdata-rehearsal`, `noramedi-migration-rehearsal`) sahibin onayıyla durdurulmalı **veya** (b) RAM 16 GB'a yükseltilmeli; swap kullanımı < %50'ye inmeli (şu an %85). Aksi halde NoraStock'un ~0.6 GB'ı swap thrash riskini artırır. Öneri: (b).
+1. **Bellek (8 GB, koşullu):** (a) `norastock.slice` MemoryMax 2000M / MemoryHigh 1800M / MemorySwapMax 0 ve OOMScoreAdjust>0 kurulu
+   (cgroup v2 + docker `systemd` sürücüsü üretimde doğrulandı; slice altına yerleşim `systemd-cgls -u norastock.slice` ile kurulumda kanıtlanmalı);
+   (b) üretim VPS'inde derleme yok (imajlar CI'da, `docker load`); (c) NoraStock dağıtımı/migrate 02:30–04:20 yedek penceresi ve NoraMedi
+   dağıtımıyla çakışmaz; (d) devreye alma sonrası 7 gün sar gözlemi. **16 GB tetikleyicileri:** MemAvailable sürekli < 1.5 GB, pswpin sürekli
+   > 10 sayfa/sn, PSI memory some avg60 > %5 veya herhangi bir OOM. (e) Sahip kararı (önerilir, zorunlu değil): boştaki `noramedi-stt`'nin
+   1.16 GB swap'ı ve swap'ın %90+ doluluğu — swap tamponu ~200 MB.
 2. Staging perf (NORASTOCK-011) sonucu: p95 ve RSS yük altında bu belgenin §3 tahminini doğrulamalı.
 3. Özel-yalnızca profilin (alan adı/DNS/Let's Encrypt yok, iç CA, `stock.noramedi.internal:18443`, mTLS) sahibi onayı; iç CA anahtarının saklama yeri kararı.
 4. pgBackRest `norastock` stanza + ilk full + izole PITR restore kanıtı.
@@ -152,7 +160,7 @@ Mevcut SIEM/probe (VPS1 agent → `ci` collector) kapsamına eklenecek: `norasto
 **E. Taşıma (ayrı VPS):** bkz. §4 "Gelecekteki taşınabilirlik".
 
 ## 11. Açık sahip kararları
-1. RAM yükseltme (16 GB) mi, rehearsal konteynerlerini durdurma mı?
+1. (Güncellendi) 16 GB ön koşul değil; §9.1 tetikleyicilerinde değerlendirilir. Rehearsal konteynerleri RAM kazandırmaz (7–10 MiB); disk temizliği (~2.2 GB + 1.5 GB verify DB + 3.8 GB restore-test dizini) ve `noramedi-stt` swap'ı sahip kararıdır.
 2. (Kapandı) Alan adı/DNS gerekmez: özel-yalnızca profil, `stock.noramedi.internal`.
 3. Ayrı PG cluster (önerilen) vs. mevcut cluster'da ayrı veritabanı (daha az RAM, ama PITR/arıza izolasyonu zayıf; bu belge önermez).
 4. Üretim yürütme yetkisi ve değişiklik penceresi.
