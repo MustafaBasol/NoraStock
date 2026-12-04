@@ -147,6 +147,7 @@ Mevcut SIEM/probe (VPS1 agent → `ci` collector) kapsamına eklenecek: `norasto
 5. Egress firewall üretim eşleniği hazır ve test edilmiş.
 6. Konsolide NoraMedi dağıtımı **STAGING ORDER**'ına uymalı: önce NoraStock, import `--apply`, `NORASTOCK_WEBHOOK_SECRET`, cutover evidence kaydı, sonra NoraMedi; aksi halde başlangıç reddedilir (`norastock-011-state`).
 7. Sahip yetkisi (açık, yazılı): "NoraStock üretim co-hosting yürüt".
+8. **NORASTOCK-012 tamamlanmış olmalı** (süresi dolmuş SERVICE oturum temizliği + audit saklama; bkz. §12.7). G8 (gerçek reboot provası), gerçek hostta firewall ve üretim sertifika rotasyonu kapıları da kapanmalıdır (§12.3).
 
 ## 10. Runbook (YÜRÜTÜLMEDİ — yalnızca onaydan sonra)
 
@@ -162,7 +163,7 @@ Mevcut SIEM/probe (VPS1 agent → `ci` collector) kapsamına eklenecek: `norasto
 7. `systemctl enable --now norastock-stack norastock-stack-watchdog.timer` (unit dosyaları: `norastock-stack-watchdog.{service,timer}`, betik `stack-watchdog.sh`); migrate başarılı olmalı; `/readyz`, `deploy/smoke.sh`; ilk platform admin yalnız sahibin onayladığı girdiyle.
 8. NoraMedi tarafı (ayrı yetki): `NORASTOCK_*` env, STAGING ORDER adımları, flag açma — kademeli, tek klinik pilot.
 
-**C. Doğrulama:** smoke, RSS/slice `memory.events`, PG bağlantı sayısı (cluster ≤ 40), NoraMedi api/worker p95 ve swap'ın artmadığı (öncesi/sonrası 24 sa), outbox/dead-letter.
+**C. Doğrulama:** smoke, RSS/slice `memory.events`, PG bağlantı sayısı (cluster ≤ 30 sert üst sınır, beklenen ≤ 20; bkz. §12.2), NoraMedi api/worker p95 ve swap'ın artmadığı (öncesi/sonrası 24 sa), outbox/dead-letter.
 
 **D. Rollback:**
 - Uygulama: `NORASTOCK_IMAGE_TAG=<önceki>` + `systemctl restart norastock-stack` (expand-only migrasyonda).
@@ -177,3 +178,84 @@ Mevcut SIEM/probe (VPS1 agent → `ci` collector) kapsamına eklenecek: `norasto
 2. (Kapandı) Alan adı/DNS gerekmez: özel-yalnızca profil, `stock.noramedi.internal`.
 3. Ayrı PG cluster (önerilen) vs. mevcut cluster'da ayrı veritabanı (daha az RAM, ama PITR/arıza izolasyonu zayıf; bu belge önermez).
 4. Üretim yürütme yetkisi ve değişiklik penceresi.
+
+## 12. NORASTOCK-011 ek: onaylı ilk üretim boyutlandırması, release sırası, açık kapılar (2026-12-04)
+
+Durum: HAZIRLIK, üretimde hiçbir şey yürütülmedi. Bu bölümdeki her MUTATING adım "ayrı, açık sahip yetkisi" gerektirir. Bu bölüm §3, §9.2 ve §10'un güncel hâlini
+tamamlar; çelişen yerlerde **bu bölüm geçerlidir**.
+
+### 12.1 Sahip onaylı mimari (özet)
+Mevcut NoraMedi üretim VPS'i; yeni VPS/alan adı yok; NoraStock API/frontend/auth internete AÇIK DEĞİL; iç CA + mTLS; yalnızca NoraMedi -> NoraStock (özel);
+NoraStock için ayrı PostgreSQL cluster'ı ve kendi yedek/PITR'i (§6); ayrı klinik girişi yok, tarayıcılar NoraStock'a doğrudan gitmez (yalnızca NoraMedi BFF).
+İç ad `stock.noramedi.internal`: `/etc/hosts` sabitlemesi + iç CA sertifikasındaki SAN yeterlidir (altyapı raporu bölüm 7; kapı G6). Ayrıntı §4A-B.
+
+### 12.2 Onaylı ilk üretim boyutlandırması
+Ölçüm tabanı: staging'de 200 klinik. **Binlerce klinik = yalnızca ekstrapolasyon, gösterilmedi.** Mevcut 8 GB VPS koşullu kabul edilir; şimdi RAM yükseltmesi YOK
+(16 GB tetikleyicileri §9.1'deki gibi kalır).
+
+| Parametre | Onaylı değer | Not |
+|---|---|---|
+| `NORASTOCK_SYNC_CONCURRENCY` (NoraMedi worker env) | **2** | koddaki varsayılan 4 (en çok 16); **8 kullanılmaz**; altyapı raporu G9'daki "4" bu değerle değiştirildi |
+| NoraStock api DB havuzu (`NS_API_DB_POOL` -> `DB_POOL_MAX`) | 10 | `prod.env.example` ile aynı |
+| NoraStock worker DB havuzu (`NS_WORKER_DB_POOL`) | 4 | aynı |
+| PostgreSQL `max_connections` | 30 | `postgresql.norastock.conf` ile aynı; api 10 + worker 4 + migrate 2 + operatör 4 = 20 beklenen |
+| `shared_buffers` / `work_mem` | 128MB / 4MB | aynı dosya; yukarıdaki bellek toplamı (§4C) bu değerlere göre hesaplanmıştır |
+| Cold-start sync ve tek seferlik import'lar | `norastock.slice` toplam limitleri İÇİNDE | `--cgroup-parent norastock.slice` + açık `--memory` zorunlu (12.5) |
+
+Düzeltilen çelişkiler: (a) §10.C "PG bağlantı sayısı (cluster <= 40)" -> **<= 30 (sert üst sınır), beklenen <= 20**; (b) altyapı raporu G9 `NORASTOCK_SYNC_CONCURRENCY` "4" -> **2**;
+(c) §2/§9.2 "gerçek yük ölçümü yapılmadı" ifadesi, sahibin onayladığı 200 klinik staging ölçümüyle aşılmıştır; ölçüm kanıtı operatör arşivindeki NORASTOCK-011 staging raporundadır (`staging-private-perf-011.md`; staging host ayrıntıları içerdiği için bu herkese açık depoya konmadı).
+
+### 12.3 Kanıt durumu ve açık altyapı kapıları
+- İzole altyapı doğrulaması (2026-12-03): kapılar G1-G9 ve F1-F4 düzeltmeleri `infra-isolated-verify-011.md` içindedir; **burada tekrarlanmaz**. Üretimde hâlâ açık: G8 (gerçek VPS'te
+  gerçek reboot provası, bogus-IP negatif testi dahil), gerçek hostta firewall uygulaması (G4), üretimde sertifika rotasyonu (G5), gerçek VPS çekirdeği/iptables karışımı, gerçek public-IP hairpin.
+- `systemctl restart postgresql@16-norastock` `norastock-stack`'i yeniden başlatır (Requires); `systemctl stop norastock-network` PG'yi durdurur. Pencere planına yazılmalıdır.
+
+### 12.4 Güvenli release sırası (staging'de kanıtlandı)
+Sıra değiştirilmez; her MUTATING adımdan önce yedek ve doğrulama kapısı. Ayrıntılı komutlar: `docs/migration/cutover-runbook.md` §18 ve `docs/migration/rebaseline.md` §8.
+
+1. NoraStock deploy (önce) -> 2. org başına import / re-baseline -> 3. NoraMedi **integration** release -> 4. `norastockCutoverEvidence record` (+ `--rebaseline`) ->
+5. `verify --all` (tüm bağlantılar VALID) -> 6. konsolide NoraMedi release (başlangıç koruması) -> 7. tarayıcı kabulü.
+
+**Başlangıç koruması:** konsolide NoraMedi, eski envanteri olan yönetilen kliniğin geçerli cutover kanıtı (MIGRATED_RECONCILED / MIGRATED_REBASELINED) yoksa **başlamayı reddeder**.
+Asla atlatılmaz (`NORASTOCK_POST_CUTOVER` ile bile); kurtarma = doğrulanmış integration release'ine dönüş.
+**Fix-forward sınırı:** konsolide release eski envanter kodunu kaldırdıktan sonra geri dönüş = önceki release + DB restore, yalnızca sahip onayıyla.
+
+### 12.5 Cold-start sync ve tek seferlik import: slice içinde çalıştırma
+Sync motoru NoraMedi worker/API sürecinde çalışır (NoraStock slice'ının DIŞINDA; yalnızca concurrency ile sınırlı). NoraStock tarafı yalnızca sayfaları sunar (slice içinde).
+Operatörün hostta başlattığı NoraStock import/re-baseline araçları slice dışında kalır; bu yüzden:
+
+READ-ONLY doğrulama kapısı (MUTATING adımdan önce hepsi geçmeli):
+```bash
+docker info | grep -E 'Cgroup (Driver|Version)'                 # systemd / 2
+systemctl show norastock.slice -p MemoryMax -p MemoryHigh -p MemorySwapMax -p CPUQuotaPerSecUSec
+systemctl is-active norastock-stack postgresql@16-norastock norastock-egress-fw
+cat /sys/fs/cgroup/norastock.slice/memory.current /sys/fs/cgroup/norastock.slice/memory.events
+free -m; vmstat 5 3                                              # swap si/so = 0 olmalı
+sudo -u postgres psql -p 5433 -Atc "SELECT count(*) FROM pg_stat_activity"   # <= 20 beklenir, sert üst sınır 30
+df -h /                                                          # < %75
+```
+MUTATING (yalnızca yetkiyle, backup penceresi 02:30-04:20 ve NoraMedi deploy'u dışında; slice yedek payı 1860M olduğundan `migrate` penceresinde ÇALIŞTIRMA):
+```bash
+# yedek sonrası; imaj etiketi/yol: doğrulanacak (scripts/migration imajda mı?)
+docker run --rm --network norastock_nsnet --cgroup-parent norastock.slice --memory 512m --cpus 1 \
+  --env-file /etc/norastock/prod.env norastock-api:<tag> <tek seferlik komut>
+```
+NoraMedi tarafı (ayrı yetki): `NORASTOCK_SYNC_CONCURRENCY=2` ile ilk filo geçişi; izleme: `memory.current`/`memory.events`, PG bağlantıları (<= 30), NoraMedi worker RSS/CPU, swap artmamalı.
+Sentetik yük testi bu iş istasyonunda/üretimde çalıştırılmaz; yalnızca açık onayla staging'de.
+
+### 12.6 NoraMedi dışa aktarma rolü (tarihsel mod)
+`norastock_export_ro` (NoraMedi deposu `scripts/norastock-export/export-role.sql` + `export-role-gap.sql`): 13 envanter tablosunda tablo düzeyi SELECT; Organization, Clinic, User, UserClinic,
+Patient(id, organizationId, isAnonymized), NorastockClinicLink(clinicId, managedSince) ve reçete tablolarında sütun düzeyi SELECT; yazma/DDL/varsayılan yetki yok;
+`default_transaction_read_only=on`. **RLS yok:** rol bu tabloların TÜM organizasyon satırlarını okur; azaltma operasyoneldir (operatör çalıştırır, tarihsel mod için geri yüklenmiş kopya, giriş yalnızca pencerede).
+Staging bulgusu: elle kurulan staging rolü 456/473 tabloda SELECT'e sahipti (aşırı yetkili) ve gap yolunun gerektirdiği `NorastockClinicLink`'i içermiyordu; **üretimde `export-role.sql` kullanılmalıdır**, staging rolü kopyalanmaz.
+Dışa aktarıcı veri okumadan önce fail-closed ön kontrol çalıştırır; READ-ONLY elle kontrol: `tsx scripts/norastock-export/export.ts --preflight-only --i-understand-this-is-read-only [--gap-source-url <url>]`.
+Üretimde rol vermek açık sahip yetkisi gerektirir.
+
+### 12.7 NORASTOCK-012: ZORUNLU üretim engelleyicisi
+Süresi dolmuş SERVICE `AuthSession` satırları hiç temizlenmiyor (staging'de ~133k satır) ve 225 bağlantıda ~2.700 audit satırı/saat üretiliyor (~65k/gün her biri; ~100-190 MB/gün,
+3-6 GB/ay + WAL/yedek büyümesi). **NORASTOCK-012 tamamlanmadan üretim yürütmesi YAPILMAZ.** Gereksinimler:
+- süresi dolmuş servis oturumu yaşam döngüsü + sınırlı (batch) temizlik; uyumlu yerlerde güvenli token yeniden kullanımı; anında iptal korunur;
+- audit olay sınıflandırması + operasyonel audit saklama süresi (iş/güvenlik audit'i korunur);
+- DB büyüme izlemesi, indeksler, temizlik metrikleri;
+- PostgreSQL entegrasyon testleri ve temsilî ölçek doğrulaması.
+Bu madde kapanana kadar §9'a (yukarıdaki 7 ön koşul) 8. koşul olarak eklenmiştir; §3'teki "DB 0.3 -> ~2 GB ilk yıl" tahmini bu büyümeyi İÇERMEZ.

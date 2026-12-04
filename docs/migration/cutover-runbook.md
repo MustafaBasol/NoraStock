@@ -572,3 +572,45 @@ higher one, that target is then stuck at the posted state. Rows are confined to 
 operator SQL on the NoraStock database, audited by a ticket, e.g.
 `UPDATE "IntegrationRemoteState" SET "version" = <NoraMedi's current lifecycleVersion>, "state" = '<ACTIVE|SUSPENDED>', "reasonCode" = 'operator' WHERE "integrationId" = '<id>' AND "kind" = 'SITE' AND "externalRef" = '<clinic id>';`
 (3) let NoraMedi's reconciliation (`GET /state` compare) confirm. Never lower a version without rotating the key first.
+
+## 18. NORASTOCK-011 production release sequence (staging-proven order; NOT executed in production)
+
+Production execution always requires separate explicit owner authorization, with a verified backup before every mutating step. Infra prerequisites (gates G1-G9, G8 real reboot rehearsal,
+firewall on the real host, certificate rotation) are listed in `docs/operations/production-cohosting-feasibility-tr.md` section 12.3 and the infrastructure report; not repeated here.
+**NORASTOCK-012 (service-session lifecycle and audit retention) is a mandatory production blocker**: see that document section 12.7.
+
+| # | Step | Mutating? | Verification gate before the next step |
+|---|---|---|---|
+| 1 | NoraStock deploy (migrations include `20261214100000_migration_rebaseline_run`, `20261215100000_migration_rebaseline_gap`) | yes | `/readyz` 200 through the mTLS proxy; migrations at head; slice limits intact |
+| 2 | Per organization: import (`import.ts --apply`) or re-baseline (`rebaseline.md` section 8) | yes | run record / `MigrationRebaselineRun` present; reconciliation CLEAN or `ok: true`; business-table fingerprint unchanged for re-baseline |
+| 3 | NoraMedi **integration** release (legacy inventory code still present) | yes | health; no startup refusal |
+| 4 | `norastockCutoverEvidence record` per clinic (+ `--rebaseline` for re-baselined organizations) | yes | `show --clinic <id>` reports VALID evidence |
+| 5 | `norastockCutoverEvidence verify --all --dry-run`, then `--apply` only if the dry run shows no unexpected revocation | `--apply` yes | every managed link VALID, `refused` = 0 |
+| 6 | Consolidated NoraMedi release (startup guard) | yes | starts; guard lists no clinic; a refusal is never bypassed |
+| 7 | Browser acceptance through NoraMedi (browsers never call NoraStock directly) | no | per-role UX smoke, section 10 watch list |
+
+Commands (NoraMedi checkout, `server/`):
+```bash
+# READ-ONLY gate before step 4/5
+npx tsx src/scripts/norastockCutoverEvidence.ts show --clinic <clinicId>
+npx tsx src/scripts/norastockCutoverEvidence.ts verify --all --operator <name> --dry-run
+```
+```bash
+# MUTATING (step 4, per clinic; add --rebaseline for re-baselined organizations; refusal exits 1 with a typed code, there is no force flag)
+npx tsx src/scripts/norastockCutoverEvidence.ts record --clinic <clinicId> --operator <name> [--run <runId>]
+npx tsx src/scripts/norastockCutoverEvidence.ts record --rebaseline --clinic <clinicId> --operator <name> [--run <rebaselineRunId>]
+# MUTATING (step 5, only after the dry run above is reviewed)
+npx tsx src/scripts/norastockCutoverEvidence.ts verify --all --operator <name> --apply
+```
+NoraMedi records `MIGRATED_RECONCILED` / `MIGRATED_REBASELINED` only from a NoraStock-signed attestation (`GET /api/integration/v1/migrations/attestation` and `.../rebaseline-attestation`).
+
+**Startup guard.** The consolidated NoraMedi refuses to start when a managed clinic with local legacy inventory has no valid cutover evidence. Never bypass it (no flag, no `NORASTOCK_POST_CUTOVER` workaround);
+recovery = return to the verified integration release, then fix the evidence.
+
+**Fix-forward limitation.** After the consolidated release removes the legacy inventory code, section 9 rollback B/C no longer applies as written: rollback = previous release + database restore, only with explicit owner approval
+(backup pairing, section 16.2).
+
+**Re-baselined organizations, one fact for operators.** If a re-baseline dry run is refused with `REBASELINE_LEDGER_MISMATCH` on `lastEventAt` for a custody record that has a RECALL event, check that the NoraStock build contains the verifier fix `d0ff2b1`
+(the recall route writes only the RECALL event and never updates the custody record). Details: `rebaseline.md` section 5.
+
+**Sizing during the sync/import phases.** `NORASTOCK_SYNC_CONCURRENCY=2` (not 8); one-shot NoraStock imports run inside `norastock.slice` limits (`--cgroup-parent norastock.slice --memory ...`); see the co-hosting document section 12.2/12.5.

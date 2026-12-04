@@ -38,3 +38,20 @@ A restored database already contains `_prisma_migrations`, so the `migrate` job 
 `/readyz` turns green. Restoring a dump taken on an *older* release then deploying a newer image applies the missing
 migrations normally; restoring a *newer* dump under an older image is allowed (readiness accepts a database ahead of
 the image) only if no contract migration is involved (release-management.md).
+
+## Production co-hosting backup, PITR and migration-step backups (NORASTOCK-011; prepared, not executed)
+
+On the NoraMedi VPS NoraStock has its own PostgreSQL cluster (`16/norastock`, port 5433) and its own pgBackRest stanza `norastock` (repo1 local, repo2 off-host); it shares nothing with the NoraMedi stanza.
+Details: `production-cohosting-feasibility-tr.md` section 6 (Turkish). A restore proof (isolated restore on the off-host VPS) is required before production authorization; marker-based PITR proof is still open for NoraMedi and must not be assumed for NoraStock.
+Growth: expired service sessions and operational audit rows currently add ~100-190 MB/day (NORASTOCK-012 blocker); include DB size and WAL/backup volume in the alerts until that item ships.
+
+Before every mutating migration step (NoraStock deploy with migrations, import `--apply`, re-baseline `--apply`, revoke, cutover evidence record, consolidated NoraMedi release) take a paired backup of both sides in the same window
+(cutover-runbook section 16.2) and verify it. READ-ONLY verification, then the gate:
+```bash
+pg_restore --list <norastock dump> > /dev/null && echo NS_DUMP_LISTS_OK
+sha256sum <norastock dump> <noramedi dump>                      # record both with timestamps / PITR targets
+pgbackrest --stanza=norastock info                              # label of the fresh backup; archive-push healthy
+```
+GATE: both backups listed, checksums recorded, `archive-push` healthy. Only then run the MUTATING step. Rolling back after the consolidated NoraMedi release removed the legacy inventory code is
+previous release + database restore only with explicit owner approval; before that release the NoraStock restore is the revert path for an abandoned import (cutover-runbook section 9A).
+After any restore, reconcile in both directions before reopening writes (section 16.2). Production execution always requires separate explicit owner authorization.

@@ -199,3 +199,10 @@ Kosullar:
 5. `max_memory_restart` pm2'de tanimli degil; node surecleri (api 0.8-0.9 GB) buyuyebilir; izleme onerilir.
 
 Kalan belirsizlik: sar 10 dk cozunurluk (kisa sivrilmeler gorunmez), deploy tepe bellegi olculmedi, WAL ~5 GB/gun tahmini dogrulanmadi. Hicbir sey etkinlestirilmedi.
+
+## 14. Addendum 2026-12-04 (NORASTOCK-011): approved design values
+
+The model in section 11 used a conservative NoraStock ceiling of 2.3 GB and a suggested `MemoryHigh` of 1.2-1.5 GB. The approved design is `norastock.slice` MemoryMax 2000M / MemoryHigh 1800M / MemorySwapMax 0
+(see `production-cohosting-feasibility-tr.md` sections 4C and 12.2), i.e. 0.3 GB below the section 11 ceiling; the verdict is unchanged. Approved initial sizing: `NORASTOCK_SYNC_CONCURRENCY=2`, api/worker DB pools 10/4,
+`max_connections=30`, `shared_buffers=128MB`, `work_mem=4MB` (measured on 200 clinics in staging; thousands of clinics is extrapolation, not demonstrated). The `shared_buffers` figure of 160 MB in section 6 is the NoraMedi cluster, not NoraStock's.
+Additional growth not modelled above: NORASTOCK-012 (expired service sessions and operational audit, ~100-190 MB/day) is a mandatory production blocker.

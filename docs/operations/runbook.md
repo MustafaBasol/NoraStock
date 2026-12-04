@@ -83,3 +83,42 @@ Refresh-token reuse automatically revokes all sessions of that user. Manual: `UP
 ## Tenant suspension / closure / purge
 Suspend or reactivate via platform admin. Closure by the OWNER. Purge only after the retention period and written
 approval: `tsx scripts/tenant/purgeOrganization.ts --org <id>` (dry run) then `--confirm <slug>`.
+
+## Production co-hosting operations (NORASTOCK-011; not executed in production)
+
+Applies only to the private-only deployment on the existing NoraMedi VPS (`production-cohosting-feasibility-tr.md`, which is Turkish). Production execution always requires separate explicit owner authorization.
+NoraStock is not public: operators reach it only through the mTLS proxy on `127.0.0.1:18443` (`stock.noramedi.internal`, pinned in `/etc/hosts`).
+
+### Health and resource checks (READ-ONLY)
+```bash
+systemctl is-active norastock-stack postgresql@16-norastock norastock-egress-fw norastock-network
+systemctl status norastock-stack-watchdog.timer norastock-tls-verify.timer --no-pager
+cat /sys/fs/cgroup/norastock.slice/memory.current /sys/fs/cgroup/norastock.slice/memory.events   # oom / high / max counters must stay 0
+sudo -u postgres psql -p 5433 -Atc "SELECT count(*) FROM pg_stat_activity"                        # expected <= 20, hard cap max_connections=30
+sudo -u postgres psql -p 5433 -Atc "SELECT pg_size_pretty(pg_database_size('norastock'))"
+free -m; df -h /                                                                                  # alert: swap growth, / > 75%
+```
+Initial sizing (approved; measured on 200 clinics in staging, thousands of clinics is extrapolation only): `NORASTOCK_SYNC_CONCURRENCY=2` on NoraMedi, api DB pool 10, worker DB pool 4,
+PostgreSQL `max_connections=30`, `shared_buffers=128MB`, `work_mem=4MB`. Do not raise these without recomputing the memory sum in `deploy/prod-cohost/postgresql.norastock.conf` and the 2000M slice budget.
+
+### One-shot operator tools (import, re-baseline, revoke)
+Run them inside the slice limits, never as a bare `node`/`docker run` on the host. GATE first (READ-ONLY): the health block above is clean and no `norastock-stack` start/migrate is in progress.
+```bash
+# MUTATING (needs a verified backup and owner authorization). The api image carries /app/apps/api with scripts/migration and tsx (staging re-baseline 2026-12-04 ran exactly this way), e.g.
+#   <command> = sh -c "cd /app/apps/api && ../../node_modules/.bin/tsx scripts/migration/rebaseline.ts --bundle /rbx/<run> ... --dry-run --json-out /rbout/<file>"
+docker run --rm --network norastock_nsnet --cgroup-parent norastock.slice --memory 512m --cpus 1 --env-file /etc/norastock/prod.env norastock-api:<tag> <command>
+```
+
+### Restarting components (MUTATING)
+`systemctl restart postgresql@16-norastock` also restarts `norastock-stack` (Requires); `systemctl stop norastock-network` stops PostgreSQL. Stopping `norastock-egress-fw` stops the stack but does NOT remove firewall rules
+(removal is manual: `egress-fw.sh --remove`). Never `restart docker.service` or reload the NoraMedi PostgreSQL cluster as part of a NoraStock task.
+
+### Service-session and audit growth (NORASTOCK-012, mandatory production blocker)
+Expired `AuthSession` rows of kind `SERVICE` are not pruned and integration traffic writes ~2,700 audit rows/hour at 225 links (~65k rows/day each; ~100-190 MB/day, 3-6 GB/month plus WAL and backup growth; staging showed ~133k expired sessions).
+Until NORASTOCK-012 ships (expired-session lifecycle with bounded cleanup, audit event classification and operational audit retention that keeps business/security audit, growth monitoring, cleanup metrics, indexes, PostgreSQL integration tests, representative scalability check) production must not be started.
+Growth check (READ-ONLY):
+```sql
+SELECT kind, count(*) FILTER (WHERE "expiresAt" < now()) AS expired, count(*) AS total FROM "AuthSession" GROUP BY kind;
+SELECT pg_size_pretty(pg_total_relation_size('"AuthSession"')) AS auth_session, pg_size_pretty(pg_total_relation_size('"AuditLog"')) AS audit_log;
+```
+Do not hand-delete audit rows: business/security audit is append-only evidence; cleanup is the NORASTOCK-012 job's responsibility.

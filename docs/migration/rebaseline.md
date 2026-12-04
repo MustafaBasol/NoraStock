@@ -152,3 +152,55 @@ that trigger exists and is enabled (`O`/`A`, not disabled or replica-only) and i
 original import. Independent corroboration that remains: id / clinic / item / createdAt / batch from NoraMedi, the A1 counts, the A2 id digest, and
 the stock replay against the independent historical backup. Residual trust assumption: no database superuser disabled the trigger temporarily
 (same assumption as every other database-resident evidence).
+
+## 8. Production execution of a re-baseline (NORASTOCK-011; NOT executed in production)
+
+Production execution always requires separate explicit owner authorization. Commands marked READ-ONLY change nothing; commands marked MUTATING need the preceding gate to pass.
+Reason for organizations whose original bundle is lost: `ORIGINAL_BUNDLE_LOST` (evidence classes `HISTORICAL_BACKUP` / `HISTORICAL_BACKUP_CORROBORATED_GAP`, section 7).
+
+### 8.1 Staging result (2026-12-04; evidence log `staging-rebaseline-011.md`, outside the repository)
+4 organizations COMPLETED in NoraStock: `255f495a`, `310fd766` (`HISTORICAL_BACKUP`) and `748229b5`, `021dbf46` (`HISTORICAL_BACKUP_CORROBORATED_GAP`, 2 gap rows each).
+Business tables were byte-identical before and after (per-table count + md5 in one REPEATABLE READ snapshot); the only churn was `AuthSession`, `IntegrationReplayGuard` and token-exchange audit rows.
+`021dbf46` was first refused (`REBASELINE_LEDGER_MISMATCH`, lastEventAt) until a verifier correction (section 5, "ledger rows are verified by replay", item 6; commit reference in cutover-runbook section 18). Not a data defect.
+Staging finding: the hand-made exporter role was over-privileged and lacked `NorastockClinicLink`; production uses `export-role.sql` (item 5 of section 7), never a copy of the staging role.
+
+### 8.2 Gate A - read-only preconditions on the NoraStock database (all must hold, per organization)
+```sql
+-- READ-ONLY. (AuditLog.action / createdAt, AuthSession.kind / expiresAt as in apps/api/prisma/schema.prisma)
+SELECT tgname, tgenabled FROM pg_trigger WHERE tgrelid = '"InventoryTransaction"'::regclass AND tgname = 'ns_append_only_tx';  -- tgenabled must be 'O' (or 'A')
+SELECT migration_name, finished_at FROM _prisma_migrations WHERE migration_name = '20261129070000_integrity_guards';          -- finished_at must be earlier than every A1 createdAt below
+SELECT "createdAt", metadata FROM "AuditLog" WHERE action = 'migration.noramedi.import' ORDER BY "createdAt";                  -- A1 rows: one per original import
+```
+If the trigger is missing/disabled or the migration finished after the original import, the corroborated-gap class is refused: use `HISTORICAL_BACKUP` only (gap must then be empty) or keep the organization refused.
+Also confirm the migration `20261215100000_migration_rebaseline_gap` is applied (NoraStock deploy comes first).
+
+### 8.3 Gate B - read-only checks before any mutating step
+```bash
+# NoraMedi exporter privileges (fail-closed preflight; exit 1 lists missing/excess privileges)
+tsx scripts/norastock-export/export.ts --preflight-only --i-understand-this-is-read-only [--gap-source-url <live url>]
+# restored historical copy must be a restored backup, never the live database (the exporter refuses a live DB)
+sha256sum <dump>                                   # record as --source-evidence-sha256
+```
+The exporter role needs the production grant first (`export-role.sql`, plus `export-role-gap.sql` for the gap path); granting is itself a MUTATING step on the NoraMedi production database [AUTH],
+with the role login enabled only inside the window and disabled afterwards.
+
+### 8.4 Mutating sequence (per organization, one at a time)
+1. Backups, both sides, same window (cutover-runbook section 16.2): NoraStock `deploy/backup.sh`-equivalent / pgBackRest label + `pg_restore --list` verification; NoraMedi backup + verification. GATE: both backups verified and their ids recorded.
+2. Export on the NoraMedi side (READ ONLY sources; writes only to a new `--out-root`):
+   ```bash
+   tsx scripts/norastock-export/export.ts --baseline-as-of <backup archive time> --source-kind HISTORICAL_BACKUP --source-evidence-sha256 <dump sha256> \
+     [--gap-source-url <live url> --gap-until <original exportedAt ISO>] --out-root <new dir>
+   ```
+   GATE: `SHA256SUMS` verifies; manifest `baseline.evidenceClass` is the expected class; for gap orgs `gap.rows` is as expected (<= 20) and `gap.intervalEnd` equals the A1 `exportedAt`.
+3. Per-organization fingerprint BEFORE (READ-ONLY, one REPEATABLE READ snapshot; per-table count + md5 of the 13 imported tables, excluding `_prisma_migrations`, `MigrationRebaselineRun`, `AuditLog`). Store it.
+4. Dry run (READ-ONLY, writes only the new JSON file):
+   ```bash
+   NORASTOCK_IMPORT_DATABASE_URL=... tsx scripts/migration/rebaseline.ts --bundle <run dir> --issuer <iss> --reason ORIGINAL_BUNDLE_LOST --operator <ref> --dry-run --json-out <new file>
+   ```
+   GATE: exit 0 and `ok: true`. A refused organization stops here: do not widen a bound, do not retry with altered inputs.
+5. MUTATING apply (records one `MigrationRebaselineRun` + one audit row; never writes a business table):
+   ```bash
+   NORASTOCK_IMPORT_DATABASE_URL=... tsx scripts/migration/rebaseline.ts --bundle <run dir> --issuer <iss> --reason ORIGINAL_BUNDLE_LOST --operator <ref> --apply --json-out <new file> [--allow-remote-target]
+   ```
+6. GATE after apply: fingerprint AFTER equals fingerprint BEFORE for the business tables (only `AuthSession` / `IntegrationReplayGuard` / token-exchange audit churn is acceptable); the NoraMedi side then records evidence (cutover-runbook section 18).
+Wrong run: `revoke-run.ts --kind rebaseline --run <id> --reason ...` (section 2, step 7) is MUTATING and needs its own authorization.

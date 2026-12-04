@@ -154,3 +154,25 @@ containers should ALSO be restricted at the network level, because an applicatio
 - Alert on `webhook_ssrf_blocked` log entries and on outbox rows with `lastError LIKE 'ssrf_blocked:%'`.
 
 Never copy NoraMedi production configuration into NoraStock.
+
+## Production co-hosting profile (NORASTOCK-011; prepared, not executed)
+
+The production profile differs from the staging stack above: NoraStock runs on the existing NoraMedi VPS, **private-only** (no public hostname, no public port, no web/frontend service, no public TLS certificate).
+Files: `deploy/prod-cohost/*`; design, evidence and gates: `docs/operations/production-cohosting-feasibility-tr.md` (Turkish). The "public https app URL" and `stock.<domain>` wording earlier in this document applies to staging only.
+
+- Own PostgreSQL cluster (`16/norastock`, port 5433) with its own pgBackRest stanza; services api, worker, private mTLS proxy, one-shot migrate; internal CA; NoraMedi reaches `https://stock.noramedi.internal:18443` (`/etc/hosts` pin + CA SAN); browsers never call NoraStock.
+- Approved initial sizing (measured on 200 clinics in staging; thousands of clinics is extrapolation only, not demonstrated): existing 8 GB VPS conditionally acceptable, no RAM upgrade now;
+  `NORASTOCK_SYNC_CONCURRENCY=2` (not 8, set on NoraMedi); `NS_API_DB_POOL=10` / `NS_WORKER_DB_POOL=4` (`DB_POOL_MAX`); PostgreSQL `max_connections=30`, `shared_buffers=128MB`, `work_mem=4MB`;
+  all of it inside `norastock.slice` (MemoryMax 2000M, swap 0). The "2 vCPU / 8 GB, managed PostgreSQL" remark under "Resource requirements" is a generic starting point, superseded by this profile for production.
+- Cold-start sync and one-shot imports must also fit those limits: `docker run --cgroup-parent norastock.slice --memory <n> ...` (section 12.5 of the co-hosting document).
+- Release order (staging-proven): NoraStock deploy -> import / re-baseline per organization -> NoraMedi integration release -> cutover evidence record -> `verify --all` -> consolidated NoraMedi release -> browser acceptance;
+  backup before each mutating step. Commands and gates: `docs/migration/cutover-runbook.md` section 18, `docs/migration/rebaseline.md` section 8.
+- Production start is blocked until NORASTOCK-012 (service-session cleanup and audit retention) is done and the open infrastructure gates (real reboot rehearsal G8, firewall on the real host, certificate rotation) are closed.
+  Every production step requires separate explicit owner authorization.
+
+Pre-deploy READ-ONLY gate on the host:
+```bash
+docker info | grep -E 'Cgroup (Driver|Version)'                       # systemd / 2
+systemctl show norastock.slice -p MemoryMax -p MemoryHigh -p MemorySwapMax
+free -m; df -h /; docker ps --format '{{.Names}} {{.Status}}'
+```
