@@ -8,6 +8,9 @@
  *     --noramedi-repo /path/to/DisKlinikCRM \
  *     --noramedi-db-url postgresql://user:pw@127.0.0.1:5432/noramedi_migration_src   (NoraMedi schema applied: prisma migrate deploy)
  *     --norastock-db-url postgresql://user:pw@127.0.0.1:5432/norastock_test_migration (NoraStock migrations applied)
+ *     [--noramedi-export-db-url postgresql://ro_role:pw@127.0.0.1:5432/noramedi_migration_src]  (the exporter's read-only role; NoraMedi's exporter
+ *      refuses a superuser / writable DSN in its privilege preflight, so pass a role created from NoraMedi scripts/norastock-export/export-role.sql;
+ *      default: --noramedi-db-url, which only works with an exporter that has no preflight)
  *     [--work-dir <dir>] [--api-port 4430] [--scale 1] [--seed 20261201] [--evidence-out <file.json>] [--skip-adapter]
  *
  * Phases (each recorded in the evidence JSON with timings; any failed phase makes the exit code 1):
@@ -50,13 +53,16 @@ function must(cond: unknown, msg: string): asserts cond { if (!cond) throw new E
 async function main(): Promise<number> {
   const { flags, values } = parseCli(process.argv.slice(2), {
     booleans: ['--skip-adapter', '--keep-api'],
-    strings: ['--noramedi-repo', '--noramedi-db-url', '--norastock-db-url', '--work-dir', '--api-port', '--scale', '--seed', '--evidence-out', '--subject-ref-key'],
+    strings: ['--noramedi-repo', '--noramedi-db-url', '--noramedi-export-db-url', '--norastock-db-url', '--work-dir', '--api-port', '--scale', '--seed', '--evidence-out', '--subject-ref-key'],
   });
   const repo = path.resolve(values.get('--noramedi-repo') ?? '');
   const nmUrl = values.get('--noramedi-db-url') ?? process.env.NORAMEDI_SYNTHETIC_DATABASE_URL ?? '';
   const nsUrl = values.get('--norastock-db-url') ?? process.env.DATABASE_URL ?? '';
   if (!values.get('--noramedi-repo') || !existsSync(path.join(repo, 'scripts/norastock-export/export.ts'))) throw new Error('--noramedi-repo must point to a NoraMedi checkout that contains scripts/norastock-export/export.ts');
   assertDisposable(nmUrl, '--noramedi-db-url');
+  const nmExportUrl = values.get('--noramedi-export-db-url') ?? nmUrl;
+  assertDisposable(nmExportUrl, '--noramedi-export-db-url');
+  if (dbName(nmExportUrl) !== dbName(nmUrl)) throw new Error('--noramedi-export-db-url must point to the same database as --noramedi-db-url');
   assertDisposable(nsUrl, '--norastock-db-url');
   const work = path.resolve(values.get('--work-dir') ?? path.join(API_ROOT, '.e2e-work'));
   rmSync(work, { recursive: true, force: true });
@@ -77,7 +83,7 @@ async function main(): Promise<number> {
   const nsDb = dbName(nsUrl);
 
   const nmEnv = {
-    NORAMEDI_SYNTHETIC_DATABASE_URL: nmUrl, NORAMEDI_EXPORT_DATABASE_URL: nmUrl, NORAMEDI_SCAN_SOURCE_DATABASE_URL: nmUrl,
+    NORAMEDI_SYNTHETIC_DATABASE_URL: nmUrl, NORAMEDI_EXPORT_DATABASE_URL: nmExportUrl, NORAMEDI_SCAN_SOURCE_DATABASE_URL: nmUrl,
     NORASTOCK_E2E_DATABASE_URL: nsUrl, NORASTOCK_BASE_URL: baseUrl, NORASTOCK_SUBJECT_REF_KEY: subjectKey, NORASTOCK_E2E_KEYS_DIR: keysDir,
   };
   const nm = (script: string, args: string[], extra: Record<string, string | undefined> = {}) => runSync(nmTsx, [path.join(repo, script), ...args], { cwd: repo, env: { ...nmEnv, ...extra } });
