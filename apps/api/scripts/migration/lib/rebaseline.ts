@@ -663,7 +663,7 @@ function custodyRecordReplay(prov: Provenance, db: Record<ImportedEntity, Map<st
       const reason = typeof e.reason === 'string' ? e.reason : '';
       const at = Date.parse(String(e.createdAt));
       if (e.type === 'LOCATION_TRANSFER') { qtyReplayable = false; if (st) st.last = at; continue; }
-      if (e.type === 'RECALL') { if (st) st.last = at; continue; }
+      if (e.type === 'RECALL') continue; // routes/inventoryRecall.ts writes the event only: the record (lastEventAt included) is never updated
       if (reason.startsWith('SPLIT_SOURCE:')) { if (st) { st.quantity -= Number(e.quantity); st.last = at; } continue; }
       if (reason.startsWith('SPLIT_DEST:') || (e.type === 'RECEIVE' && !st)) {
         st = { location: String(e.toLocation), custodianUserId: (e.toCustodianUserId ?? null) as string | null, quantity: Number(e.quantity), isActive: !terminal(e.toLocation), last: at };

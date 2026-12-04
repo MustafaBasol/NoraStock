@@ -369,6 +369,39 @@ describe('ledger replay (append-only ledger rows of unaudited paths: verified by
     expect(r.detail).toMatchObject({ entity: 'InventoryCustodyRecord' });
     void r1;
   });
+  /** Native record of the imported batch 0 (RECEIVE into WAREHOUSE) plus an audited recall >5 s later; the recall route writes a RECALL event and never touches the record. */
+  async function recalledRecordScenario(lastEventAtOf: 'receive' | 'recall'): Promise<string> {
+    const base = T0();
+    // a native lot receive (the synthetic bundle has no batches): batch + stock-in of that batch + the item stock it adds
+    const itemId = itemA(0);
+    const batchId = randomUUID();
+    await tgt(`INSERT INTO "InventoryBatch" (id, "siteId", "itemId", "lotNo", quantity, "receivedQuantity", "updatedAt") VALUES ($1,$2,$3,'LOT-R',2,2,now())`, [batchId, siteA(), itemId]);
+    await tgt(`INSERT INTO "InventoryTransaction" (id, "siteId", "itemId", "batchId", type, quantity, "performedById") VALUES ($1,$2,$3,$4,'in',2,$5)`, [randomUUID(), siteA(), itemId, batchId, userId]);
+    await tgt(`UPDATE "InventoryItem" SET "currentStock" = "currentStock" + 2, "updatedAt" = now() WHERE id = $1`, [itemId]);
+    const rec = randomUUID();
+    const received = ts(base, 0);
+    const recalled = ts(base, 160); // 8 s later: outside the 5 s lastEventAt tolerance
+    await tgt(`INSERT INTO "InventoryCustodyRecord" (id, "siteId", "itemId", "batchId", "qrCode", location, quantity, "isActive", "lastEventAt", "createdAt", "updatedAt") VALUES ($1,$2,$3,$4,$5,'WAREHOUSE',2,true,$6,$7,$6)`,
+      [rec, siteA(), itemId, batchId, `qr-${rec}`, lastEventAtOf === 'receive' ? received : recalled, received]);
+    await tgt(`INSERT INTO "InventoryCustodyEvent" (id, "siteId", "custodyRecordId", "itemId", "batchId", type, "fromLocation", "toLocation", quantity, "actorUserId", "createdAt") VALUES ($1,$2,$3,$4,$5,'RECEIVE',NULL,'WAREHOUSE',2,$6,$7)`,
+      [randomUUID(), siteA(), rec, itemId, batchId, userId, received]);
+    await tgt(`INSERT INTO "InventoryCustodyEvent" (id, "siteId", "custodyRecordId", "itemId", "batchId", type, "fromLocation", "toLocation", quantity, reason, "actorUserId", "createdAt") VALUES ($1,$2,$3,$4,$5,'RECALL','WAREHOUSE','WAREHOUSE',2,'R-1',$6,$7)`,
+      [randomUUID(), siteA(), rec, itemId, batchId, userId, recalled]);
+    await tgt(`INSERT INTO "AuditLog" (id, "organizationId", "siteId", "actorUserId", action, "entityType", "entityId", metadata) VALUES ($1,$2,$3,$4,'inventory_recall_registered','InventoryBatch',$5,$6::jsonb)`,
+      [randomUUID(), prov.organizationId, siteA(), userId, batchId, JSON.stringify({ batchIds: [batchId], recallReference: 'R-1' })]);
+    await sleep(1300);
+    return rec;
+  }
+  it('a RECALL event does not move lastEventAt (the recall route never updates the record): a record recalled >5 s after its last event is verified', async () => {
+    await recalledRecordScenario('receive');
+    expect(await run(baselineOf(imported))).toMatchObject({ ok: true, exitCode: 0 });
+  });
+  it('a record whose lastEventAt was moved to the RECALL time (no service writes that) is still REBASELINE_LEDGER_MISMATCH on lastEventAt', async () => {
+    const rec = await recalledRecordScenario('recall');
+    const r = await run(baselineOf(imported));
+    refused(r, 'REBASELINE_LEDGER_MISMATCH', 2);
+    expect(r.detail).toMatchObject({ entity: 'InventoryCustodyRecord', id: rec, field: 'lastEventAt' });
+  });
   it('a stock-in whose stock increment differs from the ledger row is LEDGER_MISMATCH', async () => {
     await tgt(`INSERT INTO "InventoryTransaction" (id, "siteId", "itemId", type, quantity, "performedById") VALUES ($1,$2,$3,'in',4,$4)`, [randomUUID(), siteA(), itemA(0), userId]);
     await tgt(`UPDATE "InventoryItem" SET "currentStock" = "currentStock" + 9, "updatedAt" = now() WHERE id = $1`, [itemA(0)]);
