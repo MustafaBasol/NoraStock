@@ -7,6 +7,7 @@ import type { Request, Response } from 'express';
 import prisma from '../db.js';
 import { config } from '../config.js';
 import { safeEqual } from '../lib/crypto.js';
+import { renderRetentionMetrics } from './retentionMetrics.js';
 
 const counters = new Map<string, number>();
 const durations = new Map<string, { sum: number; count: number }>();
@@ -51,6 +52,7 @@ export async function metricsHandler(req: Request, res: Response): Promise<void>
   } catch {
     lines.push('norastock_db_up 0');
   }
+  lines.push(...(await renderRetentionMetrics()));
   res.setHeader('Content-Type', 'text/plain; version=0.0.4');
   res.send(lines.join('\n') + '\n');
 }

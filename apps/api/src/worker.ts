@@ -10,6 +10,7 @@ const { dispatchOutboxBatch } = await import('./integration/outboxDispatcher.js'
 const { processEmailOutbox } = await import('./platform/emailOutbox.js');
 const { getMailProvider } = await import('./platform/mail.js');
 const { runMaintenance } = await import('./integration/maintenance.js');
+const { runRetention } = await import('./retention/runRetention.js');
 
 // Fail fast on an unusable mail configuration (e.g. log provider in production).
 getMailProvider();
@@ -56,6 +57,15 @@ loop('email', config.OUTBOX_POLL_MS, async () => {
 loop('maintenance', MAINTENANCE_INTERVAL_MS, async () => {
   const r = await runMaintenance();
   if (r.expiredReservations > 0) logger.info(r, 'maintenance');
+});
+
+// NORASTOCK-012: bounded cleanup of expired SERVICE sessions + operational audit retention (lease-protected, multi-worker safe).
+loop('retention', config.RETENTION_INTERVAL_MS, async () => {
+  const r = await runRetention();
+  const s = r.serviceSessions;
+  const a = r.operationalAudit;
+  const touched = ('rowsAffected' in s && s.rowsAffected > 0) || ('rowsAffected' in a && a.rowsAffected > 0);
+  if (touched) logger.info({ serviceSessions: s, operationalAudit: a }, 'retention');
 });
 
 async function shutdown(signal: string) {

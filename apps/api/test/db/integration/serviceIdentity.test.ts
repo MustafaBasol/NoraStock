@@ -51,7 +51,11 @@ describe('service assertion exchange', () => {
     // no password login / refresh possible
     const login = await api().post('/api/v1/auth/login').send({ email: user.email, password: 'x'.repeat(12) });
     expect([400, 401]).toContain(login.status);
-    expect(await prisma.auditLog.count({ where: { action: 'integration.service.token.exchange', actorType: 'INTEGRATION_SERVICE' } })).toBe(2);
+    // NORASTOCK-012: the two exchanges carry different actor references -> two sessions -> two OPERATIONAL events (not protected AuditLog
+    // rows); the service identity creation (once) stays protected evidence.
+    expect(await prisma.operationalAuditEvent.count({ where: { action: 'integration.service.session.established', integrationId: integ.id } })).toBe(2);
+    expect(await prisma.auditLog.count({ where: { action: 'integration.service.token.exchange' } })).toBe(0);
+    expect(await prisma.auditLog.count({ where: { action: 'integration.service.identity.created', actorType: 'INTEGRATION_SERVICE' } })).toBe(1);
   });
 
   it('a human exchange and its DELEGATED flow are unchanged', async () => {

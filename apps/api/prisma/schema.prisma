@@ -238,6 +238,65 @@ model AuthSession {
   revokedAt        DateTime?
 
   @@index([userId, revokedAt])
+  /// NORASTOCK-012: bounded, ordered scan of expired rows per kind (service-session cleanup) and the expired/active gauges.
+  @@index([kind, expiresAt])
+}
+
+/// NORASTOCK-012: HIGH-FREQUENCY TECHNICAL events ("service session established", ~1 per live SERVICE session) kept apart from the
+/// append-only AuditLog. NOT protected evidence: the retention job folds rows older than OPERATIONAL_AUDIT_RETENTION_DAYS into
+/// OperationalAuditRollup (daily counts) and deletes them. Business, security, authorization, migration and cutover audit stays in AuditLog.
+/// No foreign keys on purpose (the tenant purge deletes by organizationId; an event must outlive a revoked link).
+model OperationalAuditEvent {
+  id             String   @id @default(uuid())
+  createdAt      DateTime @default(now())
+  organizationId String
+  siteId         String?
+  integrationId  String
+  actorUserId    String?
+  action         String
+  entityType     String?
+  entityId       String?
+  metadata       Json?
+
+  @@index([createdAt])
+}
+
+/// NORASTOCK-012: daily counts of deleted operational events. Counts only (no actor data, no site ids).
+model OperationalAuditRollup {
+  day            DateTime @db.Date
+  organizationId String
+  integrationId  String
+  action         String
+  eventCount     BigInt
+  firstAt        DateTime
+  lastAt         DateTime
+
+  @@id([day, organizationId, integrationId, action])
+}
+
+/// NORASTOCK-012: one row per retention-job run (lease, outcome, rows). Also the source of the cleanup metrics.
+model RetentionJobRun {
+  id          String    @id @default(uuid())
+  /// service-session-cleanup | operational-audit-retention
+  job         String
+  /// on | dry-run
+  mode        String
+  /// RUNNING | OK | FAILED | INTERRUPTED
+  status      String
+  startedAt   DateTime  @default(now())
+  heartbeatAt DateTime  @default(now())
+  finishedAt  DateTime?
+  batches     Int       @default(0)
+  /// dry-run: rows that WOULD be deleted; on: rows deleted.
+  rowsAffected Int      @default(0)
+  /// operational-audit-retention only: rows folded into the rollup.
+  rowsRolledUp Int      @default(0)
+  /// Eligible backlog still left when the run ended (bounded count, see RETENTION_BACKLOG_CAP).
+  backlogAfter Int?
+  error       String?
+
+  @@index([job, startedAt])
+  @@index([status, heartbeatAt])
 }
 
 model PasswordResetToken {

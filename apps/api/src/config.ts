@@ -86,6 +86,40 @@ const schema = z.object({
    * timing. Unset: 400 in production/development, 0 in test.
    */
   PASSWORD_RESET_MIN_RESPONSE_MS: z.coerce.number().int().min(0).max(5_000).optional(),
+  /**
+   * NORASTOCK-012 service-session lifecycle. Expired SERVICE AuthSession rows (integration background work) are deleted by the
+   * worker in bounded batches. `off` = never delete, `dry-run` = count + record the run but delete nothing, `on` = delete.
+   * Only kind = SERVICE rows bound to an integration and a tenant link are ever eligible; user sessions are never touched.
+   */
+  SERVICE_SESSION_CLEANUP_MODE: z.enum(['on', 'dry-run', 'off']).default('on'),
+  /** An expired SERVICE session is kept this long after `expiresAt` (diagnostics) before it becomes eligible. Must exceed the access-token lifetime. */
+  SERVICE_SESSION_RETENTION_HOURS: z.coerce.number().int().min(1).max(720).default(24),
+  /** Rows deleted per transaction (bounded transaction size, short row locks). */
+  RETENTION_BATCH_SIZE: z.coerce.number().int().min(50).max(10_000).default(1000),
+  /** Upper bound of batches one run may execute (the rest waits for the next run: a backlog never starves the worker). */
+  RETENTION_MAX_BATCHES_PER_RUN: z.coerce.number().int().min(1).max(1000).default(20),
+  /** Interval between retention runs of the worker. */
+  RETENTION_INTERVAL_MS: z.coerce.number().int().min(10_000).max(86_400_000).default(300_000),
+  /** A RUNNING retention run older than this is considered interrupted (crashed worker) and may be taken over. */
+  RETENTION_LEASE_SECONDS: z.coerce.number().int().min(60).max(86_400).default(900),
+  /**
+   * Secure reuse of a live SERVICE session by a later token exchange with IDENTICAL grants (same service identity, link, sites, scopes,
+   * actor reference and signing key). The session's expiry is never extended; revocation and every per-request check still apply.
+   */
+  SERVICE_SESSION_REUSE: z.enum(['on', 'off']).default('on'),
+  /** A session is reused only while at least this many seconds of its lifetime remain (so the caller never receives an almost-dead token). */
+  SERVICE_SESSION_REUSE_MIN_REMAINING_SECONDS: z.coerce.number().int().min(30).max(600).default(180),
+  /**
+   * Retention of OPERATIONAL audit events (high-frequency technical events such as "service session established"). They are NOT
+   * protected evidence: business, security, authorization, migration and cutover audit lives in the append-only AuditLog and is
+   * never deleted by this job. Older events are folded into OperationalAuditRollup (daily counts, no actor data) and deleted.
+   * The period is a product-owner / legal decision; this is the configurable default.
+   */
+  OPERATIONAL_AUDIT_RETENTION_DAYS: z.coerce.number().int().min(1).max(365).default(14),
+  /** off = never delete, dry-run = count + record the run only, on = fold into the rollup and delete. Refused as `off` in production. */
+  OPERATIONAL_AUDIT_RETENTION_MODE: z.enum(['on', 'dry-run', 'off']).default('on'),
+  /** Retention of the daily rollup rows (counts only; no personal data). */
+  OPERATIONAL_AUDIT_ROLLUP_RETENTION_DAYS: z.coerce.number().int().min(30).max(3650).default(730),
   /** Build identity reported by /healthz and /readyz (set by the image: release tag or git SHA). */
   BUILD_VERSION: z.string().max(64).default('dev'),
 });
@@ -117,8 +151,12 @@ export function loadConfig(env: NodeJS.ProcessEnv) {
     if (!/^\d{1,5}$/.test(p) || Number(p) < 1 || Number(p) > 65535) throw new Error('Invalid NoraStock configuration: OUTBOUND_WEBHOOK_ALLOWED_PORTS');
   }
   if (c.OUTBOUND_WEBHOOK_CONNECT_TIMEOUT_MS > c.OUTBOUND_WEBHOOK_TIMEOUT_MS) throw new Error('Invalid NoraStock configuration: OUTBOUND_WEBHOOK_CONNECT_TIMEOUT_MS');
+  // NORASTOCK-012: an expired session must never be deletable while an access token for it could still be presented.
+  if (c.SERVICE_SESSION_RETENTION_HOURS * 3600 <= c.ACCESS_TOKEN_TTL_SECONDS) throw new Error('Invalid NoraStock configuration: SERVICE_SESSION_RETENTION_HOURS (must exceed ACCESS_TOKEN_TTL_SECONDS)');
   // The development secrets are only ever acceptable in an explicit development/test environment.
   if (c.NODE_ENV === 'production') {
+    if (c.SERVICE_SESSION_CLEANUP_MODE === 'off') throw new Error('Refusing to start in production with SERVICE_SESSION_CLEANUP_MODE=off (unbounded session growth)');
+    if (c.OPERATIONAL_AUDIT_RETENTION_MODE === 'off') throw new Error('Refusing to start in production with OPERATIONAL_AUDIT_RETENTION_MODE=off (unbounded operational audit growth)');
     if (c.NORASTOCK_JWT_SECRET.startsWith(DEV_JWT_PREFIX) || c.NORASTOCK_SECRETS_KEY.startsWith(DEV_SECRETS_KEY_PREFIX)) {
       throw new Error('Refusing to start in production with development secrets');
     }

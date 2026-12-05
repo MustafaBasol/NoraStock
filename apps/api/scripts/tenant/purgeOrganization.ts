@@ -66,6 +66,9 @@ function steps(organizationId: string, siteIds: string[], userIds: string[]): St
     step('passwordResetTokens', (tx) => tx.passwordResetToken.count({ where: { userId: { in: userIds } } }), (tx) => tx.passwordResetToken.deleteMany({ where: { userId: { in: userIds } } })),
     step('userNotifications', (tx) => tx.notification.count({ where: { userId: { in: userIds }, organizationId: { not: organizationId } } }), (tx) => tx.notification.deleteMany({ where: { userId: { in: userIds }, organizationId: { not: organizationId } } })),
     step('users', (tx) => tx.user.count({ where: { id: { in: userIds } } }), (tx) => tx.user.deleteMany({ where: { id: { in: userIds } } })),
+    // NORASTOCK-012: operational (technical) events and their daily counts carry organization/integration ids and an opaque actor reference.
+    step('operationalAuditEvents', (tx) => tx.operationalAuditEvent.count({ where: byOrg }), (tx) => tx.operationalAuditEvent.deleteMany({ where: byOrg })),
+    step('operationalAuditRollups', (tx) => tx.operationalAuditRollup.count({ where: byOrg }), (tx) => tx.operationalAuditRollup.deleteMany({ where: byOrg })),
     step('auditLog', (tx) => tx.auditLog.count({ where: byOrg }), (tx) => tx.auditLog.deleteMany({ where: byOrg })),
     step('sites', (tx) => tx.site.count({ where: byOrg }), (tx) => tx.site.deleteMany({ where: byOrg })),
     step('organization', (tx) => tx.organization.count({ where: { id: organizationId } }), (tx) => tx.organization.deleteMany({ where: { id: organizationId } })),

@@ -95,25 +95,31 @@ export async function authenticateServiceAssertion(token: string): Promise<Servi
   const scopes = grantedServiceScopes(client, claims.scopes);
   if (scopes.length === 0) throw forbidden('SERVICE_SCOPE_DENIED', 'No requested scope is permitted for this integration');
 
+  // NORASTOCK-012: the per-exchange audit row is gone. Creating the service IDENTITY (once per integration x organization) is
+  // authorization-relevant and stays in the append-only AuditLog; "a session was established" is a high-frequency technical event
+  // written to OperationalAuditEvent by issueServiceSession() (retention-managed). Rejections keep their protected AuditLog rows.
   const serviceUserId = await prisma.$transaction(async (tx) => {
+    const existed = await tx.integrationServiceUser.findUnique({ where: { integrationId_organizationId: { integrationId: client.id, organizationId: link.organizationId } }, select: { userId: true } });
     const userId = await ensureServiceUser(tx, client, link.organizationId);
-    await writeAuditLogInTx(tx, {
-      organizationId: link.organizationId,
-      siteId: siteIds[0] ?? null,
-      actorUserId: userId,
-      actorType: 'INTEGRATION_SERVICE',
-      integrationId: client.id,
-      action: 'integration.service.token.exchange',
-      entityType: 'IntegrationTenantLink',
-      entityId: link.id,
-      metadata: { scopes, sites: siteIds.length, onBehalfOf: claims.act ?? null } as Prisma.InputJsonValue,
-    });
+    if (!existed) {
+      await writeAuditLogInTx(tx, {
+        organizationId: link.organizationId,
+        siteId: siteIds[0] ?? null,
+        actorUserId: userId,
+        actorType: 'INTEGRATION_SERVICE',
+        integrationId: client.id,
+        action: 'integration.service.identity.created',
+        entityType: 'IntegrationTenantLink',
+        entityId: link.id,
+        metadata: { scopes, sites: siteIds.length } as Prisma.InputJsonValue,
+      });
+    }
     return userId;
   }).catch(async (e) => {
     // Two concurrent first exchanges for the same (integration, organization): the loser re-reads the winner's row.
     if ((e as { code?: string }).code === 'P2002') {
       const row = await prisma.integrationServiceUser.findUnique({ where: { integrationId_organizationId: { integrationId: client.id, organizationId: link.organizationId } } });
-      if (row) return row.userId; // the winner's exchange audited the identity creation; the token exchange itself is re-audited below
+      if (row) return row.userId; // the winner's transaction audited the identity creation
     }
     throw e;
   });

@@ -2,6 +2,7 @@ import type { NextFunction, Response } from 'express';
 import prisma from '../db.js';
 import { sha256 } from '../lib/crypto.js';
 import { isSubjectDisabled } from '../integration/remoteState.js';
+import { recordServiceRequest } from '../observability/serviceSessionMetrics.js';
 import { verifyAccessToken } from './tokens.js';
 import type { AuthRequest } from './types.js';
 
@@ -103,6 +104,7 @@ export async function authenticate(req: AuthRequest, res: Response, next: NextFu
         res.status(403).json({ error: 'Service sessions cannot call this endpoint', code: 'SERVICE_SESSION_SCOPE_DENIED' });
         return;
       }
+      recordServiceRequest();
     }
     req.user = {
       id: session.user.id,

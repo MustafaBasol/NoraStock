@@ -59,6 +59,102 @@ export async function issueSession(
   return { accessToken, refreshToken, expiresIn: config.ACCESS_TOKEN_TTL_SECONDS, sessionId: session.id, refreshExpiresAt };
 }
 
+export type ServiceGrants = { tenantLinkId: string; siteIds: string[]; scopes: string[]; actorRef: string | null };
+
+const sameSet = (a: readonly string[], b: readonly string[]) => a.length === b.length && [...a].sort().join('\n') === [...b].sort().join('\n');
+
+/**
+ * A live SERVICE session may be reused ONLY when it carries exactly the grants this exchange would create: same service identity
+ * (userId), integration, tenant link, signing key, site set, scope set and opaque actor reference, not revoked, and with at least
+ * `minRemainingMs` of lifetime left. Anything else (a tightened scope set, a different actor, a rotated key) creates a new session.
+ */
+export function canReuseServiceSession(
+  session: { kind: string; userId: string; integrationId: string | null; tenantLinkId: string | null; assertionKid: string | null; serviceSiteIds: string[]; serviceScopes: string[]; actorRef: string | null; revokedAt: Date | null; expiresAt: Date },
+  want: { userId: string; integrationId: string; assertionKid: string } & ServiceGrants,
+  nowMs: number,
+  minRemainingMs: number,
+): boolean {
+  return (
+    session.kind === 'SERVICE' &&
+    session.revokedAt === null &&
+    session.userId === want.userId &&
+    session.integrationId === want.integrationId &&
+    session.tenantLinkId === want.tenantLinkId &&
+    session.assertionKid === want.assertionKid &&
+    session.actorRef === want.actorRef &&
+    sameSet(session.serviceSiteIds, want.siteIds) &&
+    sameSet(session.serviceScopes, want.scopes) &&
+    session.expiresAt.getTime() - nowMs >= minRemainingMs
+  );
+}
+
+export const OPERATIONAL_EVENT_SERVICE_SESSION_ESTABLISHED = 'integration.service.session.established';
+
+export type IssuedServiceSession = Omit<IssuedSession, 'refreshToken'> & { reused: boolean };
+
+/**
+ * NORASTOCK-012. Issue the access token of a SERVICE exchange, reusing a live session with IDENTICAL grants instead of minting a
+ * row per call. Nothing about authorization changes: the assertion was fully verified by the caller (signature, kid, replay guard,
+ * link, entitlement, sites) before this point; the session expiry is never extended; the access token never outlives the session;
+ * revoking the session (link suspension, key retirement, site suspension) kills every token issued from it; authenticate() still
+ * re-checks the session, the integration client and the key on every request.
+ * A NEW session writes ONE operational audit event in the same transaction (reuse writes none: the grants are unchanged).
+ */
+export async function issueServiceSession(
+  userId: string,
+  opts: { integrationId: string; assertionKid: string; ip?: string | null; userAgent?: string | null; service: ServiceGrants; organizationId: string },
+): Promise<IssuedServiceSession> {
+  if (config.SERVICE_SESSION_REUSE === 'on') {
+    const nowMs = Date.now();
+    const minRemainingMs = config.SERVICE_SESSION_REUSE_MIN_REMAINING_SECONDS * 1000;
+    const candidates = await prisma.authSession.findMany({
+      where: { userId, kind: 'SERVICE', revokedAt: null, integrationId: opts.integrationId, tenantLinkId: opts.service.tenantLinkId, assertionKid: opts.assertionKid, expiresAt: { gte: new Date(nowMs + minRemainingMs) } },
+      orderBy: { expiresAt: 'desc' },
+      take: 10,
+    });
+    const hit = candidates.find((s) => canReuseServiceSession(s, { userId, integrationId: opts.integrationId, assertionKid: opts.assertionKid, ...opts.service }, nowMs, minRemainingMs));
+    if (hit) {
+      const remainingSeconds = Math.floor((hit.expiresAt.getTime() - nowMs) / 1000);
+      const ttl = Math.max(1, Math.min(config.ACCESS_TOKEN_TTL_SECONDS, remainingSeconds));
+      return { accessToken: signAccessToken({ sub: userId, sid: hit.id, amr: 'fed' }, ttl), expiresIn: ttl, sessionId: hit.id, refreshExpiresAt: hit.expiresAt, reused: true };
+    }
+  }
+  const refreshToken = randomToken(48);
+  const expiresAt = new Date(Date.now() + SERVICE_SESSION_TTL_MINUTES * 60_000);
+  const session = await prisma.$transaction(async (tx) => {
+    const created = await tx.authSession.create({
+      data: {
+        userId,
+        kind: 'SERVICE',
+        integrationId: opts.integrationId,
+        assertionKid: opts.assertionKid,
+        tenantLinkId: opts.service.tenantLinkId,
+        serviceSiteIds: opts.service.siteIds,
+        serviceScopes: opts.service.scopes,
+        actorRef: opts.service.actorRef,
+        refreshTokenHash: sha256(refreshToken), // never returned: SERVICE sessions are not refreshable
+        ip: opts.ip ?? null,
+        userAgent: opts.userAgent?.slice(0, 300) ?? null,
+        expiresAt,
+      },
+    });
+    await tx.operationalAuditEvent.create({
+      data: {
+        organizationId: opts.organizationId,
+        siteId: opts.service.siteIds[0] ?? null,
+        integrationId: opts.integrationId,
+        actorUserId: userId,
+        action: OPERATIONAL_EVENT_SERVICE_SESSION_ESTABLISHED,
+        entityType: 'IntegrationTenantLink',
+        entityId: opts.service.tenantLinkId,
+        metadata: { scopes: opts.service.scopes, sites: opts.service.siteIds.length, onBehalfOf: opts.service.actorRef, sessionId: created.id },
+      },
+    });
+    return created;
+  });
+  return { accessToken: signAccessToken({ sub: userId, sid: session.id, amr: 'fed' }), expiresIn: config.ACCESS_TOKEN_TTL_SECONDS, sessionId: session.id, refreshExpiresAt: expiresAt, reused: false };
+}
+
 /**
  * Rotate a refresh token (single use). Reuse of an already-rotated token
  * revokes every session of that user (token-theft response).

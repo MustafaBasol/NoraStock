@@ -91,3 +91,25 @@ describe('JWT dual-secret rotation window + proxy config', () => {
     expect(after.verifyAccessToken(sign(NEW))?.sub).toBe('u1');
   });
 });
+
+describe('NORASTOCK-012 retention configuration', () => {
+  it('defaults: cleanup on, 24 h grace, 14 d operational audit, reuse on with a 180 s minimum', () => {
+    const c = loadConfig(PROD);
+    expect(c).toMatchObject({
+      SERVICE_SESSION_CLEANUP_MODE: 'on', SERVICE_SESSION_RETENTION_HOURS: 24, OPERATIONAL_AUDIT_RETENTION_MODE: 'on', OPERATIONAL_AUDIT_RETENTION_DAYS: 14,
+      SERVICE_SESSION_REUSE: 'on', SERVICE_SESSION_REUSE_MIN_REMAINING_SECONDS: 180, RETENTION_BATCH_SIZE: 1000, RETENTION_MAX_BATCHES_PER_RUN: 20,
+    });
+  });
+  it('production refuses to start with either cleanup switched off; dry-run is allowed (rollout)', () => {
+    expect(() => loadConfig({ ...PROD, SERVICE_SESSION_CLEANUP_MODE: 'off' })).toThrow(/SERVICE_SESSION_CLEANUP_MODE=off/);
+    expect(() => loadConfig({ ...PROD, OPERATIONAL_AUDIT_RETENTION_MODE: 'off' })).toThrow(/OPERATIONAL_AUDIT_RETENTION_MODE=off/);
+    expect(loadConfig({ ...PROD, SERVICE_SESSION_CLEANUP_MODE: 'dry-run', OPERATIONAL_AUDIT_RETENTION_MODE: 'dry-run' }).SERVICE_SESSION_CLEANUP_MODE).toBe('dry-run');
+  });
+  it('the grace must exceed the access-token lifetime and every bound is validated', () => {
+    expect(() => loadConfig({ ...PROD, ACCESS_TOKEN_TTL_SECONDS: '7200', SERVICE_SESSION_RETENTION_HOURS: '2' })).toThrow(/SERVICE_SESSION_RETENTION_HOURS/);
+    expect(() => loadConfig({ ...PROD, SERVICE_SESSION_RETENTION_HOURS: '0' })).toThrow(/SERVICE_SESSION_RETENTION_HOURS/);
+    expect(() => loadConfig({ ...PROD, RETENTION_BATCH_SIZE: '5' })).toThrow(/RETENTION_BATCH_SIZE/);
+    expect(() => loadConfig({ ...PROD, OPERATIONAL_AUDIT_RETENTION_DAYS: '0' })).toThrow(/OPERATIONAL_AUDIT_RETENTION_DAYS/);
+    expect(() => loadConfig({ ...PROD, SERVICE_SESSION_REUSE_MIN_REMAINING_SECONDS: '5' })).toThrow(/SERVICE_SESSION_REUSE_MIN_REMAINING_SECONDS/);
+  });
+});

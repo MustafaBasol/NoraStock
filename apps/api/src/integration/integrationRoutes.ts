@@ -35,7 +35,8 @@ import {
 } from '@norastock/contracts';
 import prisma from '../db.js';
 import { authenticate } from '../auth/authenticate.js';
-import { issueSession } from '../auth/sessions.js';
+import { issueServiceSession, issueSession } from '../auth/sessions.js';
+import { recordServiceExchange } from '../observability/serviceSessionMetrics.js';
 import type { AuthRequest } from '../auth/types.js';
 import { forbidden, HttpError } from '../http/errors.js';
 import { getParam, queryString } from '../http/validate.js';
@@ -282,13 +283,15 @@ router.post(
         await auditRejected(req, e, 'integration.service.token');
         throw e;
       }
-      const session = await issueSession(sr.serviceUserId, {
-        kind: 'SERVICE',
+      // NORASTOCK-012: reuses a live session with identical grants (never extended, revocation intact) or creates one + its operational event.
+      const session = await issueServiceSession(sr.serviceUserId, {
         integrationId: sr.client.id,
-        service: { tenantLinkId: sr.tenantLinkId, siteIds: sr.siteIds, scopes: sr.scopes, actorRef: sr.actorRef },
         assertionKid: sr.kid,
+        organizationId: sr.organizationId,
+        service: { tenantLinkId: sr.tenantLinkId, siteIds: sr.siteIds, scopes: sr.scopes, actorRef: sr.actorRef },
         ...sessionMeta,
       });
+      recordServiceExchange(session.reused ? 'session_reused' : 'session_created');
       const out: TokenExchangeResponse = {
         accessToken: session.accessToken,
         tokenType: 'Bearer',
