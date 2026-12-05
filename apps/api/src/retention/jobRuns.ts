@@ -11,7 +11,8 @@ import prisma from '../db.js';
 
 export const JOB_SERVICE_SESSIONS = 'service-session-cleanup';
 export const JOB_OPERATIONAL_AUDIT = 'operational-audit-retention';
-export type RetentionJob = typeof JOB_SERVICE_SESSIONS | typeof JOB_OPERATIONAL_AUDIT;
+export const JOB_DELEGATED_SESSIONS = 'delegated-session-cleanup';
+export type RetentionJob = typeof JOB_SERVICE_SESSIONS | typeof JOB_OPERATIONAL_AUDIT | typeof JOB_DELEGATED_SESSIONS;
 export type RetentionMode = 'on' | 'dry-run';
 
 /** Run-ledger rows older than this are deleted by the audit-retention job. */

@@ -111,6 +111,25 @@ describe('NORASTOCK-012 retention configuration', () => {
     expect(() => loadConfig({ ...PROD, OPERATIONAL_AUDIT_RETENTION_MODE: 'off' })).toThrow(/OPERATIONAL_AUDIT_RETENTION_MODE=off/);
     expect(loadConfig({ ...PROD, SERVICE_SESSION_CLEANUP_MODE: 'dry-run', OPERATIONAL_AUDIT_RETENTION_MODE: 'dry-run' }).SERVICE_SESSION_CLEANUP_MODE).toBe('dry-run');
   });
+  it('the three switches are independent: any combination of session cleanup / DELEGATED cleanup / audit retention loads in production', () => {
+    for (const s of ['on', 'dry-run']) for (const d of ['on', 'dry-run']) for (const a of ['dry-run']) {
+      const c = loadConfig({ ...PROD, SERVICE_SESSION_CLEANUP_MODE: s, DELEGATED_SESSION_CLEANUP_MODE: d, OPERATIONAL_AUDIT_RETENTION_MODE: a });
+      expect([c.SERVICE_SESSION_CLEANUP_MODE, c.DELEGATED_SESSION_CLEANUP_MODE, c.OPERATIONAL_AUDIT_RETENTION_MODE]).toEqual([s, d, a]);
+    }
+    const mixed = loadConfig({ ...PROD, SERVICE_SESSION_CLEANUP_MODE: 'on', OPERATIONAL_AUDIT_RETENTION_MODE: 'on', OPERATIONAL_AUDIT_RETENTION_DAYS: '30' });
+    expect(mixed.DELEGATED_SESSION_CLEANUP_MODE).toBe('dry-run'); // enabling the others never enables DELEGATED deletion implicitly
+  });
+  it('DELEGATED cleanup: production default dry-run (observe only), dev/test on, off refused in production, grace must exceed the token lifetime', () => {
+    expect(loadConfig(PROD).DELEGATED_SESSION_CLEANUP_MODE).toBe('dry-run');
+    expect(loadConfig({ ...PROD, NODE_ENV: 'development' }).DELEGATED_SESSION_CLEANUP_MODE).toBe('on');
+    expect(() => loadConfig({ ...PROD, DELEGATED_SESSION_CLEANUP_MODE: 'off' })).toThrow(/DELEGATED_SESSION_CLEANUP_MODE=off/);
+    expect(() => loadConfig({ ...PROD, ACCESS_TOKEN_TTL_SECONDS: '7200', DELEGATED_SESSION_RETENTION_HOURS: '2' })).toThrow(/DELEGATED_SESSION_RETENTION_HOURS/);
+  });
+  it('retention timeouts are bounded and default to lock_timeout 2 s / statement_timeout 30 s', () => {
+    expect(loadConfig(PROD)).toMatchObject({ RETENTION_LOCK_TIMEOUT_MS: 2000, RETENTION_STATEMENT_TIMEOUT_MS: 30_000 });
+    expect(() => loadConfig({ ...PROD, RETENTION_LOCK_TIMEOUT_MS: '10' })).toThrow(/RETENTION_LOCK_TIMEOUT_MS/);
+    expect(() => loadConfig({ ...PROD, RETENTION_STATEMENT_TIMEOUT_MS: '999999' })).toThrow(/RETENTION_STATEMENT_TIMEOUT_MS/);
+  });
   it('the grace must exceed the access-token lifetime and every bound is validated', () => {
     expect(() => loadConfig({ ...PROD, ACCESS_TOKEN_TTL_SECONDS: '7200', SERVICE_SESSION_RETENTION_HOURS: '2' })).toThrow(/SERVICE_SESSION_RETENTION_HOURS/);
     expect(() => loadConfig({ ...PROD, SERVICE_SESSION_RETENTION_HOURS: '0' })).toThrow(/SERVICE_SESSION_RETENTION_HOURS/);

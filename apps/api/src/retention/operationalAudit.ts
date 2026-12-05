@@ -42,8 +42,8 @@ export async function countEligibleOperationalEvents(cutoff: Date): Promise<numb
 export async function rollupAndDeleteBatch(cutoff: Date, batchSize: number): Promise<{ deleted: number; rolledUp: number }> {
   return prisma.$transaction(
     async (tx) => {
-      await tx.$executeRawUnsafe(`SET LOCAL lock_timeout = '2s'`);
-      await tx.$executeRawUnsafe(`SET LOCAL statement_timeout = '30s'`);
+      await tx.$executeRawUnsafe(`SET LOCAL lock_timeout = '${Math.trunc(config.RETENTION_LOCK_TIMEOUT_MS)}ms'`);
+      await tx.$executeRawUnsafe(`SET LOCAL statement_timeout = '${Math.trunc(config.RETENTION_STATEMENT_TIMEOUT_MS)}ms'`);
       const [row] = await tx.$queryRaw<{ deleted: number; rolled: number }[]>`
         WITH victims AS (
           SELECT id FROM "OperationalAuditEvent" WHERE "createdAt" < ${cutoff} ORDER BY "createdAt" LIMIT ${batchSize} FOR UPDATE SKIP LOCKED
@@ -65,7 +65,7 @@ export async function rollupAndDeleteBatch(cutoff: Date, batchSize: number): Pro
         SELECT (SELECT count(*) FROM del)::int AS deleted, (SELECT count(*) FROM ins)::int AS rolled`;
       return { deleted: row?.deleted ?? 0, rolledUp: row?.rolled ?? 0 };
     },
-    { timeout: 40_000 },
+    { timeout: config.RETENTION_STATEMENT_TIMEOUT_MS + 10_000 },
   );
 }
 

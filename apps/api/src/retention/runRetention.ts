@@ -3,10 +3,11 @@ import { config } from '../config.js';
 import { logger } from '../logger.js';
 import { safeErrorSummary } from './jobRuns.js';
 import { retainOperationalAudit } from './operationalAudit.js';
-import { cleanupServiceSessions } from './serviceSessionCleanup.js';
+import { cleanupDelegatedSessions, cleanupServiceSessions } from './serviceSessionCleanup.js';
 
 export type RetentionTick = {
   serviceSessions: Awaited<ReturnType<typeof cleanupServiceSessions>> | { error: string } | { off: true };
+  delegatedSessions: Awaited<ReturnType<typeof cleanupDelegatedSessions>> | { error: string } | { off: true };
   operationalAudit: Awaited<ReturnType<typeof retainOperationalAudit>> | { error: string } | { off: true };
 };
 
@@ -18,6 +19,14 @@ export async function runRetention(over: { dryRun?: boolean; maxBatches?: number
     tick.serviceSessions = await cleanupServiceSessions({ mode: forced, maxBatches: over.maxBatches }).catch((e: Error) => {
       const error = safeErrorSummary(e);
       logger.error({ err: error, job: 'service-session-cleanup' }, 'retention job failed');
+      return { error };
+    });
+  }
+  if (config.DELEGATED_SESSION_CLEANUP_MODE === 'off' && !forced) tick.delegatedSessions = { off: true };
+  else {
+    tick.delegatedSessions = await cleanupDelegatedSessions({ mode: forced, maxBatches: over.maxBatches }).catch((e: Error) => {
+      const error = safeErrorSummary(e);
+      logger.error({ err: error, job: 'delegated-session-cleanup' }, 'retention job failed');
       return { error };
     });
   }

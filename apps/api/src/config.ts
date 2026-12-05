@@ -94,10 +94,22 @@ const schema = z.object({
   SERVICE_SESSION_CLEANUP_MODE: z.enum(['on', 'dry-run', 'off']).default('on'),
   /** An expired SERVICE session is kept this long after `expiresAt` (diagnostics) before it becomes eligible. Must exceed the access-token lifetime. */
   SERVICE_SESSION_RETENTION_HOURS: z.coerce.number().int().min(1).max(720).default(24),
+  /**
+   * Expired DELEGATED (server-side human token exchange) sessions. Same predicate shape and safety as SERVICE cleanup (never refreshable, no
+   * refresh-token tombstones, the exchange itself is in the append-only AuditLog) but a separate switch: they carry a human user id, ip and
+   * user agent, so production starts in `dry-run` (count + record only) until the owner approves deletion; `on` elsewhere. `off` is refused in production.
+   */
+  DELEGATED_SESSION_CLEANUP_MODE: z.enum(['on', 'dry-run', 'off']).optional(),
+  /** An expired DELEGATED session is kept this long after `expiresAt` before it becomes eligible. Must exceed the access-token lifetime. */
+  DELEGATED_SESSION_RETENTION_HOURS: z.coerce.number().int().min(1).max(720).default(24),
   /** Rows deleted per transaction (bounded transaction size, short row locks). */
   RETENTION_BATCH_SIZE: z.coerce.number().int().min(50).max(10_000).default(1000),
   /** Upper bound of batches one run may execute (the rest waits for the next run: a backlog never starves the worker). */
   RETENTION_MAX_BATCHES_PER_RUN: z.coerce.number().int().min(1).max(1000).default(20),
+  /** Per-batch PostgreSQL lock_timeout (a batch that cannot get a lock in time rolls back and the run is recorded FAILED; the next run retries). */
+  RETENTION_LOCK_TIMEOUT_MS: z.coerce.number().int().min(100).max(60_000).default(2000),
+  /** Per-batch PostgreSQL statement_timeout (bounds one batch; the interactive transaction timeout is this + 10 s). */
+  RETENTION_STATEMENT_TIMEOUT_MS: z.coerce.number().int().min(200).max(300_000).default(30_000),
   /** Interval between retention runs of the worker. */
   RETENTION_INTERVAL_MS: z.coerce.number().int().min(10_000).max(86_400_000).default(300_000),
   /** A RUNNING retention run older than this is considered interrupted (crashed worker) and may be taken over. */
@@ -147,6 +159,7 @@ export function loadConfig(env: NodeJS.ProcessEnv) {
     PASSWORD_RESET_MIN_RESPONSE_MS: parsed.data.PASSWORD_RESET_MIN_RESPONSE_MS ?? (parsed.data.NODE_ENV === 'test' ? 0 : 400),
     MAIL_PROVIDER: (parsed.data.MAIL_PROVIDER ?? (parsed.data.NODE_ENV === 'test' ? 'memory' : 'log')) as 'smtp' | 'memory' | 'log',
     OPERATIONAL_AUDIT_RETENTION_MODE: (parsed.data.OPERATIONAL_AUDIT_RETENTION_MODE ?? (parsed.data.NODE_ENV === 'production' ? 'dry-run' : 'on')) as 'on' | 'dry-run' | 'off',
+    DELEGATED_SESSION_CLEANUP_MODE: (parsed.data.DELEGATED_SESSION_CLEANUP_MODE ?? (parsed.data.NODE_ENV === 'production' ? 'dry-run' : 'on')) as 'on' | 'dry-run' | 'off',
     /** Technical default (not an approved legal period): 14 days. */
     OPERATIONAL_AUDIT_RETENTION_DAYS: parsed.data.OPERATIONAL_AUDIT_RETENTION_DAYS ?? 14,
   };
@@ -160,12 +173,14 @@ export function loadConfig(env: NodeJS.ProcessEnv) {
   if (c.OUTBOUND_WEBHOOK_CONNECT_TIMEOUT_MS > c.OUTBOUND_WEBHOOK_TIMEOUT_MS) throw new Error('Invalid NoraStock configuration: OUTBOUND_WEBHOOK_CONNECT_TIMEOUT_MS');
   // NORASTOCK-012: an expired session must never be deletable while an access token for it could still be presented.
   if (c.SERVICE_SESSION_RETENTION_HOURS * 3600 <= c.ACCESS_TOKEN_TTL_SECONDS) throw new Error('Invalid NoraStock configuration: SERVICE_SESSION_RETENTION_HOURS (must exceed ACCESS_TOKEN_TTL_SECONDS)');
+  if (c.DELEGATED_SESSION_RETENTION_HOURS * 3600 <= c.ACCESS_TOKEN_TTL_SECONDS) throw new Error('Invalid NoraStock configuration: DELEGATED_SESSION_RETENTION_HOURS (must exceed ACCESS_TOKEN_TTL_SECONDS)');
   // The development secrets are only ever acceptable in an explicit development/test environment.
   if (c.NODE_ENV === 'production') {
     if (c.SERVICE_SESSION_CLEANUP_MODE === 'off') throw new Error('Refusing to start in production with SERVICE_SESSION_CLEANUP_MODE=off (unbounded session growth)');
     if (c.OPERATIONAL_AUDIT_RETENTION_MODE === 'on' && parsed.data.OPERATIONAL_AUDIT_RETENTION_DAYS === undefined) {
       throw new Error('Refusing to start in production with OPERATIONAL_AUDIT_RETENTION_MODE=on without an explicit OPERATIONAL_AUDIT_RETENTION_DAYS (the approved retention period)');
     }
+    if (c.DELEGATED_SESSION_CLEANUP_MODE === 'off') throw new Error('Refusing to start in production with DELEGATED_SESSION_CLEANUP_MODE=off (use dry-run to observe without deleting)');
     if (c.OPERATIONAL_AUDIT_RETENTION_MODE === 'off') throw new Error('Refusing to start in production with OPERATIONAL_AUDIT_RETENTION_MODE=off (unbounded operational audit growth)');
     if (c.NORASTOCK_JWT_SECRET.startsWith(DEV_JWT_PREFIX) || c.NORASTOCK_SECRETS_KEY.startsWith(DEV_SECRETS_KEY_PREFIX)) {
       throw new Error('Refusing to start in production with development secrets');

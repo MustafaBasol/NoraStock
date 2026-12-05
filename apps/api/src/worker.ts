@@ -59,16 +59,17 @@ loop('maintenance', MAINTENANCE_INTERVAL_MS, async () => {
   if (r.expiredReservations > 0) logger.info(r, 'maintenance');
 });
 
-if (config.SERVICE_SESSION_CLEANUP_MODE !== 'on' || config.OPERATIONAL_AUDIT_RETENTION_MODE !== 'on') {
-  logger.warn({ serviceSessions: config.SERVICE_SESSION_CLEANUP_MODE, operationalAudit: config.OPERATIONAL_AUDIT_RETENTION_MODE }, 'retention is not fully enabled: session / operational audit growth is unbounded until both are `on`');
+if (config.SERVICE_SESSION_CLEANUP_MODE !== 'on' || config.OPERATIONAL_AUDIT_RETENTION_MODE !== 'on' || config.DELEGATED_SESSION_CLEANUP_MODE !== 'on') {
+  logger.warn({ serviceSessions: config.SERVICE_SESSION_CLEANUP_MODE, delegatedSessions: config.DELEGATED_SESSION_CLEANUP_MODE, operationalAudit: config.OPERATIONAL_AUDIT_RETENTION_MODE }, 'retention is not fully enabled: session / operational audit growth is unbounded until all three are `on`');
 }
 // NORASTOCK-012: bounded cleanup of expired SERVICE sessions + operational audit retention (lease-protected, multi-worker safe).
 loop('retention', config.RETENTION_INTERVAL_MS, async () => {
   const r = await runRetention();
   const s = r.serviceSessions;
+  const d = r.delegatedSessions;
   const a = r.operationalAudit;
-  const touched = ('rowsAffected' in s && s.rowsAffected > 0) || ('rowsAffected' in a && a.rowsAffected > 0);
-  if (touched) logger.info({ serviceSessions: s, operationalAudit: a }, 'retention');
+  const touched = ('rowsAffected' in s && s.rowsAffected > 0) || ('rowsAffected' in d && d.rowsAffected > 0) || ('rowsAffected' in a && a.rowsAffected > 0);
+  if (touched) logger.info({ serviceSessions: s, delegatedSessions: d, operationalAudit: a }, 'retention');
 });
 
 async function shutdown(signal: string) {

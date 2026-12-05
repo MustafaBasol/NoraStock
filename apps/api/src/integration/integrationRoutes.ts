@@ -291,9 +291,9 @@ router.post(
         service: { tenantLinkId: sr.tenantLinkId, siteIds: sr.siteIds, scopes: sr.scopes, actorRef: sr.actorRef },
         ...sessionMeta,
       });
-      recordServiceExchange(session.reused ? 'session_reused' : 'session_created');
+      recordServiceExchange(session.fallback ? 'session_fallback' : session.reused ? 'session_reused' : 'session_created');
       // Per-exchange evidence for investigations without a database row per call (container log retention applies). No token, no assertion.
-      logger.info({ evt: 'integration.service.token.exchange', integrationId: sr.client.id, organizationId: sr.organizationId, kid: sr.kid, sessionId: session.sessionId, reused: session.reused, ip: sessionMeta.ip }, 'service token exchange');
+      logger.info({ evt: 'integration.service.token.exchange', integrationId: sr.client.id, organizationId: sr.organizationId, kid: sr.kid, sessionId: session.sessionId, reused: session.reused, ...(session.fallback ? { fallback: true } : {}), ip: sessionMeta.ip }, 'service token exchange');
       const out: TokenExchangeResponse = {
         accessToken: session.accessToken,
         tokenType: 'Bearer',

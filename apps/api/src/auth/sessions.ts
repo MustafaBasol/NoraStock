@@ -90,7 +90,7 @@ export function canReuseServiceSession(
 
 export const OPERATIONAL_EVENT_SERVICE_SESSION_ESTABLISHED = 'integration.service.session.established';
 
-export type IssuedServiceSession = Omit<IssuedSession, 'refreshToken'> & { reused: boolean };
+export type IssuedServiceSession = Omit<IssuedSession, 'refreshToken'> & { reused: boolean; /** created by the lock-timeout fallback (no find-or-create serialization) */ fallback?: boolean };
 
 /**
  * NORASTOCK-012. Issue the access token of a SERVICE exchange, reusing a live session with IDENTICAL grants instead of minting a
@@ -118,7 +118,7 @@ async function findReusable(tx: Tx, userId: string, opts: ServiceIssueOpts, nowM
   return candidates.find((s) => canReuseServiceSession(s, { userId, integrationId: opts.integrationId, assertionKid: opts.assertionKid, ...opts.service }, nowMs, minRemainingMs));
 }
 
-async function createServiceSession(tx: Tx, userId: string, opts: ServiceIssueOpts): Promise<IssuedServiceSession> {
+async function createServiceSession(tx: Tx, userId: string, opts: ServiceIssueOpts, fallback = false): Promise<IssuedServiceSession> {
   const refreshToken = randomToken(48);
   const expiresAt = new Date(Date.now() + SERVICE_SESSION_TTL_MINUTES * 60_000);
   const created = await tx.authSession.create({
@@ -139,6 +139,10 @@ async function createServiceSession(tx: Tx, userId: string, opts: ServiceIssueOp
   });
   await tx.operationalAuditEvent.create({
     data: {
+      // The event row IS the per-session security summary: id = session id (primary-key lookup, no extra index), one row per CREATED
+      // session. A reuse updates this row in place (reuseCount / lastReusedAt / bounded distinct reuseIps), so the durable trace stays
+      // bounded by the number of sessions, never by the number of exchanges.
+      id: created.id,
       organizationId: opts.organizationId,
       siteId: opts.service.siteIds[0] ?? null,
       integrationId: opts.integrationId,
@@ -148,12 +152,13 @@ async function createServiceSession(tx: Tx, userId: string, opts: ServiceIssueOp
       entityId: opts.service.tenantLinkId,
       // Investigation fields (no token, no assertion): which key vouched for it, from where, for which grants.
       metadata: {
-        sessionId: created.id, kid: opts.assertionKid, scopes: opts.service.scopes, sites: opts.service.siteIds.length, onBehalfOf: opts.service.actorRef,
-        ip: opts.ip ?? null, userAgent: opts.userAgent?.slice(0, 120) ?? null,
+        sessionId: created.id, kid: opts.assertionKid, scopes: opts.service.scopes, sites: opts.service.siteIds.length, siteIds: opts.service.siteIds, onBehalfOf: opts.service.actorRef,
+        ip: opts.ip ?? null, userAgent: opts.userAgent?.slice(0, 120) ?? null, expiresAt: expiresAt.toISOString(), reuseCount: 0,
+        ...(fallback ? { fallback: true } : {}),
       },
     },
   });
-  return { accessToken: signAccessToken({ sub: userId, sid: created.id, amr: 'fed' }), expiresIn: config.ACCESS_TOKEN_TTL_SECONDS, sessionId: created.id, refreshExpiresAt: expiresAt, reused: false };
+  return { accessToken: signAccessToken({ sub: userId, sid: created.id, amr: 'fed' }), expiresIn: config.ACCESS_TOKEN_TTL_SECONDS, sessionId: created.id, refreshExpiresAt: expiresAt, reused: false, ...(fallback ? { fallback: true } : {}) };
 }
 
 /**
@@ -185,6 +190,15 @@ export async function issueServiceSession(userId: string, opts: ServiceIssueOpts
           INSERT INTO "OperationalAuditRollup" (day, "organizationId", "integrationId", action, "eventCount", "firstAt", "lastAt")
           VALUES ((now() AT TIME ZONE 'UTC')::date, ${opts.organizationId}, ${opts.integrationId}, ${OPERATIONAL_COUNTER_SESSION_REUSED}, 1, now(), now())
           ON CONFLICT (day, "organizationId", "integrationId", action) DO UPDATE SET "eventCount" = "OperationalAuditRollup"."eventCount" + 1, "lastAt" = now()`;
+        // Durable per-session summary (bounded: one row per session, <= 5 distinct reuse IPs): how often, when last, from where.
+        const ip = opts.ip ?? null;
+        await tx.$executeRaw`
+          UPDATE "OperationalAuditEvent" SET metadata = jsonb_set(jsonb_set(jsonb_set(coalesce(metadata, '{}'::jsonb),
+            '{reuseCount}', to_jsonb(coalesce((metadata->>'reuseCount')::int, 0) + 1)),
+            '{lastReusedAt}', to_jsonb(to_char(now() AT TIME ZONE 'UTC', 'YYYY-MM-DD"T"HH24:MI:SS.MS"Z"'))),
+            '{reuseIps}', CASE WHEN ${ip}::text IS NULL OR coalesce(metadata->'reuseIps', '[]'::jsonb) @> to_jsonb(${ip}::text) OR jsonb_array_length(coalesce(metadata->'reuseIps', '[]'::jsonb)) >= 5
+              THEN coalesce(metadata->'reuseIps', '[]'::jsonb) ELSE coalesce(metadata->'reuseIps', '[]'::jsonb) || to_jsonb(${ip}::text) END)
+          WHERE id = ${hit.id} AND action = ${OPERATIONAL_EVENT_SERVICE_SESSION_ESTABLISHED}`;
         return { accessToken: signAccessToken({ sub: userId, sid: hit.id, amr: 'fed' }, ttl), expiresIn: ttl, sessionId: hit.id, refreshExpiresAt: hit.expiresAt, reused: true };
       },
       { maxWait: 3000, timeout: 8000 },
@@ -194,7 +208,7 @@ export async function issueServiceSession(userId: string, opts: ServiceIssueOpts
     const code = (err as { code?: string; meta?: { code?: string } }).code;
     const pgCode = (err as { meta?: { code?: string } }).meta?.code;
     if (code === 'P2028' || code === 'P2034' || pgCode === '55P03' || /lock timeout|55P03/i.test((err as Error).message ?? '')) {
-      return prisma.$transaction((tx) => createServiceSession(tx, userId, opts));
+      return prisma.$transaction((tx) => createServiceSession(tx, userId, opts, true));
     }
     throw err;
   }
