@@ -8,7 +8,7 @@
  */
 import { spawnSync } from 'node:child_process';
 import { createHash, randomUUID } from 'node:crypto';
-import { existsSync, mkdirSync, mkdtempSync, writeFileSync, copyFileSync } from 'node:fs';
+import { existsSync, mkdirSync, mkdtempSync, readFileSync, writeFileSync, copyFileSync } from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
 import pg from 'pg';
@@ -18,6 +18,20 @@ export const EXPORT_SCRIPT = path.join(NORAMEDI_REPO, 'scripts/norastock-export/
 export const NORAMEDI_SCHEMA = process.env.NORAMEDI_SCHEMA_PATH ?? path.join(NORAMEDI_REPO, 'server/prisma/schema.prisma');
 export const SOURCE_URL = process.env.MIGRATION_TEST_SOURCE_URL ?? 'postgresql://norastock:norastock_local@127.0.0.1:5432/noramedi_fixture_test';
 export const TARGET_URL = process.env.DATABASE_URL ?? '';
+/**
+ * The exporter's effective-privilege preflight (NoraMedi scripts/norastock-export/export-privileges.ts) REFUSES an over-privileged source role, so the
+ * export runs as the minimum-grant role `norastock_export_ro` created by NoraMedi's own export-role.sql (applied here by the superuser SOURCE_URL).
+ * Throw-away password of the disposable fixture database (the same pattern as NoraMedi's cross-repo workflow).
+ */
+export const EXPORT_ROLE_SQL = path.join(NORAMEDI_REPO, 'scripts/norastock-export/export-role.sql');
+const EXPORT_ROLE_PASSWORD = 'ci_export_ro_not_a_secret';
+export const exportUrl = (): string => {
+  if (!existsSync(EXPORT_ROLE_SQL)) return SOURCE_URL;
+  const u = new URL(SOURCE_URL);
+  u.username = 'norastock_export_ro';
+  u.password = EXPORT_ROLE_PASSWORD;
+  return u.toString();
+};
 export const API_ROOT = path.resolve(import.meta.dirname, '../../..');
 export const REPO_ROOT = path.resolve(API_ROOT, '../..');
 export const TSX = path.join(REPO_ROOT, 'node_modules/.bin/tsx');
@@ -71,6 +85,11 @@ export async function ensureSourceSchema(): Promise<void> {
       [FIXTURE_TABLES],
     )).rows;
     for (const fk of fks) if (!KEEP_FK_TARGETS.has(fk.parent)) await c.query(`ALTER TABLE "${fk.child}" DROP CONSTRAINT "${fk.conname}"`);
+    if (existsSync(EXPORT_ROLE_SQL)) {
+      // idempotent: the operator script itself, then the login attribute (the role is NOLOGIN by design in production)
+      await c.query(readFileSync(EXPORT_ROLE_SQL, 'utf8'));
+      await c.query(`ALTER ROLE norastock_export_ro LOGIN PASSWORD '${EXPORT_ROLE_PASSWORD}'`);
+    }
   } finally {
     await c.end();
   }
@@ -174,7 +193,7 @@ export function runTsx(script: string, args: string[], env: Record<string, strin
 }
 
 export function runExport(args: string[], env: Record<string, string | undefined> = {}): { status: number | null; stdout: string; stderr: string } {
-  return runTsx(EXPORT_SCRIPT, args, { NORAMEDI_EXPORT_DATABASE_URL: SOURCE_URL, NORASTOCK_SUBJECT_REF_KEY: SUBJECT_KEY, ...env }, NORAMEDI_REPO);
+  return runTsx(EXPORT_SCRIPT, args, { NORAMEDI_EXPORT_DATABASE_URL: exportUrl(), NORASTOCK_SUBJECT_REF_KEY: SUBJECT_KEY, ...env }, NORAMEDI_REPO);
 }
 
 export const sha256 = (s: string): string => createHash('sha256').update(s).digest('hex');
