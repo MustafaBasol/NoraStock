@@ -167,7 +167,7 @@ Files: `deploy/prod-cohost/*`; design, evidence and gates: `docs/operations/prod
 - Cold-start sync and one-shot imports must also fit those limits: `docker run --cgroup-parent norastock.slice --memory <n> ...` (section 12.5 of the co-hosting document).
 - Release order (staging-proven): NoraStock deploy -> import / re-baseline per organization -> NoraMedi integration release -> cutover evidence record -> `verify --all` -> consolidated NoraMedi release -> browser acceptance;
   backup before each mutating step. Commands and gates: `docs/migration/cutover-runbook.md` section 18, `docs/migration/rebaseline.md` section 8.
-- Production start is blocked until NORASTOCK-012 (service-session cleanup and audit retention) is done and the open infrastructure gates (real reboot rehearsal G8, firewall on the real host, certificate rotation) are closed.
+- Production start is blocked until NORASTOCK-012 (service-session cleanup and audit retention; implemented locally, see `norastock-012-lifecycle.md`; needs hosted CI, deployment, and the owner retention decisions; audit deletion stays `dry-run` in production until an explicit approved `OPERATIONAL_AUDIT_RETENTION_DAYS`) is done and the open infrastructure gates (real reboot rehearsal G8, firewall on the real host, certificate rotation) are closed.
   Every production step requires separate explicit owner authorization.
 
 Pre-deploy READ-ONLY gate on the host:

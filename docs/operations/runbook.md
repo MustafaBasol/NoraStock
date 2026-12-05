@@ -1,5 +1,9 @@
 # Runbook
 
+## NORASTOCK-012 retention operations
+
+The worker runs bounded session cleanup and operational audit retention every 5 minutes (lease-protected). Manual: `tsx scripts/ops/retention.ts --dry-run` (counts only) or `--max-batches N`. Check `RetentionJobRun` (status RUNNING/OK/FAILED/INTERRUPTED) and the `norastock_retention_*` metrics; a stale RUNNING row is taken over after 15 minutes. Switches, rollback levers, enablement and recovery: `norastock-012-lifecycle.md` sections 5 and 9. Never delete `AuditLog` rows or disable its trigger for cleanup; legacy `integration.service.token.exchange` rows are protected history.
+
 ## Outbox / webhooks
 - `DEAD` events: inspect `SELECT id, "eventType", attempts, "lastError" FROM "OutboxEvent" WHERE status='DEAD'`.
   After fixing the receiver: `UPDATE "OutboxEvent" SET status='PENDING', attempts=0, "nextAttemptAt"=now() WHERE id=…`.

@@ -577,7 +577,7 @@ operator SQL on the NoraStock database, audited by a ticket, e.g.
 
 Production execution always requires separate explicit owner authorization, with a verified backup before every mutating step. Infra prerequisites (gates G1-G9, G8 real reboot rehearsal,
 firewall on the real host, certificate rotation) are listed in `docs/operations/production-cohosting-feasibility-tr.md` section 12.3 and the infrastructure report; not repeated here.
-**NORASTOCK-012 (service-session lifecycle and audit retention) is a mandatory production blocker**: see that document section 12.7.
+**NORASTOCK-012 (service-session lifecycle and audit retention) is a mandatory production blocker**: see that document section 12.7. Implemented locally (hosted CI pending): `docs/operations/norastock-012-lifecycle.md`; production keeps operational audit deletion in `dry-run` until the owner approves a retention period.
 
 | # | Step | Mutating? | Verification gate before the next step |
 |---|---|---|---|

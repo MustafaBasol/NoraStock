@@ -258,4 +258,5 @@ Süresi dolmuş SERVICE `AuthSession` satırları hiç temizlenmiyor (staging'de
 - audit olay sınıflandırması + operasyonel audit saklama süresi (iş/güvenlik audit'i korunur);
 - DB büyüme izlemesi, indeksler, temizlik metrikleri;
 - PostgreSQL entegrasyon testleri ve temsilî ölçek doğrulaması.
+**Durum (2026-12-05, yalnızca yerel doğrulama; hosted CI çalışmadı, dağıtım yok):** uygulandı; ayrıntı, ölçümler, güvenlik sözleşmesi, sahip kararları ve etkinleştirme/geri alma `norastock-012-lifecycle.md`. Özet: oturum temizliği (24 sa tolerans) zorunlu ve varsayılan açık; operasyonel audit silme üretimde `dry-run` başlar, onaylı süre (`OPERATIONAL_AUDIT_RETENTION_DAYS`, öneri 14 gün ham / 730 gün günlük özet) sahip kararı ve hukuki/sözleşmesel onay olmadan açılmaz. Ölçüm (225/1.000/5.000 bağlantı): eski model 87 MB / 388 MB / 1,94 GB **günlük ve sınırsız**; yeni model sınırlı (1.000 bağlantıda kararlı durum ~0,97 GB, çoğu 14 günlük ham olay). Madde, hosted CI + sahip kararları + §12.3 kapıları kapanana kadar engelleyici kalır.
 Bu madde kapanana kadar §9'a (yukarıdaki 7 ön koşul) 8. koşul olarak eklenmiştir; §3'teki "DB 0.3 -> ~2 GB ilk yıl" tahmini bu büyümeyi İÇERMEZ.

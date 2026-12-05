@@ -43,7 +43,7 @@ the image) only if no contract migration is involved (release-management.md).
 
 On the NoraMedi VPS NoraStock has its own PostgreSQL cluster (`16/norastock`, port 5433) and its own pgBackRest stanza `norastock` (repo1 local, repo2 off-host); it shares nothing with the NoraMedi stanza.
 Details: `production-cohosting-feasibility-tr.md` section 6 (Turkish). A restore proof (isolated restore on the off-host VPS) is required before production authorization; marker-based PITR proof is still open for NoraMedi and must not be assumed for NoraStock.
-Growth: expired service sessions and operational audit rows currently add ~100-190 MB/day (NORASTOCK-012 blocker); include DB size and WAL/backup volume in the alerts until that item ships.
+Growth: NORASTOCK-012 (implemented locally, hosted CI pending) bounds expired service sessions (24 h grace) and operational audit (raw 14 d provisional, rollups 730 d); measurements, WAL per cleanup day and the backup/PITR consequences (deleted rows stay in earlier backups and WAL archives until those expire) are in `norastock-012-lifecycle.md` sections 7 and 9. Until it is deployed, keep DB size and WAL/backup volume in the alerts.
 
 Before every mutating migration step (NoraStock deploy with migrations, import `--apply`, re-baseline `--apply`, revoke, cutover evidence record, consolidated NoraMedi release) take a paired backup of both sides in the same window
 (cutover-runbook section 16.2) and verify it. READ-ONLY verification, then the gate:

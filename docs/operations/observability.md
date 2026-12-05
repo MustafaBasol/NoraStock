@@ -13,6 +13,7 @@
 - **Metrics** (API port 4100 on the private network only; the web and TLS proxies return 404 for `/metrics`; production refuses to boot without `METRICS_TOKEN`): `GET /metrics` (Prometheus text; `Authorization: Bearer $METRICS_TOKEN` when set):
   `norastock_http_requests_total{method,route,status}`, `norastock_http_request_duration_seconds_{sum,count}`,
   `norastock_outbox_events{status}`, `norastock_active_reservations`, `norastock_db_up`, `norastock_process_uptime_seconds`.
+  NORASTOCK-012 lifecycle / growth gauges (service sessions, cleanup backlog, operational audit, relation sizes, retention runs, exchange outcomes) and their suggested alerts: `norastock-012-lifecycle.md` section 8.
 - **Alerts (suggested)**: readyz failing > 2 min; 5xx ratio > 2 % over 10 min; `norastock_outbox_events{status="DEAD"}` > 0;
   `PENDING` growing for > 15 min; p95 latency > 1.5 s.
 - **Error monitoring**: unhandled errors are logged with name/code only; plug a Sentry-compatible transport into
