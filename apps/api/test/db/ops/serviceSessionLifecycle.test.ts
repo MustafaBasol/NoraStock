@@ -507,13 +507,14 @@ describe('operational audit retention', () => {
 });
 
 describe('retention tick + metrics', () => {
-  it('runRetention runs both jobs independently and records both runs', async () => {
+  it('runRetention runs its three jobs independently and records each run', async () => {
     await seedSession(); // 48 h expired: eligible under the default 24 h grace
     await prisma.operationalAuditEvent.create({ data: { organizationId: t.organizationId, integrationId: integ.id, action: 'integration.service.session.established', createdAt: new Date(Date.now() - 30 * 86_400_000) } });
     const tick = await runRetention();
     expect(tick.serviceSessions).toMatchObject({ rowsAffected: 1 });
     expect(tick.operationalAudit).toMatchObject({ rowsAffected: 1 });
-    expect(await prisma.retentionJobRun.count({ where: { status: 'OK' } })).toBe(2);
+    expect(tick.delegatedSessions).toMatchObject({ job: 'delegated-session-cleanup', rowsAffected: 0 });
+    expect(await prisma.retentionJobRun.count({ where: { status: 'OK' } })).toBe(3); // service sessions, operational audit and DELEGATED sessions each record their run
     const dry = await runRetention({ dryRun: true });
     expect(dry.serviceSessions).toMatchObject({ mode: 'dry-run', rowsAffected: 0 });
   });

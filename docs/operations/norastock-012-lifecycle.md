@@ -51,15 +51,65 @@ Expiry is never extended; the access token TTL is `min(ACCESS_TOKEN_TTL_SECONDS,
 revoked/expired/inactive-user sessions, an integration that is not ACTIVE, and a signing key that is not ACTIVE; the integration route checks the tenant link status, `serviceAccessEnabled`, organization CLOSED/SUSPENDED and site state.
 Revoking sessions (link suspension, service access off, key retirement) kills every token ever minted from that session, reused or not.
 
-Verified by test (real PostgreSQL): identical grants reuse one row; different actor / scopes / sites never share; <180 s remaining, revoked or expired rows are not reused; a past-expiry session is never revived
+Verified by test (real PostgreSQL; the absolute-outcome and race suites are in 3.2 / 3.3): identical grants reuse one row; different actor / scopes / sites never share; <180 s remaining, revoked or expired rows are not reused; a past-expiry session is never revived
 and its expiry is untouched; a replayed assertion is still refused; tenants are isolated; concurrent identical exchanges produce exactly one session; a stuck advisory lock falls back (after `lock_timeout` 1.5 s) to an independent
 session instead of failing the exchange; and an **equivalence matrix**: after each of integration retired, organization closed, tenant link suspended, service identity disabled, service access disabled, signing key retired,
 entitlements revoked and organization suspended, the request made with a REUSED token is never more permissive than one made with a freshly issued session (and where the platform refuses a new exchange, the old token is dead too).
 Not applicable: "role changes" (SERVICE sessions carry no human role; their authority is the scope set fixed in the session and the link, and a changed scope set means no reuse).
 No token, assertion or key is written to logs, metrics or audit: the event metadata holds `sessionId`, `kid`, scopes, site count, `onBehalfOf` (actorRef), IP and the first 120 characters of the user agent.
 
-Traceability of a reuse: a reuse writes no raw row. It increments the per-day `integration.service.session.reused` rollup counter and the process logs one structured line (`evt: integration.service.token.exchange`,
-integration, organization, `kid`, `sessionId`, `reused`, IP; no token) per exchange. Container log retention therefore defines how long per-exchange attribution exists. **Owner sign-off required** (section 5).
+### 3.1 Durable security trace (decision after the 2026-12-05 review)
+
+The first design left the per-exchange attribution of a REUSED exchange to container logs. That is not durable evidence: the production compose uses Docker `json-file` with `max-size 10m, max-file 5` (about 50 MB per container, no shipping to a central
+store, lost on container recreation), which at 5,000 links holds only hours of exchange lines. Docker logs remain a diagnostic aid and are NOT relied on.
+The durable, bounded trace is the `OperationalAuditEvent` row of the session: **one row per created session** (`id` = session id: primary-key lookup, no new index), written in the creating transaction and **updated in place by every reuse**:
+
+| Investigation question | Where it is answered |
+|---|---|
+| which service identity authenticated | `actorUserId` (service user) + `integrationId` |
+| which integration / tenant | `integrationId`, `organizationId`, `entityId` (tenant link) |
+| which clinic scope | `siteId` (first), `metadata.siteIds` (all asserted sites) and `metadata.scopes` |
+| which actor | `metadata.onBehalfOf` (opaque actor reference; reuse requires the identical value, so it holds for every reuse) |
+| which signing key | `metadata.kid` |
+| when | `createdAt` (creation), `metadata.lastReusedAt` (latest reuse), `metadata.expiresAt` |
+| created or reused, how often | the row exists (created); `metadata.reuseCount`; `metadata.fallback = true` when created by the lock-timeout fallback |
+| from where | creation `ip` / `userAgent`; `metadata.reuseIps` = at most 5 DISTINCT reuse IPs (bounded) |
+| subsequently revoked | `AuthSession.revokedAt` while the session row exists (expiry + 24 h) and, permanently, the protected AuditLog rows of the cause with the number of sessions cut: `integration.link.suspended`, `integration.service_access.disabled`, `platform.integration_key_retired` (each carries `sessionsRevoked`) |
+| failed / suspicious / unauthorized exchanges | unchanged: AuditLog `integration.service.token.rejected` (replay, forged signature, bad claims...); policy refusals (suspended link, disabled access, closed organization, unlinked site) are answered 403 without an audit row, as before this release |
+
+Bounded: events grow with SESSIONS, never with exchanges (a reuse is an in-place UPDATE of an existing row: no new row, no AuditLog row; verified: 10 reused exchanges add 0 AuditLog rows). No token, assertion, key or credential is stored (tested: no JWT-shaped string, no
+secret/password/refresh words). Retention of the trace is the raw-event retention (section 5); after it only the daily counters remain. The per-day `integration.service.session.reused` counter and the structured log line remain as cheap cross-checks.
+Cost: one extra single-row UPDATE per reuse (WAL measured in section 7.6).
+
+### 3.2 Absolute authorization (real HTTP, real tokens)
+
+`serviceAuthorizationAbsolute.test.ts` (17 tests, PostgreSQL) does not compare reused with new tokens; it pins the absolute outcome of the canonical contract for tokens issued before the change (the first token and the reuse-path token of one session), a token issued after it, reads (`GET /items`, `GET /movements`) and mutations
+(`POST /consume`, `POST /reversals`), and proves a refused mutation changes no stock, ledger, idempotency, audit, reservation or outbox row. Results (previously issued / newly issued; other clinic of the same organization; standalone organization):
+
+| State | New exchange | Old token read / write | Other clinic | Standalone org |
+|---|---|---|---|---|
+| integration retired (client DISABLED) or not ACTIVE | 401 | 401 / 401 | cut (same integration) | cut (same integration) |
+| organization CLOSED | 403 ORGANIZATION_CLOSED | 403 / 403 | cut (organization-wide) | works |
+| organization SUSPENDED | 200 | **200 / 423 ORGANIZATION_SUSPENDED** (contract: reads open, writes park-and-retry) | reads 200, writes 423 | works |
+| entitlement revoked (`inventory` disabled) | 200 (the exchange does not consult entitlements) | 403 MODULE_NOT_ENTITLED on both read endpoints and writes (token is unusable) | cut | works |
+| tenant link suspended / service access disabled | 403 TENANT_SUSPENDED / SERVICE_ACCESS_DISABLED | 403 / 403 | cut | works |
+| service identity deactivated | 403 SERVICE_USER_DISABLED | 401 / 401 | cut (identity is per integration x organization) | works |
+| signing key retired (rotation) | 401 for the retired kid; the new kid works with a NEW session | 401 / 401 | cut | cut (same key) |
+| explicit session revocation | 200 with a NEW session | 401 / 401 | cut for that link | works |
+| clinic suspended by NoraMedi (remote state) | 403 SITE_SUSPENDED when asserted | 403 / 403 for that clinic; `/movements` drops it | **works** | works |
+| clinic unlinked | 403 SITE_NOT_LINKED | 403 / 403 for that clinic | works | works |
+| clinic inactive (`Site.isActive = false`) | 200 | 200 / **423 SITE_INACTIVE** for that clinic | works | works |
+| expired or cleaned-up session | n/a | 401 / 401 | n/a | n/a |
+
+No blanket rule was added: the outcomes above ARE the existing semantics (nothing in `src/` changed for this). Finding: no authorization defect was found. Observation (not a defect): an exchange for an organization whose `inventory` entitlement is revoked still mints a session; every request made with it is refused (403), so no access results, but one session row per 15 min per link is created until the entitlement returns; the entitlement check could be added to the exchange as a future refinement.
+
+### 3.3 Races and the lock-timeout fallback
+
+`serviceSessionRaces.test.ts` (18 tests): 16 exchanges (reuse path included) racing each of organization CLOSED / SUSPENDED, entitlement revocation, service identity deactivation, signing key retirement and service access disabled: after the change commits, EVERY token obtained (before, during or after) is refused with the contract code, refused writes
+change nothing and no interleaving ever produced a 5xx; reuse racing explicit revocation: a token works exactly when its session row is not revoked, a new exchange never lands on a revoked row; cleanup racing validation: a live session survives two concurrent cleanup runs over 3,000 aged rows and answers 200, an expired-beyond-grace token is only ever 401.
+**Fallback**: the advisory lock is held by another connection, the exchange passes all its checks, the state then changes WHILE it waits (the wait is deterministic: 1.5 s lock timeout), and the fallback session is created after the change: its token is refused exactly like any other (organization CLOSED, SUSPENDED, entitlement, access disabled, key retired, identity disabled).
+A fallback session carries exactly the verified grants (tenant link, sites, scopes, `kid`, actor), the normal 15-minute expiry (never extended; the access token never outlives it), is marked `fallback: true` in its event and counted in `norastock_service_token_exchanges_total{outcome="session_fallback"}`, its assertion stays single-use (replay refused 401 ASSERTION_REPLAYED), and it cannot reach another organization's clinic (403).
+Bounded: N exchanges blocked on the lock create at most N sessions (12 -> 12, none failed, all finished in < 15 s) and they drain through the normal cleanup. This is the pre-reuse behaviour (one session per exchange) and it only occurs while the lock is contended; the existing per-IP rejected-call limiter is unchanged (it counts 401s, not successes).
 
 ## 4. Audit classification and eligibility
 
@@ -78,14 +128,21 @@ one SQL statement (CTE), idempotent (late arrivals add to the existing day) and 
 | Setting | Default | Production behaviour |
 |---|---|---|
 | `SERVICE_SESSION_CLEANUP_MODE` | `on` | mandatory; `off` is refused at startup; `dry-run` allowed for rollout (worker logs a warning) |
-| `SERVICE_SESSION_RETENTION_HOURS` | 24 (grace) | must exceed the access-token TTL |
+| `SERVICE_SESSION_RETENTION_HOURS` | 24 (grace; accepted by the owner as the provisional technical period) | must exceed the access-token TTL |
+| `DELEGATED_SESSION_CLEANUP_MODE` / `_RETENTION_HOURS` | dev/test `on`; **production `dry-run`**; 24 | independent third switch (section 6); `off` refused in production; deletion needs the owner's explicit `on` |
 | `SERVICE_SESSION_REUSE` / `_MIN_REMAINING_SECONDS` | `on` / 180 | `off` restores one session per exchange (rollback switch) |
 | `OPERATIONAL_AUDIT_RETENTION_MODE` | dev/test `on`; **production `dry-run`** | deletion is irreversible, so production never enables it implicitly; `off` refused; `on` requires an explicit `OPERATIONAL_AUDIT_RETENTION_DAYS` |
 | `OPERATIONAL_AUDIT_RETENTION_DAYS` | 14 (technical default, not approved) | must be set explicitly for `on` in production |
 | `OPERATIONAL_AUDIT_ROLLUP_RETENTION_DAYS` | 730 | |
-| `RETENTION_BATCH_SIZE` / `_MAX_BATCHES_PER_RUN` / `_INTERVAL_MS` / `_LEASE_SECONDS` | 1000 / 20 / 300000 / 900 | |
+| `RETENTION_BATCH_SIZE` / `_MAX_BATCHES_PER_RUN` / `_INTERVAL_MS` / `_LEASE_SECONDS` | 1000 / 20 / 300000 / 900 | not increased: measured headroom is 12x at 5,000 links (section 7.2) |
+| `RETENTION_LOCK_TIMEOUT_MS` / `RETENTION_STATEMENT_TIMEOUT_MS` | 2000 / 30000 | per batch; a timed-out batch rolls back completely (section 7.7) |
 
-Session cleanup and operational-audit deletion are separate switches: the first is a mandatory technical hygiene job over data with no evidentiary value; the second deletes audit data and needs an approved period.
+Session cleanup, DELEGATED cleanup and operational-audit deletion are three independent switches (tested in every combination): the first is a mandatory technical hygiene job over data with no evidentiary value; the others delete data that carries a user id / ip / actor reference and are `dry-run` in production until approved.
+**Provisional status (owner, 2026-12-05):** 24 h session grace is accepted as the provisional technical period; raw operational events 14 days and rollups 730 days remain PROVISIONAL, are not legally approved retention periods, and production audit deletion stays `dry-run` until separately authorized. Dry-run provably deletes nothing
+(events, rollups, run ledger, AuditLog) and still records the run with the count it WOULD delete (`retentionModes.test.ts`, 4 tests).
+
+Technical, contractual and security implications of the provisional values: (a) technical - they bound the tables (section 7); shortening raw events to 7 days halves the largest table at 5,000 links; (b) contractual - a customer contract or DPA may demand a longer (or shorter) access-evidence period: unknown, owner/counsel to confirm; the protected AuditLog (rejections, revocations, identity creation, all business evidence) is not subject to this job; (c) security - the per-session trace
+(section 3.1) means an investigation can answer "who/which key/which clinic/from where/how often" for 14 days at session granularity, and per-day counts for 730 days; older questions about a specific reuse cannot be answered. Not claimed: legal or regulatory compliance.
 
 ### Justification of the provisional durations (technical reasoning, NOT legal advice)
 
@@ -97,10 +154,11 @@ Session cleanup and operational-audit deletion are separate switches: the first 
 
 ## 6. DELEGATED (and other) sessions
 
-DELEGATED sessions come from human-driven token exchange (15 min, not refreshable, FK-free like SERVICE). Staging: 126 rows total, 0 in the last 24 h; expected growth at standalone scale is small and bounded by human activity, not by a
-5-minute machine cadence. Their refresh token is never exposed, so the same eligibility predicate would be safe, but the benefit is negligible, so **they are not cleaned by this release** (decision: do not widen the job without a measured need;
-a separate follow-up task can add `kind = 'DELEGATED'` to the same predicate, with tests). Reuse is NOT applied to DELEGATED (a human session has per-user role and per-request context). PASSWORD/FEDERATED sessions need revoked-row retention for refresh-token theft
-detection (`rotateRefreshToken` revokes all sessions when a revoked session's token is replayed), so they require their own policy (follow-up, owner decision); 15 rows in staging today.
+Inspected facts: a DELEGATED session is created per server-side human token exchange (15 min), is never refreshable (its refresh token is never returned; `rotateRefreshToken` refuses the kind; no `RefreshTokenTombstone` is ever written for it), has no foreign keys pointing at it, carries `integrationId` and `assertionKid` but no tenant link; replay prevention lives in
+`IntegrationReplayGuard` (own purge by expiry); and **every** DELEGATED exchange already writes a protected, append-only AuditLog row (`integration.token.exchange`), so the session row holds no evidence of its own beyond a day of triage. Staging has 126 rows, 0 in the last 24 h.
+Decision: **implemented, narrowly**: the same engine, a separate job (`delegated-session-cleanup`), separate mode and grace, predicate `kind = 'DELEGATED' AND integrationId IS NOT NULL AND expiresAt < now - grace`. Production default is `dry-run` (the rows carry a user id, ip and user agent): it observes and records what it would delete; the owner enables `DELEGATED_SESSION_CLEANUP_MODE=on` after the same 7-day observation.
+Tested (`delegatedSessionCleanup.test.ts`, 6 tests + config tests): only expired-beyond-grace DELEGATED rows go; live, in-grace, PASSWORD, FEDERATED, unbound DELEGATED and SERVICE rows survive; the SERVICE job never touches DELEGATED rows and vice versa; AuditLog, replay guard, tombstones, identities and users are unchanged; a deleted/expired token is only ever 401 while live ones keep working; dry-run, bounded runs, run ledger and metrics (`norastock_delegated_session_cleanup_backlog`).
+Token REUSE is deliberately NOT implemented for DELEGATED (a human session has per-user role and request context). PASSWORD / FEDERATED retention stays out of scope: `rotateRefreshToken` revokes every session of a user when a revoked session's refresh token is replayed, so revoked rows are theft evidence and need their own policy (follow-up; 15 rows in staging).
 
 ## 7. Growth measurements
 
@@ -144,14 +202,33 @@ during cleanup 32.2 / 41.6 / 44.8 (about +7 ms p50, +10 ms p95). No session wait
 
 ### 7.4 Not measured
 
-Multi-day soak; production hardware; contention at 1,000+ links (see 7.5 for 225); PITR/WAL archive volume on the real host (WAL numbers above are PostgreSQL generation, not archive); the cost of `/metrics` queries at 5,000 links (bounded by design: 15 s in-process cache, index-bounded or catalog queries, backlog count capped at 100,000).
+Multi-day soak; production hardware; contention at 1,000+ links (see 7.5 for 225); PITR/WAL archive volume on the real host (WAL numbers above are PostgreSQL generation, not archive).
+
+### 7.5b Cleanup under real lock and statement timeouts [measured, real PostgreSQL 16, `retentionTimeouts.test.ts`, 6 tests]
+
+An ACCESS EXCLUSIVE lock held on `AuthSession` by another connection makes the batch fail at `lock_timeout` (2 s default; the test lowers it to 300 ms): the batch transaction rolls back completely (row count unchanged, no rollup written, no event lost), the `RetentionJobRun` row ends `FAILED` with `error = Class:code` only (no SQL, no data), the lease is released, and the NEXT run after the lock is gone deletes the rows and writes exactly one rollup increment (no duplicate; sum of rollups equals deleted events).
+A row lock on a rollup row blocks the operational-audit batch the same way. A deliberately slow delete (trigger with `pg_sleep`) hits `statement_timeout` (200 ms in the test, 30 s default) with the same rollback/status/lease outcome. A `RUNNING` row whose lease expired is taken over by the next run; concurrent rollup upserts add up (no lost update). Batch sizes were NOT increased.
+
+### 7.6 `/metrics` at 5,000 links [measured, synthetic, workstation Docker, PostgreSQL 16]
+
+Dataset: 960,007 live SERVICE sessions + 7.2 M events (steady state), then +1.44 M expired sessions (a stalled cleanup: 1.92 M eligible rows, 2.4 M sessions, 8.64 M events, 5.1 GB). Findings:
+- Before the change the session gauge was ONE full index scan over all SERVICE rows: 368 ms average, 833 ms max in PostgreSQL (3 parallel workers) with the backlog, and it grows with the table exactly when cleanup stalls. The backlog gauge on a non-ordered LIMIT used a sequential scan (up to 543 ms).
+- Changed (`retentionMetrics.ts`): live count = index range of the last 15 minutes (1 ms), oldest expired = first index entry (0.3 ms), expired count CAPPED at 100,000 (136 ms, index-only, 387 buffers), all on `AuthSession_kind_expiresAt_idx`; relation sizes are catalog lookups (1.9 ms); events: 50-100 ms; the capped counts are explicit: `norastock_retention_backlog_capped{queue="service_session_expired"|"service_session"|"delegated_session"|"operational_audit"}` is 1 when the figure is a lower bound.
+- Latency of one cold scrape (all queries, 15 samples): before 502 ms p50 / 869 ms p95 (steady state), 867 / 1,274 ms (large backlog); after 270 / 625 ms (steady) and 255 / 783 ms (large backlog). Cached scrape (15 s in-process cache): 0.002-0.005 ms, 0 database transactions over 500 scrapes. 40 parallel cold scrapes: one shared computation (5-39 database transactions in total, at most 3 backends), wall 193-274 ms.
+- CPU: the PostgreSQL container averaged 20 % of one core over the sampled collections with brief peaks of 130-157 % (parallel workers of the remaining exact counts) while 40 collections were forced back to back; at the real cadence (one collection per 15 s per scrape interval) this is well below 1 % of a core. Connections: at most 3 concurrent backends.
+- Decision: no further change needed; the remaining cost is an index-bounded 100-150 ms query once per cache window. `/metrics` stays authenticated (Bearer, unchanged; tested). No high-cardinality label was added (queue and outcome only).
+
+### 7.7 Cost of the per-session trace update on reuse [measured, 5,000-link table, 10,000 updates]
+
+The reuse path adds one single-row UPDATE by primary key on the session's event row (section 3.1): 72 microseconds each (10,000 in 0.72 s), 0.86-1.4 KB WAL each (the first pass includes full-page images); updates are not HOT (the table is insert-only and fully packed), so each also adds index entries to the event indexes.
+Expected at the 5-minute sync cadence (2/3 of exchanges are reuses): about 14,400 updates/day at 225 links (about 12-20 MB WAL/day), 64,000 at 1,000 links (about 55-90 MB/day), 320,000 at 5,000 links (about 275-450 MB/day, i.e. comparable to a day of cleanup WAL). Accepted at 225 and 1,000 links. A table fillfactor (about 70-80 %) would make these updates HOT at about 1.3x table size; it was NOT applied (unreleased migration, measured need only appears beyond 1,000 links): decide with production data after the 7-day observation. The lever that removes the cost entirely is not tracing reuses (`SERVICE_SESSION_REUSE_TRACE` does not exist; adding it would be a code change).
 
 ## 8. Metrics and alerts
 
 `/metrics` (private network, `Authorization: Bearer $METRICS_TOKEN`, refused otherwise; tested) adds, all DB-derived and cached 15 s: `norastock_service_sessions{state=live|expired}`, `norastock_service_sessions_oldest_expired_age_seconds`,
-`norastock_service_session_cleanup_backlog` (capped 100,000), `norastock_operational_audit_events_created{window=1h|24h}`, `norastock_operational_audit_oldest_age_seconds`, `norastock_operational_audit_backlog`,
+`norastock_service_session_cleanup_backlog` and `norastock_delegated_session_cleanup_backlog` (both capped 100,000; `norastock_retention_backlog_cap` states the cap and `norastock_retention_backlog_capped{queue=service_session|delegated_session|operational_audit}` is 1 when a gauge is a LOWER BOUND, 0 when exact), `norastock_operational_audit_events_created{window=1h|24h}`, `norastock_operational_audit_oldest_age_seconds`, `norastock_operational_audit_backlog`,
 `norastock_relation_bytes{relation,part}`, `norastock_relation_tuples{relation,state}`, `norastock_retention_last_success_timestamp_seconds{job}`, `norastock_retention_failed_runs_24h{job}`, `norastock_retention_interrupted_runs_24h{job}`,
-`norastock_retention_rows_deleted_1h{job}`, `norastock_retention_metrics_up`, plus in-process `norastock_service_token_exchanges_total{outcome=session_created|session_reused|...}` and service-request counters.
+`norastock_retention_rows_deleted_1h{job}`, `norastock_retention_metrics_up`, plus in-process `norastock_service_token_exchanges_total{outcome=session_created|session_reused|session_fallback}` and service-request counters.
 Label values are fixed names (relations, jobs, states, outcomes, windows); never ids, tenants, IPs or tokens (tested).
 
 Suggested alerts: cleanup backlog > 40,000 for 30 min; oldest expired age > grace + 2 h; no successful run for 30 min (`time() - last_success`); failed runs 24 h > 0; interrupted runs repeating; dead tuples of `AuthSession`/`OperationalAuditEvent` > 20% of live; relation bytes growing > 1.5x the 7-day trend; `norastock_retention_metrics_up == 0`; and a running mode of `dry-run` more than 14 days in production (worker logs a warning at start).
