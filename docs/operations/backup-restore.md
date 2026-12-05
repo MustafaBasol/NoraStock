@@ -34,6 +34,8 @@ $C up -d                                  # migrate job is a no-op (all applied)
 ./deploy/smoke.sh                         # see script header for variables
 ```
 
+With the restore fence enforced (production default; the staging compose rehearses it with the `norastock_state` ledger volume) a restored database is REFUSED at start (`RESTORE_DETECTED`) until `recovery:fence ack` has been run: the sequence above then has an extra step between `./deploy/restore.sh` and `$C up -d` (export the manifest from the authoritative database BEFORE destroying it; see `restore-fence.md` section 4). The first start of the version that introduces the fence on a database that already holds data needs `recovery:fence init` once (section 3).
+
 A restored database already contains `_prisma_migrations`, so the `migrate` job reports "No pending migrations" and
 `/readyz` turns green. Restoring a dump taken on an *older* release then deploying a newer image applies the missing
 migrations normally; restoring a *newer* dump under an older image is allowed (readiness accepts a database ahead of

@@ -23,9 +23,11 @@ x-api-env: &api-env
   TRUST_PROXY_HOPS: "2" # client -> TLS proxy -> web nginx -> api
   BUILD_VERSION: ${NORASTOCK_IMAGE_TAG:-local}
   HOME: /tmp
-  # Restore fence: the staging stack is a rehearsal environment without the independent ledger volume; production co-hosting enforces it
-  # (deploy/prod-cohost). Set RECOVERY_FENCE_MODE=enforce here only together with a ledger volume mounted at RECOVERY_STATE_FILE.
-  RECOVERY_FENCE_MODE: ${RECOVERY_FENCE_MODE:-off}
+  # Restore fence (docs/operations/restore-fence.md): staging rehearses the PRODUCTION configuration, i.e. enforce with the independent boot-ledger volume
+  # norastock_state. An EXISTING database with data and no ledger is refused by design: run `recovery:fence init` once before the first start of this
+  # version (docs/operations/restore-fence.md section 3). RECOVERY_FENCE_MODE=off is an emergency override for rehearsals only.
+  RECOVERY_FENCE_MODE: ${RECOVERY_FENCE_MODE:-enforce}
+  RECOVERY_STATE_FILE: /var/lib/norastock-state/boot-ledger.json
   # --- e-mail (production REFUSES to start unless MAIL_PROVIDER=smtp, SMTP_HOST, a real MAIL_FROM and TLS) ---
   MAIL_PROVIDER: ${MAIL_PROVIDER:-smtp}
   MAIL_FROM: ${MAIL_FROM:?set MAIL_FROM (real sender address, see docs/operations/email.md)}
@@ -97,6 +99,7 @@ services:
     <<: *hardening
     image: norastock-api:${NORASTOCK_IMAGE_TAG:-local}
     environment: *api-env
+    volumes: [norastock_state:/var/lib/norastock-state]
     depends_on:
       postgres: { condition: service_healthy }
       migrate: { condition: service_completed_successfully }
@@ -117,6 +120,7 @@ services:
       <<: *api-env
       DB_POOL_MAX: "5"
       NODE_OPTIONS: --max-old-space-size=256
+    volumes: [norastock_state:/var/lib/norastock-state]
     depends_on:
       postgres: { condition: service_healthy }
       migrate: { condition: service_completed_successfully }
@@ -184,3 +188,5 @@ services:
 
 volumes:
   pgdata: {}
+  # Independent boot ledger (restore fence); NOT part of pgdata and never restored with it. Do not remove with `down -v`.
+  norastock_state: {}
