@@ -4,6 +4,7 @@
  *   npm run recovery:fence -- init [--force]
  *   npm run recovery:fence -- export-manifest --out <file>
  *   npm run recovery:fence -- ack [--manifest <file> [--manifest-sha256 <hex>]] --reason "<text>" [--restart] [--force-ledger-reset]
+ *   npm run recovery:fence -- verify --peer-report <file> --peer-report-sha256 <hex> --reason "<text>" [--dry-run] [--max-report-age-hours <n>]
  *   npm run recovery:fence -- status
  *
  * Operates on the database of DATABASE_URL and the ledger at RECOVERY_STATE_FILE, whatever RECOVERY_FENCE_MODE says. Never prints secrets.
@@ -81,7 +82,35 @@ async function main(): Promise<number> {
       console.log(`  sessions revoked: ${r.sessionsRevoked}; assertionNotBefore=${r.assertionNotBefore}; fenceEpoch=${r.fenceEpoch}; baseline=${r.baseline}`);
       if (r.mode === 'QUARANTINE') console.log(`  quarantined tenant links: ${r.quarantinedLinks}`);
       if (r.applied) for (const [k, v] of Object.entries(r.applied)) console.log(`  ${k}: listed=${v.listed} changed=${v.changed} unmatched=${v.unmatched}`);
-      console.log('  ledger status: PENDING_VERIFICATION (reads open, writes 423 RECOVERY_VERIFICATION_REQUIRED) - start api + worker, then run the verification gate');
+      console.log('  ledger status: PENDING_VERIFICATION (reads open, writes 423 RECOVERY_VERIFICATION_REQUIRED) - start api + worker, generate the peer report on NoraMedi, then run `verify`');
+      return 0;
+    }
+    if (cmd === 'verify') {
+      const reason = str(flags.get('reason'));
+      if (!reason) throw new Error('--reason "<text>" is required');
+      const reportFile = str(flags.get('peer-report'));
+      if (!reportFile) throw new Error('--peer-report <file> is required (generate it on NoraMedi: npm run norastock:recovery-peer-report)');
+      const pin = str(flags.get('peer-report-sha256'));
+      if (!pin) throw new Error('--peer-report-sha256 <hex> is required (the digest printed by the generator, recorded out of band)');
+      const maxAge = str(flags.get('max-report-age-hours'));
+      const { loadPeerReportFile } = await import('../../src/recovery/peerReport.js');
+      const peerReport = loadPeerReportFile(reportFile, pin);
+      const { verifyRecovery } = await import('../../src/recovery/verify.js');
+      const r = await verifyRecovery({ peerReport, reason, stateFile, dryRun: flags.get('dry-run') === true, ...(maxAge ? { maxReportAgeHours: Number(maxAge) } : {}) });
+      const c = r.counts;
+      console.log(`peer report ${r.evidenceSha256} (generated ${peerReport.body.generatedAt}); fenceEpoch=${r.fenceEpoch}`);
+      console.log(`  peer clinics=${c.peerClinics} noraStockLinks=${c.noraStockLinks} peerOperations=${c.peerOperations} doneChecked=${c.doneOperationsChecked} evidenceRuns=${c.evidenceRunsChecked} cursors=${c.cursorsChecked}`);
+      for (const f of r.findings) console.log(`  [${f.severity}] ${f.code}${f.subject ? ` (${f.subject})` : ''}: ${f.detail}`);
+      if (!r.ok) {
+        console.log(`VERIFICATION BLOCKED: ${c.blocking} blocking finding(s), ${c.info} info. NOTHING was changed; the system stays PENDING_VERIFICATION (writes 423).`);
+        if (r.worklist.length > 0) {
+          console.log('WORKLIST - DONE_IN_PEER_MISSING_IN_NORASTOCK: reset these NoraMedi operations to pending (same idempotency key, resultJson cleared, outbox event re-published), then regenerate the peer report and re-run verify:');
+          for (const w of r.worklist) console.log(`  operation ${w.operationId} clinic ${w.clinicId} kind ${w.kind} key ${w.idempotencyKey}${w.missingMovementIds.length ? ` missingMovements ${w.missingMovementIds.join(',')}` : ''}${w.missingNoraStockKeys.length ? ` missingKeys ${w.missingNoraStockKeys.join(',')}` : ''}`);
+        }
+        return 1;
+      }
+      if (r.dryRun) console.log('DRY RUN: every check passed; nothing was written (still PENDING_VERIFICATION). Re-run without --dry-run to leave it.');
+      else console.log('VERIFIED: recovery.fence.verified audited; ledger status OK - writes are open again (links suspended / quarantined by the acknowledgement stay so until an owner resumes them).');
       return 0;
     }
     if (cmd === 'status') {
@@ -103,7 +132,7 @@ async function main(): Promise<number> {
       console.log(db.watermark.auditLogCount > 0 || db.integrationClientCount > 0 ? 'comparison: no usable ledger and the database holds data (run init on a known-good deployment, or ack after a restore)' : 'comparison: no ledger, empty database (first boot will initialise it)');
       return r.kind === 'missing' && db.watermark.auditLogCount === 0 && db.integrationClientCount === 0 ? 0 : 1;
     }
-    console.error('usage: recovery:fence <init [--force] | export-manifest --out <file> | ack [--manifest <file>] --reason <text> | status>');
+    console.error('usage: recovery:fence <init [--force] | export-manifest --out <file> | ack [--manifest <file>] --reason <text> | verify --peer-report <file> --peer-report-sha256 <hex> --reason <text> [--dry-run] | status>');
     return 2;
   } catch (e) {
     console.error(`recovery:fence ${cmd} failed: ${(e as Error).message}`);

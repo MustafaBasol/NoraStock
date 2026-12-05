@@ -527,6 +527,11 @@ NoraMedi and NoraStock hold two halves of one inventory truth (NoraStock = autho
     2 = findings, 1 = failure; `--redrive` replays stranded PENDING operations idempotently, parked operations are never touched), preceded by
     `norastockProjectionSync.ts --clinic <id> [--rebootstrap]` when the projection is INCOMPLETE.
   Findings are resolved before users are let back in; never "fix" by editing the append-only ledger.
+  **Mandatory production recovery gate (NORASTOCK-011; enforced by code on the NoraStock side).** Both reconciliations above are the investigation tools; the GATE is `recovery:fence verify`:
+  stop writers on both sides -> `export-manifest` -> restore -> NoraStock `ack` -> start NoraStock (reads only, writes 423) -> NoraMedi start-up guard -> generate the NoraMedi peer report
+  (`npm run norastock:recovery-peer-report -- --out <file>` in `server/`) -> `recovery:fence verify --peer-report <file> --peer-report-sha256 <sha256> --reason "<text>"` -> writes reopen -> re-drive the worklist
+  (operations NoraMedi holds as done that the restored NoraStock lacks: reset to pending, same key, regenerate the report, verify again). Details, checks, what is code vs operator procedure and the limits:
+  `docs/operations/restore-fence.md` section 7 and NoraMedi `docs/integrations/norastock/recovery-gate-011.md`. NoraStock stays PENDING_VERIFICATION (423 on every mutation) until `verify` passes.
 
 ### 16.3 Local verification of the importer failure drills (NORASTOCK-007)
 

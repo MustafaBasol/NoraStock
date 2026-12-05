@@ -152,21 +152,25 @@ export async function heartbeatOnce(opts: EvalOpts = {}): Promise<HeartbeatResul
 }
 
 /**
- * Leave PENDING_VERIFICATION. INTERNAL: the `verify` command (a later work package) calls this after the verification evidence has been checked.
- * Refuses while the database does not match the ledger or an acknowledgement is unfinished.
+ * Leave PENDING_VERIFICATION. INTERNAL: only `verifyRecovery` (recovery/verify.ts, CLI `recovery:fence verify`) calls this after the verification
+ * evidence has been checked. Refuses while the database does not match the ledger or an acknowledgement is unfinished; `expectFenceEpoch` refuses
+ * when a newer acknowledgement replaced the one that was verified; `audit: false` = the caller already wrote the (deduplicated) audit row.
  */
-export async function markVerified(o: { stateFile?: string; evidenceSha256?: string } = {}): Promise<Ledger> {
+export async function markVerified(o: { stateFile?: string; evidenceSha256?: string; audit?: boolean; expectFenceEpoch?: number } = {}): Promise<Ledger> {
   const file = o.stateFile ?? fenceSettings().stateFile;
   const r = readLedgerFile(file);
   if (r.kind !== 'ok') throw new FenceError('LEDGER_UNAVAILABLE', `boot ledger is ${r.kind}`);
   if (r.ledger.ackInProgress) throw new FenceError('ACK_INCOMPLETE', 'the acknowledgement is unfinished; re-run `recovery:fence ack`');
+  if (o.expectFenceEpoch !== undefined && r.ledger.fenceEpoch !== o.expectFenceEpoch) throw new FenceError('FENCE_EPOCH_CHANGED', 'a newer acknowledgement replaced the one that was verified; verify again');
   const db = await readDbState();
   const reasons = compareToLedger(r.ledger, db);
   if (reasons.length > 0) throw new FenceError('RESTORE_DETECTED', reasons.join('; '));
   if (r.ledger.status === 'OK') return r.ledger;
-  await prisma.auditLog.create({
-    data: { actorType: 'SYSTEM', action: 'recovery.fence.verified', entityType: 'RecoveryLedger', metadata: { fenceEpoch: r.ledger.fenceEpoch, ...(o.evidenceSha256 ? { evidenceSha256: o.evidenceSha256 } : {}) } as Prisma.InputJsonValue },
-  });
+  if (o.audit !== false) {
+    await prisma.auditLog.create({
+      data: { actorType: 'SYSTEM', action: 'recovery.fence.verified', entityType: 'RecoveryLedger', metadata: { fenceEpoch: r.ledger.fenceEpoch, ...(o.evidenceSha256 ? { evidenceSha256: o.evidenceSha256 } : {}) } as Prisma.InputJsonValue },
+    });
+  }
   const after = await readDbState();
   const next: Ledger = { ...r.ledger, status: 'OK', watermark: after.watermark, lastHeartbeatAt: new Date().toISOString() };
   writeLedgerFile(file, next);

@@ -65,6 +65,7 @@ import { commitReservation, releaseReservation, reserveStock } from '../services
 import { reverseMovement } from '../services/consumption/reversal.js';
 import { SCALE, subRound } from '../lib/decimalMath.js';
 import { decodeProcurementCursor, readProcurementPage } from './procurementFeed.js';
+import { decodeCursor, encodeCursor } from './movementCursor.js';
 
 const router = Router();
 
@@ -613,19 +614,7 @@ router.get(
   }),
 );
 
-export function encodeCursor(createdAt: Date, id: string): string {
-  return Buffer.from(JSON.stringify([createdAt.toISOString(), id])).toString('base64url');
-}
-export function decodeCursor(c: string): { createdAt: Date; id: string } | null {
-  try {
-    const [iso, id] = JSON.parse(Buffer.from(c, 'base64url').toString('utf8')) as [string, string];
-    const d = new Date(iso);
-    if (Number.isNaN(d.getTime()) || typeof id !== 'string' || id.length === 0 || id.length > 100) return null;
-    return { createdAt: d, id };
-  } catch {
-    return null;
-  }
-}
+export { encodeCursor, decodeCursor };
 
 /** Organization + linked-site scope shared by the read feeds (movements, batches, procurement): SERVICE = asserted still-linked sites; DELEGATED = linked AND accessible sites. */
 async function resolveFeedScope(req: IntReq): Promise<{
