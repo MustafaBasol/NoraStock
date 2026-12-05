@@ -59,6 +59,8 @@ x-api-env: &api-env
   # Restore-time authorization fence (docs/operations/restore-fence.md). Empty = built-in default (production: enforce). The boot ledger lives on
   # the SEPARATE named volume norastock_state (never inside the database that is restored). `off` disables the fence and is not a supported production setting.
   RECOVERY_FENCE_MODE: ${RECOVERY_FENCE_MODE:-}
+  # `off` (and a heartbeat > 60 s) is REFUSED in production unless this is exactly I_UNDERSTAND_THIS_DISABLES_RESTORE_PROTECTION.
+  RECOVERY_FENCE_ALLOW_OFF: ${RECOVERY_FENCE_ALLOW_OFF:-}
   RECOVERY_STATE_FILE: /var/lib/norastock-state/boot-ledger.json
   RECOVERY_HEARTBEAT_SECONDS: ${RECOVERY_HEARTBEAT_SECONDS:-}
 

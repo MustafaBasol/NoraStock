@@ -111,6 +111,16 @@ change nothing and no interleaving ever produced a 5xx; reuse racing explicit re
 A fallback session carries exactly the verified grants (tenant link, sites, scopes, `kid`, actor), the normal 15-minute expiry (never extended; the access token never outlives it), is marked `fallback: true` in its event and counted in `norastock_service_token_exchanges_total{outcome="session_fallback"}`, its assertion stays single-use (replay refused 401 ASSERTION_REPLAYED), and it cannot reach another organization's clinic (403).
 Bounded: N exchanges blocked on the lock create at most N sessions (12 -> 12, none failed, all finished in < 15 s) and they drain through the normal cleanup. This is the pre-reuse behaviour (one session per exchange) and it only occurs while the lock is contended; the existing per-IP rejected-call limiter is unchanged (it counts 401s, not successes).
 
+### 3.4 Known limits of the trace and of the fallback (review follow-up)
+
+- **Transitional untraced reuse.** The durable per-session trace (3.1) is the `OperationalAuditEvent` row written when a session is CREATED and updated in place by every reuse. A SERVICE session that was created BEFORE this version was deployed has no such row: a
+  reuse of it still works and is still counted (the per-day rollup counter `integration.service.session.reused` and the structured log line), but the in-place `UPDATE ... WHERE id = <session>` matches no row, so no per-session `reuseCount` / `lastReusedAt` / `reuseIps` exist for it.
+  The window closes by itself: such a session lives at most the normal SERVICE session lifetime (15 minutes, never extended) after the deploy, and every session created afterwards carries its row. Investigations of that first quarter hour after the deploy must use the rollup counter and the logs.
+- **The lock-timeout fallback is not only about the advisory lock.** The fallback (an independent create instead of a failed exchange) fires on PostgreSQL `55P03` (lock timeout) and on Prisma `P2028` / `P2034` (interactive-transaction timeout / write conflict). `P2028` also occurs when the
+  connection pool is exhausted (the transaction cannot start within `maxWait`), i.e. under general database pressure, not just under contention on one `userId|tenantLinkId|kid` key. In that situation every blocked exchange creates its own session (the pre-reuse behaviour), which adds load
+  exactly when the database is already struggling; the sessions are valid, bounded by 15 minutes, drained by the normal cleanup and carry `fallback: true`. The only limiter on that path is the existing per-IP rejected-call limiter, which counts 401s, not successes: it does not bound how many
+  successful fallback exchanges a legitimate caller makes. Watch `norastock_service_token_exchanges_total{outcome="session_fallback"}`; a sustained non-zero rate means pool exhaustion or lock contention to investigate, not a normal state.
+
 ## 4. Audit classification and eligibility
 
 | Class | Examples | Where | Retention |

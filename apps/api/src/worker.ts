@@ -17,6 +17,7 @@ getMailProvider();
 
 // Restore fence: refuse to schedule ANY job when the database is not the one the independent boot ledger describes (restored / foreign).
 const { runStartupFence, heartbeatOnce } = await import('./recovery/fence.js');
+const { isRecoveryPending } = await import('./recovery/state.js');
 await runStartupFence('norastock-worker');
 // The worker is the single periodic writer of the boot ledger (watermark heartbeat). A mismatch while running (database swapped / restored
 // under a live worker) is fatal: fail closed rather than keep delivering with a database the ledger does not recognise.
@@ -74,6 +75,7 @@ loop('email', config.OUTBOX_POLL_MS, async () => {
   }
 });
 loop('maintenance', MAINTENANCE_INTERVAL_MS, async () => {
+  if (isRecoveryPending()) return; // S5: no mutating maintenance while a restore is unverified / detected
   const r = await runMaintenance();
   if (r.expiredReservations > 0) logger.info(r, 'maintenance');
 });
@@ -83,6 +85,7 @@ if (config.SERVICE_SESSION_CLEANUP_MODE !== 'on' || config.OPERATIONAL_AUDIT_RET
 }
 // NORASTOCK-012: bounded cleanup of expired SERVICE sessions + operational audit retention (lease-protected, multi-worker safe).
 loop('retention', config.RETENTION_INTERVAL_MS, async () => {
+  if (isRecoveryPending()) return; // S5
   const r = await runRetention();
   const s = r.serviceSessions;
   const d = r.delegatedSessions;

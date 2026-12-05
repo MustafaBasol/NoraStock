@@ -2,6 +2,7 @@
 import prisma from '../db.js';
 import { pruneRefreshTombstones } from '../auth/sessions.js';
 import { purgeEmailOutbox } from '../platform/emailOutbox.js';
+import { isRecoveryPending } from '../recovery/state.js';
 import { expireReservations } from '../services/consumption/reservations.js';
 
 export type PruneResult = { replayGuards: number; launchCodes: number; idempotencyRecords: number; linkCodes: number; dispatchedOutbox: number; refreshTombstones: number };
@@ -20,8 +21,12 @@ export async function pruneExpired(now: Date = new Date()): Promise<PruneResult>
 }
 
 export async function runMaintenance(now: Date = new Date()) {
+  // S5: while a restore is unverified (or detected at runtime) nothing is expired / pruned: the restored rows are evidence until verification.
+  if (isRecoveryPending()) {
+    return { expiredReservations: 0, pruned: { replayGuards: 0, launchCodes: 0, idempotencyRecords: 0, linkCodes: 0, dispatchedOutbox: 0, refreshTombstones: 0 } satisfies PruneResult, email: { deleted: 0, scrubbed: 0 }, paused: true as const };
+  }
   const expired = await expireReservations(now);
   const pruned = await pruneExpired(now);
   const email = await purgeEmailOutbox(now);
-  return { expiredReservations: expired, pruned, email };
+  return { expiredReservations: expired, pruned, email, paused: false as const };
 }

@@ -413,8 +413,12 @@ describe('restored DELEGATED sessions', () => {
     expect(w.status).toBe(423);
     expect(w.body.code).toBe('RECOVERY_VERIFICATION_REQUIRED');
     const ex = await exchange(integ, { org: A.extOrg, orgRole: 'OWNER', sub: 'owner' });
-    expect(ex.status).toBe(403);
-    expect(ex.body.code).toBe('TENANT_SUSPENDED');
+    expect(ex.status, 'F5(b): the DELEGATED exchange is closed while the restore is unverified').toBe(423);
+    expect(ex.body.code).toBe('RECOVERY_VERIFICATION_REQUIRED');
+    await markVerified({ stateFile });
+    const ex2 = await exchange(integ, { org: A.extOrg, orgRole: 'OWNER', sub: 'owner' });
+    expect(ex2.status, 'after verification the link suspension answers').toBe(403);
+    expect(ex2.body.code).toBe('TENANT_SUSPENDED');
     expect((await prisma.integrationTenantLink.findFirstOrThrow({ where: { organizationId: A.organizationId } })).status).toBe('SUSPENDED');
     const m = await prisma.membership.findMany({ where: { organizationId: A.organizationId, status: 'DISABLED' } });
     expect(m.length).toBeGreaterThan(0);
@@ -450,7 +454,7 @@ describe('acknowledgement without a manifest (quarantine)', () => {
     const exC = await exchangeService(integ2, { org: C.extOrg, ...BOTH_C });
     expect(exC.status, 'even the never-revoked tenant gets nothing in quarantine').toBe(403);
     expect(exC.body.code).toBe('TENANT_SUSPENDED');
-    expect((await exchange(integ2, { org: C.extOrg, orgRole: 'OWNER', sub: 'owner' })).status).toBe(403);
+    expect((await exchange(integ2, { org: C.extOrg, orgRole: 'OWNER', sub: 'owner' })).status, 'F5(b): delegated exchange closed while pending').toBe(423);
     const audit = await prisma.auditLog.findFirstOrThrow({ where: { action: 'recovery.fence.acknowledged' } });
     expect(audit.metadata).toMatchObject({ mode: 'QUARANTINE', reason: 'no manifest available' });
 
@@ -460,6 +464,8 @@ describe('acknowledgement without a manifest (quarantine)', () => {
     const cTok = await serviceToken(integ2, { org: C.extOrg, ...BOTH_C });
     await expectProbe('resumed tenant C (pending)', cTok.token, 'c-s1', c1.id, WRITES_BLOCKED);
     expect((await exchangeService(integ, { org: A.extOrg, ...BOTH })).status, 'A stays quarantined').toBe(403);
+    await markVerified({ stateFile });
+    expect((await exchange(integ, { org: A.extOrg, orgRole: 'OWNER', sub: 'owner' })).status, 'after verification A is still suspended').toBe(403);
   });
 });
 
@@ -716,10 +722,16 @@ describe('startup rules', () => {
     const hb = await heartbeatOnce();
     expect(hb.wrote).toBe(false);
     expect(hb.verdict.ok).toBe(false);
-    expect(readFileSync(stateFile, 'utf8')).toBe(afterFirst);
+    // F2: the mismatch is recorded fail-closed (status + restoreDetected) but identity, watermark and high-water row are NEVER overwritten by the heartbeat
+    const before = JSON.parse(afterFirst) as Record<string, unknown>;
+    const after = JSON.parse(readFileSync(stateFile, 'utf8')) as Record<string, unknown>;
+    expect(after.restoreDetected).toBeDefined();
+    expect(after.status).toBe('PENDING_VERIFICATION');
+    const strip = (l: Record<string, unknown>) => { const { status: _s, restoreDetected: _r, ...rest } = l; return rest; };
+    expect(strip(after)).toEqual(strip(before));
     expect(afterFirst).not.toBe(backupFile);
-    // directory holds no leftover temp files
-    expect(readdirSync(dir).filter((f) => f.endsWith('.tmp'))).toEqual([]);
+    // directory holds no leftover temp or lock files
+    expect(readdirSync(dir).filter((f) => f.endsWith('.tmp') || f.endsWith('.lock'))).toEqual([]);
   });
 });
 
@@ -730,8 +742,9 @@ describe('PENDING_VERIFICATION', () => {
     const backup = await takeBackup();
     await marker();
     await heartbeatOnce();
+    const manifest = await exportManifestFromLiveDatabase(); // MANIFEST mode: password sign-in stays available (QUARANTINE refuses it, see the F3 tests)
     await restoreBackup(backup);
-    await acknowledgeRestore({ reason: 'pending drill', stateFile });
+    await acknowledgeRestore({ reason: 'pending drill', manifest, stateFile });
   }
 
   it('refuses mutating requests, keeps reads, health, readiness, login and the assertion exchange open', async () => {
@@ -748,9 +761,10 @@ describe('PENDING_VERIFICATION', () => {
       expect(r.status, `${method} ${url}`).toBe(423);
       expect(r.body.code).toBe('RECOVERY_VERIFICATION_REQUIRED');
     }
-    // login / refresh / logout / assertion exchange are NOT blocked by the gate (they answer on their own merits)
+    // login / refresh / logout are NOT blocked by the gate (they answer on their own merits)
     for (const url of ['/api/v1/auth/login', '/api/v1/auth/refresh', '/api/v1/auth/logout']) expect((await api().post(url).send({})).status, url).not.toBe(423);
-    expect((await api().post('/api/integration/v1/token').send({})).status).not.toBe(423);
+    // F5(b): the federated / DELEGATED /token exchange (it creates identities and memberships) is closed; an assertion that is not a SERVICE assertion is treated as one
+    expect((await api().post('/api/integration/v1/token').send({})).status).toBe(423);
     expect((await api().get('/api/v1/auth/me')).status).toBe(401); // reads reach authentication
   });
 

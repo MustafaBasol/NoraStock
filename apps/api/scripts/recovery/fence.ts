@@ -3,7 +3,7 @@
  *
  *   npm run recovery:fence -- init [--force]
  *   npm run recovery:fence -- export-manifest --out <file>
- *   npm run recovery:fence -- ack [--manifest <file> [--manifest-sha256 <hex>]] --reason "<text>" [--restart] [--force-ledger-reset]
+ *   npm run recovery:fence -- ack [--manifest <file> --manifest-sha256 <hex>] --reason "<text>" [--restart] [--force-ledger-reset]
  *   npm run recovery:fence -- verify --peer-report <file> --peer-report-sha256 <hex> --reason "<text>" [--dry-run] [--max-report-age-hours <n>]
  *   npm run recovery:fence -- status
  *
@@ -26,6 +26,13 @@ export function parseArgs(argv: string[]): Args {
     else flags.set(a.slice(2), true);
   }
   return { cmd, flags };
+}
+
+/** S3: a manifest is applied to a restored (untrusted) database, so its digest must be pinned out of band (printed by `export-manifest` on the authoritative side). */
+export function assertManifestPinned(manifestFile: string | undefined, pinned: string | undefined): void {
+  if (manifestFile && !pinned) throw new Error('--manifest-sha256 <hex> is required with --manifest (the digest printed by export-manifest, recorded out of band)');
+  if (!manifestFile && pinned) throw new Error('--manifest-sha256 was given without --manifest');
+  if (pinned && !/^[0-9a-fA-F]{64}$/.test(pinned)) throw new Error('--manifest-sha256 must be a 64-character hex digest');
 }
 
 const str = (v: string | true | undefined): string | undefined => (typeof v === 'string' ? v : undefined);
@@ -64,7 +71,7 @@ async function main(): Promise<number> {
       console.log(
         `  restrictive: clients=${r.integrationClients.length} retiredKeys=${r.integrationKeys.length} inactiveUsers=${r.inactiveUsers.length} restrictedLinks=${r.tenantLinks.length} ` +
           `entitlementDenials=${r.entitlementDenials.length} orgs=${r.organizations.length} purgedOrgs=${r.purgedOrganizationIds.length} remoteStates=${r.remoteStates.length} ` +
-          `revokedSessions=${r.revokedSessions.length} revokedApiKeys=${r.revokedApiKeys.length} disabledMemberships=${r.disabledMemberships.length}`,
+          `revokedSessions=${r.revokedSessions.length} revokedApiKeys=${r.revokedApiKeys.length} disabledMemberships=${r.disabledMemberships.length} credentials=${r.credentials.length} memberships=${r.memberships.length}`,
       );
       console.log('  record the sha256 and pass it to `ack --manifest-sha256` on the restored database');
       return 0;
@@ -74,13 +81,17 @@ async function main(): Promise<number> {
       if (!reason) throw new Error('--reason "<text>" is required');
       const manifestFile = str(flags.get('manifest'));
       const { loadManifestFile } = await import('../../src/recovery/manifest.js');
-      const manifest = manifestFile ? loadManifestFile(manifestFile, str(flags.get('manifest-sha256'))) : undefined;
+      const pinned = str(flags.get('manifest-sha256'));
+      // S3: a manifest is applied to a restored (untrusted) database: its digest must be pinned out of band, taken from the export on the authoritative side.
+      assertManifestPinned(manifestFile, pinned);
+      const manifest = manifestFile ? loadManifestFile(manifestFile, pinned) : undefined;
       const { acknowledgeRestore } = await import('../../src/recovery/ack.js');
       const r = await acknowledgeRestore({ reason, ...(manifest ? { manifest } : {}), stateFile, restart: flags.get('restart') === true, forceLedgerReset: flags.get('force-ledger-reset') === true });
       console.log(`recovery acknowledged (${r.resumed ? 'RESUMED' : 'new'} ack ${r.ackId})`);
       console.log(`  mode: ${r.mode}${r.mode === 'QUARANTINE' ? ' (NO manifest: every tenant link was suspended and service access disabled)' : ` (manifest ${r.manifestSha256})`}`);
+      console.log(`  invalidated: passwordResetTokens=${r.invalidated.passwordResetTokens} linkCodes=${r.invalidated.linkCodes} invitations=${r.invalidated.invitations}`);
       console.log(`  sessions revoked: ${r.sessionsRevoked}; assertionNotBefore=${r.assertionNotBefore}; fenceEpoch=${r.fenceEpoch}; baseline=${r.baseline}`);
-      if (r.mode === 'QUARANTINE') console.log(`  quarantined tenant links: ${r.quarantinedLinks}`);
+      if (r.mode === 'QUARANTINE') console.log(`  quarantined tenant links: ${r.quarantinedLinks}; password hashes nulled: ${r.passwordsNulled} (users sign in again through the password-reset flow, platform administrators through bootstrap:admin; password sign-in answers 423 until verification)`);
       if (r.applied) for (const [k, v] of Object.entries(r.applied)) console.log(`  ${k}: listed=${v.listed} changed=${v.changed} unmatched=${v.unmatched}`);
       console.log('  ledger status: PENDING_VERIFICATION (reads open, writes 423 RECOVERY_VERIFICATION_REQUIRED) - start api + worker, generate the peer report on NoraMedi, then run `verify`');
       return 0;
@@ -116,7 +127,7 @@ async function main(): Promise<number> {
     if (cmd === 'status') {
       const { readLedgerFile } = await import('../../src/recovery/ledger.js');
       const { readDbState } = await import('../../src/recovery/dbState.js');
-      const { compareToLedger } = await import('../../src/recovery/fence.js');
+      const { restoreReasons } = await import('../../src/recovery/fence.js');
       const r = readLedgerFile(stateFile);
       const db = await readDbState();
       console.log(`ledger file: ${stateFile} -> ${r.kind}${r.kind === 'corrupt' ? ` (${r.reason})` : ''}`);
@@ -124,8 +135,9 @@ async function main(): Promise<number> {
       if (r.kind === 'ok') {
         const l = r.ledger;
         console.log(`ledger: oid=${l.databaseOid} systemIdentifier=${l.systemIdentifier} timeline=${l.timelineId} auditRows=${l.watermark.auditLogCount} max=${l.watermark.auditLogMaxCreatedAt ?? 'none'}`);
-        console.log(`status=${l.status} fenceEpoch=${l.fenceEpoch} assertionNotBefore=${l.assertionNotBefore ?? 'none'} lastAckAt=${l.lastAckAt ?? 'never'} lastHeartbeatAt=${l.lastHeartbeatAt}${l.ackInProgress ? ` ACK-IN-PROGRESS(${l.ackInProgress.id})` : ''}`);
-        const reasons = compareToLedger(l, db);
+        console.log(`status=${l.status} fenceEpoch=${l.fenceEpoch} assertionNotBefore=${l.assertionNotBefore ?? 'none'} lastAckAt=${l.lastAckAt ?? 'never'} lastHeartbeatAt=${l.lastHeartbeatAt}${l.ackInProgress ? ` ACK-IN-PROGRESS(${l.ackInProgress.id})` : ''}${l.ackMode ? ` ackMode=${l.ackMode}` : ''}`);
+        if (l.restoreDetected) console.log(`RESTORE DETECTED AT RUNTIME ${l.restoreDetected.at}: ${l.restoreDetected.reasons.join(' | ')}`);
+        const reasons = await restoreReasons(l, db);
         console.log(reasons.length === 0 ? 'comparison: CONSISTENT' : `comparison: MISMATCH\n  - ${reasons.join('\n  - ')}`);
         return reasons.length === 0 ? 0 : 1;
       }

@@ -146,10 +146,16 @@ const schema = z.object({
   RECOVERY_STATE_FILE: z.string().min(1).max(500).default('/var/lib/norastock-state/boot-ledger.json'),
   /** Worker heartbeat: how often the ledger watermark is refreshed (a revocation younger than this may be missing from the ledger after a crash). */
   RECOVERY_HEARTBEAT_SECONDS: z.coerce.number().int().min(5).max(3600).default(15),
+  /**
+   * S2: production refuses RECOVERY_FENCE_MODE=off, and a heartbeat interval above 60 s (a wider window of revocations missing from the ledger), unless this is set
+   * to exactly the acknowledgement string below. It is a deliberate, greppable decision to run without restore protection, never a default.
+   */
+  RECOVERY_FENCE_ALLOW_OFF: z.string().max(100).optional(),
   /** Build identity reported by /healthz and /readyz (set by the image: release tag or git SHA). */
   BUILD_VERSION: z.string().max(64).default('dev'),
 });
 
+export const RECOVERY_FENCE_ALLOW_OFF_ACK = 'I_UNDERSTAND_THIS_DISABLES_RESTORE_PROTECTION';
 const DEV_JWT_PREFIX = 'dev-only';
 const DEV_SECRETS_KEY_PREFIX = 'ZGV2LW9ubHkt';
 
@@ -190,6 +196,10 @@ export function loadConfig(env: NodeJS.ProcessEnv) {
     if (c.SERVICE_SESSION_CLEANUP_MODE === 'off') throw new Error('Refusing to start in production with SERVICE_SESSION_CLEANUP_MODE=off (unbounded session growth)');
     if (c.OPERATIONAL_AUDIT_RETENTION_MODE === 'on' && parsed.data.OPERATIONAL_AUDIT_RETENTION_DAYS === undefined) {
       throw new Error('Refusing to start in production with OPERATIONAL_AUDIT_RETENTION_MODE=on without an explicit OPERATIONAL_AUDIT_RETENTION_DAYS (the approved retention period)');
+    }
+    if (c.RECOVERY_FENCE_ALLOW_OFF !== RECOVERY_FENCE_ALLOW_OFF_ACK) {
+      if (c.RECOVERY_FENCE_MODE === 'off') throw new Error(`Refusing to start in production with RECOVERY_FENCE_MODE=off (no restore protection); to accept that explicitly set RECOVERY_FENCE_ALLOW_OFF=${RECOVERY_FENCE_ALLOW_OFF_ACK}`);
+      if (c.RECOVERY_HEARTBEAT_SECONDS > 60) throw new Error(`Refusing to start in production with RECOVERY_HEARTBEAT_SECONDS>60 (a wide window of revocations missing from the restore ledger); to accept that explicitly set RECOVERY_FENCE_ALLOW_OFF=${RECOVERY_FENCE_ALLOW_OFF_ACK}`);
     }
     if (c.DELEGATED_SESSION_CLEANUP_MODE === 'off') throw new Error('Refusing to start in production with DELEGATED_SESSION_CLEANUP_MODE=off (use dry-run to observe without deleting)');
     if (c.OPERATIONAL_AUDIT_RETENTION_MODE === 'off') throw new Error('Refusing to start in production with OPERATIONAL_AUDIT_RETENTION_MODE=off (unbounded operational audit growth)');

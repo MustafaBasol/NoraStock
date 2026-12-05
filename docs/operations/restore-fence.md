@@ -1,7 +1,7 @@
 # Restore-time authorization fence
 
 Status: implemented (NORASTOCK-011), including the cross-system verification gate (section 7). Code: `apps/api/src/recovery/*`, CLI `apps/api/scripts/recovery/fence.ts` (`npm run recovery:fence`).
-Tests: `apps/api/test/db/ops/restoreFence.test.ts` and `apps/api/test/db/ops/recoveryVerify.test.ts` (real PostgreSQL, real tokens), `apps/api/test/unit/ops/recoveryFence.test.ts`.
+Tests: `apps/api/test/db/ops/restoreFence.test.ts`, `apps/api/test/db/ops/restoreFenceHardening.test.ts` (independent-review fixes F1-F5, S4-S6) and `apps/api/test/db/ops/recoveryVerify.test.ts` (real PostgreSQL, real tokens), `apps/api/test/unit/ops/recoveryFence.test.ts`.
 
 ## 1. The problem
 
@@ -16,32 +16,60 @@ procedure fails closed.
 1. **Independent boot ledger** - a small JSON file (`RECOVERY_STATE_FILE`, default `/var/lib/norastock-state/boot-ledger.json`) on the
    named volume `norastock_state`, which is NOT part of pgdata / pgBackRest. It holds: the database identity (`pg_database.oid`,
    `pg_control_system().system_identifier`, timeline id), the AuditLog watermark (row count and max `createdAt`), `status`
-   (`OK` | `PENDING_VERIFICATION`), `assertionNotBefore`, `fenceEpoch`, `lastAckAt`, `lastHeartbeatAt`. No secrets. Written atomically
-   (temp file + fsync + rename). The **worker** is the periodic writer (heartbeat every `RECOVERY_HEARTBEAT_SECONDS`, default 15); the CLI writes
-   it on `init` and `ack`.
+   (`OK` | `PENDING_VERIFICATION`), `assertionNotBefore`, `fenceEpoch`, `lastAckAt`, `lastHeartbeatAt`, the **newest AuditLog row seen** (`auditHighWater`: id + createdAt),
+   `ackMode` (`MANIFEST` | `QUARANTINE`) and, when a live process found a restore, `restoreDetected {at, reasons}`. No secrets. Written atomically
+   (temp file + fsync + rename) and ALWAYS under a lock file (`<ledger>.lock`, created with O_EXCL; a lock older than 30 s belongs to a crashed holder and is broken; waiting
+   longer than 10 s fails with `LEDGER_LOCK_TIMEOUT` instead of writing unlocked), so the heartbeat, the api runtime check and the CLI never interleave. The **worker** is the periodic
+   writer of the watermark (heartbeat every `RECOVERY_HEARTBEAT_SECONDS`, default 15); the CLI writes it on `init`, `ack` and `verify`; api and worker write it only to record a detection.
 2. **Detection** - the AuditLog is append-only (`ns_reject_ledger_mutation`) and every revocation writes a protected AuditLog row, so its
    (max createdAt, count) only grows. A database with a lower watermark than the ledger, or a different database oid / system identifier /
-   timeline, is a restored or foreign database.
+   timeline, is a restored or foreign database. **High-water row (F1)**: the watermark alone is not enough - a `pg_restore --clean` into the SAME database followed by a
+   few new audit rows pushes (max createdAt, count) past the ledger's again. The ledger therefore also remembers the NEWEST audit row (id + createdAt). A database in which that
+   row no longer exists is a rewound database (`AUDIT_HIGH_WATER_ROW_MISSING`), unless a `tenant.purged` row newer than the ledger's recorded max createdAt explains the loss
+   (`scripts/tenant/purgeOrganization.ts` legitimately deletes audit rows, always inside one transaction that also writes `tenant.purged`). The heartbeat NEVER writes when any
+   check fails (it cannot legitimise a restored database); it only advances the watermark and high-water row while every check passes.
 3. **Startup refusal** (api AND worker, before listening / scheduling any job; `RECOVERY_FENCE_MODE=enforce`, the production default):
    - ledger missing and the database already holds data (AuditLog rows or an IntegrationClient): `[FATAL] ... RECOVERY_LEDGER_MISSING`;
      only a completely empty database is initialised automatically (trust on first use);
    - ledger unreadable / corrupt / wrong shape: `RECOVERY_LEDGER_UNREADABLE` (never silently re-initialised);
    - identity, timeline or watermark mismatch, or an unfinished acknowledgement: `[FATAL] ... RESTORE_DETECTED` with the reasons.
-   Exit code 1, nothing listens, no job runs. The worker also re-checks on every heartbeat and exits if the database is swapped under it.
+   Exit code 1, nothing listens, no job runs. A ledger that carries `restoreDetected` refuses as well (`RESTORE_DETECTED_AT_RUNTIME`). api and worker starting together on an
+   empty database initialise the ledger exactly once (the loser of the race re-reads it).
+3a. **Runtime check (F2)**: a running process re-checks. The worker (its heartbeat) and the api (`startRuntimeCheck`, unref'd interval, same `RECOVERY_HEARTBEAT_SECONDS`) run the same
+   read-only evaluation on every tick. A database that no longer matches (swapped / restored under a live process) is recorded in the ledger: `restoreDetected {at, reasons}`, status
+   `PENDING_VERIFICATION`. A database that cannot be read is logged, never flagged (an outage is not a restore). While `restoreDetected` is set, in EVERY process (the ledger is read
+   through a 2 s cache, so another process closes within seconds):
+   - every request except `/healthz`, `/readyz` and `/metrics` answers **503 `RECOVERY_FENCE_ACTIVE`** - reads too, with or without credentials (a restored database cannot say who is allowed to read);
+   - the assertion verifier refuses everything (`FENCE_UNAVAILABLE`), so no token exchange can succeed;
+   - the outbox / e-mail dispatchers and the mutating worker maintenance (reservation expiry, idempotency / replay-guard / launch-code / outbox pruning, retention cleanup) are paused;
+   - `/readyz` reports `recovery: "restore_detected"`; the worker exits 1 on the next heartbeat (the orchestrator restarts it into the startup refusal);
+   - only `ack` clears it, in its FINAL step (an interrupted `ack` keeps it).
 4. **Acknowledgement** (`recovery:fence ack`, run on the RESTORED database with api and worker stopped), idempotent and resumable:
    0. an unfinished-ack marker (`ackInProgress`) plus `assertionNotBefore = now` and `fenceEpoch + 1` are written to the ledger first
       (this is what keeps the processes refusing to start if the CLI dies half way, even when the CLI's own audit rows have already lifted the
       database watermark above the ledger's);
-   1. every `AuthSession` of every kind is revoked;
-   2. WITH `--manifest`: the tighten-only manifest is applied (section 4, "What the manifest enforces"). WITHOUT: QUARANTINE (section 5);
+   1. every `AuthSession` of every kind is revoked, and (F3, BOTH modes) every unexpired `PasswordResetToken`, `IntegrationLinkCode` and pending `Invitation` is invalidated
+      (existing fields `usedAt` / `revokedAt` only; nothing is deleted): a restored database may hold reset tokens, link codes and invitations that were consumed or revoked after the restore point;
+   2. WITH `--manifest` (and the REQUIRED `--manifest-sha256`, S3): the tighten-only manifest is applied (section 4, "What the manifest enforces"). WITHOUT: QUARANTINE (section 5);
    3. one protected AuditLog row `recovery.fence.acknowledged` (reason, mode, counts; exactly one per acknowledgement id);
-   4. the ledger is rewritten for the restored database and set to `PENDING_VERIFICATION`; `ackInProgress` is cleared.
+   4. the ledger is rewritten for the restored database (identity, watermark, high-water row) and set to `PENDING_VERIFICATION` with `ackMode`; `ackInProgress` AND `restoreDetected` are cleared.
 5. **PENDING_VERIFICATION**: every mutating request (POST/PUT/PATCH/DELETE; sessions, API keys, DELEGATED and SERVICE callers, and unauthenticated
-   mutating endpoints alike) answers `423 {code:'RECOVERY_VERIFICATION_REQUIRED'}`. Reads, `/healthz`, `/readyz`, `/metrics` and the sign-in paths
-   (`/api/v1/auth/login|logout|refresh`) and the assertion exchange (`/api/integration/v1/token`) stay available, so integrated products keep read
-   access (same semantics as an organization SUSPENDED: reads 200, writes 423). The outbox (webhook) dispatcher and the e-mail outbox
-   deliver nothing in this state. `/readyz` reports `recovery: "ok" | "pending_verification" | "ledger_unavailable" | "off"`.
-   An unreadable ledger at runtime is treated as pending (fail closed).
+   mutating endpoints alike) answers `423 {code:'RECOVERY_VERIFICATION_REQUIRED'}`, with these exceptions (all decided in `recovery/gate.ts`):
+   - reads, `/healthz`, `/readyz`, `/metrics`;
+   - `POST /api/v1/auth/logout|refresh`, and `POST /api/v1/auth/login` - except after a QUARANTINE acknowledgement (every password hash was nulled; sign-in answers 423 until verification, F3);
+   - **the SERVICE exchange of `POST /api/integration/v1/token`** (an integrated product keeps read access; its tokens are read-only through this very gate). The DELEGATED / federated exchange
+     answers 423 (F5b): it creates users, identities and memberships and reactivates memberships - writes that must not happen on an unverified restore;
+   - **tighten-only mutations (F5a)**, so an owner / operator can still take access away while the system is unverified. Each was read in its route handler and only sets a status to a more
+     restrictive value, revokes a credential or revokes sessions: owner - suspend an integration link (`.../integrations/:id/suspend`), disable service access (`.../service-access` with body
+     exactly `{enabled:false}`), revoke an API key (`DELETE .../api-keys/:id`), remove a member (`DELETE .../members/:id`), disable a member (`PATCH .../members/:id` with body exactly
+     `{status:'DISABLED'}`), revoke an invitation (`DELETE .../invitations/:id`); platform administrator - retire a signing key, disable an integration (`PATCH` body `{status:'DISABLED'}`),
+     suspend an organization (`PATCH .../status` body `{status:'SUSPENDED'[,reason]}`); anyone - sign out (session revoke). Everything else, including every loosening (resume, enable, re-activate,
+     role changes, create) stays 423. Note that api-key revocation still requires the existing `api.access` entitlement (existing behaviour);
+   - `POST /api/integration/v1/state` and `/events` (the restrictive state NoraMedi pushes) and `/provision` stay **blocked**: they are writes of externally supplied state into an unverified database.
+     NoraMedi's restrictive state is delivered by its durable outbox and is expected to be re-sent after verification; whether the NoraMedi sender treats 423 / 503 as retryable could NOT be checked from
+     this repository (the NoraMedi code is not part of it). Verify that on the NoraMedi side before relying on it, and re-drive any `failed` state operation after `verify`.
+   Reads stay open (same semantics as an organization SUSPENDED: reads 200, writes 423). The outbox (webhook) dispatcher, the e-mail outbox and the mutating worker maintenance (S5) do nothing in this state.
+   `/readyz` reports `recovery: "ok" | "pending_verification" | "restore_detected" | "ledger_unavailable" | "off"`. An unreadable ledger at runtime is treated as pending (fail closed).
 6. **Assertions issued before the acknowledgement are refused** (`iat < assertionNotBefore`, reason `ISSUED_BEFORE_FENCE`, generic 401 on the wire).
    A restore loses the replay-guard rows of every assertion consumed after the restore point; assertions live at most 120 s, so a captured
    assertion cannot be replayed after the acknowledgement. An unreadable ledger refuses every assertion (`FENCE_UNAVAILABLE`).
@@ -99,21 +127,41 @@ effective entitlement denials per organization and CANCELED subscriptions; Organ
 database are reported as `unmatched` (a manifest cannot re-create them) and are not errors. Every statement matches only rows that are still in the more
 permissive state, so a re-run changes nothing further.
 
+- **Strictly tighten-only (S4)**: every state in the manifest is validated against its enum when the file is loaded (client `DISABLED`; link `ACTIVE|SUSPENDED|REVOKED`; remote state `SITE:SUSPENDED` /
+  `SUBJECT:DISABLED`; organization `SUSPENDED|CLOSED`; role one of the known roles; a password fingerprint is a sha256). A state is moved only to a MORE restrictive one and from ANY less restrictive
+  one (links ACTIVE < SUSPENDED < REVOKED, organizations ACTIVE < SUSPENDED < CLOSED: a restored SUSPENDED link becomes REVOKED, a SUSPENDED organization CLOSED); a state that is already at least as
+  restrictive is never touched, whatever the manifest says. (`REVOKED` is reserved: no code path sets it today.)
+- **Credentials and privileges (F3)**: per user a sha256 FINGERPRINT of `passwordHash` (never the hash) and `isPlatformAdmin`; per membership `role`, `allSites`, `siteIds`. Apply: a user whose
+  restored hash fingerprints differently (the password was changed / reset after the restore point) gets `passwordHash = null` (forced reset, the same state a federated user has);
+  `isPlatformAdmin` true -> false; a role is lowered when the manifest's role has a lower `ROLE_RANK` (never raised, never changed between equal ranks); `allSites` true -> false;
+  `SiteAccess` rows the manifest does not list for the membership are removed (never added; the per-site role of a kept row is not lowered).
+- **Confirmation rows (F4)**: federation re-enables a disabled membership whose NEWEST audit row is the integration-suspension marker (`member.disabled_by_integration_suspension`). A restore can bring
+  that marker back as the newest row of a membership the authoritative database disabled FOR GOOD. So the apply step writes a protected AuditLog row `recovery.fence.restriction_confirmed` (a distinct
+  action; `changed` true / false) for EVERY listed disabled membership that is not reactivatable, tenant link, signing key and client, even when nothing changed; the newest row of such a membership is
+  then never the marker. Memberships whose AUTHORITATIVE newest row IS the marker are listed in `reactivatableMemberships`: they are left exactly as the restored history has them, and one that the
+  restore still has ACTIVE is disabled WITH the marker (so it can be reactivated after the owner resumes the link, as in the authoritative database).
+
 ## 5. No manifest = QUARANTINE (fail closed default)
 
 If the authoritative database is gone and nobody exported a manifest, `ack` WITHOUT `--manifest` sets **every tenant link to SUSPENDED and
 `serviceAccessEnabled=false`**. Federation / launch / token exchange (DELEGATED and SERVICE) then refuse every organization, so nothing reaches NoraStock
 through an integration until an owner / operator resumes each link AFTER verifying it, with the existing paths
 (`POST /organizations/:id/integrations/:integrationId/resume` and `.../service-access`). Reads that need an integration session stay closed too.
-Native users: sessions are all revoked and writes are 423 until verification, but a native login (and API key) can still READ while pending; a user or API key
-that was deactivated after the restore point is not known without the manifest. Treat quarantine as "verify every principal before `markVerified()`".
+**Credentials (F3)**: quarantine also sets EVERY `User.passwordHash` to null (a restored hash may be an old credential) and records `ackMode = QUARANTINE`; password sign-in
+(`POST /api/v1/auth/login`) answers 423 until verification. **Cost**: after `verify` every native user must use the password-reset flow (`/auth/password-reset/request` -> e-mail), and a platform
+administrator without a federated identity regains access with `npm run bootstrap:admin` (`scripts/bootstrap/createPlatformAdmin.ts`). Federated users (no password) are unaffected apart from the
+suspended links. API keys are not revoked by quarantine: a key or user that was deactivated after the restore point is not known without the manifest - treat quarantine as "verify every principal
+before the verification gate is run".
 
 ## 6. Threat model and limits
 
-- A revocation made within one heartbeat (`RECOVERY_HEARTBEAT_SECONDS`, default 15 s) of the crash may not be in the ledger watermark. If the restore point is
-  even older than that remaining gap the database can look "not behind"; the identity / timeline checks still catch every PITR (it promotes a new timeline)
-  and every `pg_restore` into a new database (different oid). A `pg_restore --clean` into the SAME database with data written only within the last heartbeat
-  and no audit row after the restore point is not detectable from the ledger - take a manifest anyway.
+- A revocation made within one heartbeat (`RECOVERY_HEARTBEAT_SECONDS`, default 15 s) of the crash may not be in the ledger watermark / high-water row. The identity / timeline checks still catch every PITR (it
+  promotes a new timeline) and every `pg_restore` into a new database (different oid); a `pg_restore --clean` into the SAME database is caught by the high-water row as soon as the restore point is older
+  than the ledger's last heartbeat (even when new audit rows were written afterwards). What remains undetectable: a restore point that is NEWER than the last heartbeat's newest audit row (nothing the
+  ledger knows is missing) - take a manifest anyway. A restore of the database AND of the ledger volume to the same old point defeats the fence by construction (the ledger must be newer than the database;
+  never restore the ledger volume).
+- The high-water rule has one blind spot: a restore combined with a genuine `tenant.purged` newer than the ledger's max createdAt is read as "explained". A purge is an administrator CLI under a ticket;
+  the next heartbeat after it re-bases the ledger.
 - The watermark proves "older", not "complete": the manifest is what brings back the revocations. Without it only the quarantine protects you.
 - A volume loss with data present refuses to start (by design). Recovery: `ack` (with a manifest if one exists, otherwise quarantine); it rebuilds the ledger
   without baseline checks. A corrupt ledger needs `--force-ledger-reset`.
@@ -123,8 +171,12 @@ that was deactivated after the restore point is not known without the manifest. 
   refused once; the product simply mints a new one. Product clocks running more than 30 s ahead are bounded by the verifier's existing `iat <= now + 30 s` rule.
 - The watermark query is a sequential scan of `AuditLog` every heartbeat (no global `createdAt` index exists); cheap while the AuditLog stays small, revisit
   with an index if it grows large.
-- `RECOVERY_FENCE_MODE=off` disables everything (default outside production). Do not use it in production.
-- The staging compose keeps `RECOVERY_FENCE_MODE=off` (no ledger volume there).
+- `RECOVERY_FENCE_MODE=off` disables everything (default outside production). **Production refuses to start with `off` (and with `RECOVERY_HEARTBEAT_SECONDS` above 60) unless
+  `RECOVERY_FENCE_ALLOW_OFF=I_UNDERSTAND_THIS_DISABLES_RESTORE_PROTECTION` is also set** (S2): a deliberate, greppable decision, never a default. The staging stack (`NODE_ENV=production`) runs the production
+  configuration - `enforce` with the `norastock_state` ledger volume - and is subject to the same refusal. The compose files and `prod.env.example` carry the variable, empty.
+- Not covered by the manifest (residual risks): a user that exists in the restored database but not in the authoritative one (purged later) keeps its restored state apart from what the manifest lists;
+  a `SiteAccess` row kept by the manifest keeps its restored per-site role; roles of equal rank are not distinguished; the tighten-only list does not include creating restrictions the manifest never saw.
+- Every ledger write is serialised by the lock file (S1): a crashed holder delays writers by at most the 30 s stale timeout; a ledger on a read-only or full volume makes the heartbeat log and the check fail closed at startup.
 
 ## 7. Cross-system verification gate (NoraStock <-> NoraMedi) - MANDATORY after any restore of either side
 

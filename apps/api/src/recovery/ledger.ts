@@ -7,7 +7,7 @@
  *
  * The file never contains secrets: only identifiers, counters and timestamps.
  */
-import { closeSync, fsyncSync, mkdirSync, openSync, readFileSync, renameSync, unlinkSync, writeSync } from 'node:fs';
+import { closeSync, fsyncSync, mkdirSync, openSync, readFileSync, renameSync, statSync, unlinkSync, writeSync } from 'node:fs';
 import { randomBytes } from 'node:crypto';
 import path from 'node:path';
 import { z } from 'zod';
@@ -30,6 +30,14 @@ export const AckInProgressSchema = z.object({
 });
 export type AckInProgress = z.infer<typeof AckInProgressSchema>;
 
+/** The newest AuditLog row the ledger has seen (F1): a restore that rewinds the data loses it even when a NEW row has since pushed the watermark forward. */
+export const AuditHighWaterSchema = z.object({ id: z.string().min(1).max(100), createdAt: isoString });
+export type AuditHighWater = z.infer<typeof AuditHighWaterSchema>;
+
+/** Set by the RUNTIME check (F2) when a live process finds that the database no longer matches the ledger. Cleared only by the final step of `ack`. */
+export const RestoreDetectedSchema = z.object({ at: isoString, reasons: z.array(z.string().max(500)).max(20) });
+export type RestoreDetected = z.infer<typeof RestoreDetectedSchema>;
+
 export const LedgerSchema = z.object({
   v: z.literal(1),
   databaseOid: z.number().int().min(0),
@@ -43,6 +51,12 @@ export const LedgerSchema = z.object({
   lastAckAt: isoString.nullable(),
   lastHeartbeatAt: isoString,
   ackInProgress: AckInProgressSchema.optional(),
+  /** Newest AuditLog row seen (id + createdAt). Optional for ledgers written before F1: the next heartbeat adds it. */
+  auditHighWater: AuditHighWaterSchema.nullable().optional(),
+  /** F2: a running process found the database swapped / restored. Read-only 503 for everything until `ack` clears it. */
+  restoreDetected: RestoreDetectedSchema.optional(),
+  /** F3: how the last acknowledgement was made. QUARANTINE nulls every password hash, so password sign-in is refused while pending. */
+  ackMode: z.enum(['MANIFEST', 'QUARANTINE']).optional(),
 });
 export type Ledger = z.infer<typeof LedgerSchema>;
 export type LedgerStatus = Ledger['status'];
@@ -112,4 +126,60 @@ export function compareWatermarks(a: Watermark, b: Watermark): number {
   if (ta !== tb) return ta < tb ? -1 : 1;
   if (a.auditLogCount !== b.auditLogCount) return a.auditLogCount < b.auditLogCount ? -1 : 1;
   return 0;
+}
+
+export class LedgerLockError extends Error {
+  readonly code = 'LEDGER_LOCK_TIMEOUT';
+  constructor(message: string) {
+    super(`LEDGER_LOCK_TIMEOUT: ${message}`);
+  }
+}
+
+const sleep = (ms: number) => new Promise<void>((r) => setTimeout(r, ms));
+
+/**
+ * S1: serialise every ledger read-modify-write (worker heartbeat, api runtime check, CLI ack / verify) with an O_EXCL lock file next to the ledger.
+ * A lock older than `staleMs` belongs to a crashed holder and is removed; waiting longer than `timeoutMs` fails (LEDGER_LOCK_TIMEOUT) instead of writing unlocked.
+ * Keep the critical section short (file I/O only; compute database state BEFORE taking the lock).
+ */
+export async function withLedgerLock<T>(file: string, fn: () => T | Promise<T>, o: { staleMs?: number; timeoutMs?: number } = {}): Promise<T> {
+  const staleMs = o.staleMs ?? 30_000;
+  const timeoutMs = o.timeoutMs ?? 10_000;
+  const lock = `${file}.lock`;
+  mkdirSync(path.dirname(file), { recursive: true });
+  const token = `${process.pid}.${randomBytes(8).toString('hex')}`;
+  const deadline = Date.now() + timeoutMs;
+  for (;;) {
+    try {
+      const fd = openSync(lock, 'wx', 0o600);
+      try {
+        writeSync(fd, token);
+        fsyncSync(fd);
+      } finally {
+        closeSync(fd);
+      }
+      break;
+    } catch (e) {
+      if ((e as NodeJS.ErrnoException).code !== 'EEXIST') throw e;
+      try {
+        if (Date.now() - statSync(lock).mtimeMs > staleMs) {
+          unlinkSync(lock); // a crashed holder: break the lock and retry immediately
+          continue;
+        }
+      } catch {
+        continue; // vanished between EEXIST and stat: retry
+      }
+      if (Date.now() >= deadline) throw new LedgerLockError(`the ledger lock is held (waited ${timeoutMs} ms)`);
+      await sleep(15 + Math.floor(Math.random() * 35));
+    }
+  }
+  try {
+    return await fn();
+  } finally {
+    try {
+      if (readFileSync(lock, 'utf8') === token) unlinkSync(lock);
+    } catch {
+      /* already gone */
+    }
+  }
 }

@@ -4,17 +4,19 @@
  * Sequence (idempotent and resumable; the ledger switches to PENDING_VERIFICATION only at the very end, and an unfinished
  * acknowledgement is recorded in the ledger itself (`ackInProgress`) so that the processes keep refusing to start):
  *   0. start marker: ledger.ackInProgress + assertionNotBefore = now + fenceEpoch + 1 (written once; a resume reuses it)
- *   1. revoke EVERY AuthSession of every kind
- *   2. WITH manifest: apply the tighten-only manifest.  WITHOUT manifest: QUARANTINE every tenant link
+ *   1. revoke EVERY AuthSession of every kind, and (F3, both modes) invalidate every unexpired PasswordResetToken, IntegrationLinkCode and pending Invitation
+ *      (existing fields only: usedAt / revokedAt; no audit evidence is deleted)
+ *   2. WITH manifest: apply the tighten-only manifest.  WITHOUT manifest: QUARANTINE every tenant link AND null EVERY password hash (F3: a restored hash may be an
+ *      old credential; users sign in again through the password-reset flow, platform administrators through `bootstrap:admin`)
  *   3. protected AuditLog row `recovery.fence.acknowledged` (exactly one per acknowledgement id)
- *   4. ledger := restored database identity / watermark, status PENDING_VERIFICATION, ackInProgress cleared
+ *   4. ledger := restored database identity / watermark / high-water audit row, status PENDING_VERIFICATION, ackMode recorded, ackInProgress AND restoreDetected cleared
  */
 import { randomUUID } from 'node:crypto';
 import type { Prisma } from '@prisma/client';
 import prisma from '../db.js';
 import { readDbState, type DbState } from './dbState.js';
 import { FenceError, ledgerFor } from './fence.js';
-import { compareWatermarks, readLedgerFile, writeLedgerFile, type Ledger } from './ledger.js';
+import { compareWatermarks, readLedgerFile, withLedgerLock, writeLedgerFile, type Ledger } from './ledger.js';
 import { applyManifest, type ApplyReport, type ManifestFile } from './manifest.js';
 import { fenceSettings } from './settings.js';
 import { resetFenceCache } from './state.js';
@@ -38,6 +40,8 @@ export type AckResult = {
   fenceEpoch: number;
   assertionNotBefore: string;
   sessionsRevoked: number;
+  invalidated: { passwordResetTokens: number; linkCodes: number; invitations: number };
+  passwordsNulled: number;
   manifestSha256: string | null;
   applied: ApplyReport | null;
   quarantinedLinks: number;
@@ -98,18 +102,25 @@ export async function acknowledgeRestore(o: AckOptions): Promise<AckResult> {
       lastHeartbeatAt: now,
       ackInProgress: { id: randomUUID(), startedAt: now, reason: reason.slice(0, 500), mode, manifestSha256 },
     };
-    writeLedgerFile(file, current);
+    await withLedgerLock(file, () => writeLedgerFile(file, current));
     resetFenceCache();
   }
   const ip = current.ackInProgress!;
 
   // 1. every session of every kind
   const revoked = await prisma.authSession.updateMany({ where: { revokedAt: null }, data: { revokedAt: new Date() } });
+  const stamp = new Date();
+  const invalidated = {
+    passwordResetTokens: (await prisma.passwordResetToken.updateMany({ where: { usedAt: null, expiresAt: { gt: stamp } }, data: { usedAt: stamp } })).count,
+    linkCodes: (await prisma.integrationLinkCode.updateMany({ where: { usedAt: null, expiresAt: { gt: stamp } }, data: { usedAt: stamp } })).count,
+    invitations: (await prisma.invitation.updateMany({ where: { acceptedAt: null, revokedAt: null, expiresAt: { gt: stamp } }, data: { revokedAt: stamp } })).count,
+  };
   await o.afterStep?.(1);
 
   // 2. manifest (tighten-only) or quarantine
   let applied: ApplyReport | null = null;
   let quarantinedLinks = 0;
+  let passwordsNulled = 0;
   if (o.manifest) {
     const m = o.manifest;
     applied = await prisma.$transaction((tx) => applyManifest(tx, m.body), { timeout: 300_000, maxWait: 30_000 });
@@ -119,6 +130,7 @@ export async function acknowledgeRestore(o: AckOptions): Promise<AckResult> {
     const a = await prisma.integrationTenantLink.updateMany({ where: { status: 'ACTIVE' }, data: { status: 'SUSPENDED' } });
     const b = await prisma.integrationTenantLink.updateMany({ where: { serviceAccessEnabled: true }, data: { serviceAccessEnabled: false } });
     quarantinedLinks = Math.max(a.count, b.count);
+    passwordsNulled = (await prisma.user.updateMany({ where: { passwordHash: { not: null } }, data: { passwordHash: null } })).count;
   }
   await o.afterStep?.(2);
 
@@ -137,6 +149,8 @@ export async function acknowledgeRestore(o: AckOptions): Promise<AckResult> {
           manifestSha256,
           fenceEpoch: current.fenceEpoch,
           sessionsRevoked: revoked.count,
+          invalidated,
+          passwordsNulled,
           quarantinedLinks,
           applied: applied ? Object.fromEntries(Object.entries(applied).map(([k, v]) => [k, { listed: v.listed, changed: v.changed, unmatched: v.unmatched }])) : null,
           resumed,
@@ -150,12 +164,12 @@ export async function acknowledgeRestore(o: AckOptions): Promise<AckResult> {
   const after = await readDbState();
   const now = new Date().toISOString();
   const finalLedger: Ledger = {
-    ...ledgerFor(after, { assertionNotBefore: current.assertionNotBefore, fenceEpoch: current.fenceEpoch }),
+    ...ledgerFor(after, { assertionNotBefore: current.assertionNotBefore, fenceEpoch: current.fenceEpoch, ackMode: mode }),
     status: 'PENDING_VERIFICATION',
     lastAckAt: now,
     lastHeartbeatAt: now,
   };
-  writeLedgerFile(file, finalLedger);
+  await withLedgerLock(file, () => writeLedgerFile(file, finalLedger));
   resetFenceCache();
 
   return {
@@ -165,6 +179,8 @@ export async function acknowledgeRestore(o: AckOptions): Promise<AckResult> {
     fenceEpoch: finalLedger.fenceEpoch,
     assertionNotBefore: finalLedger.assertionNotBefore!,
     sessionsRevoked: revoked.count,
+    invalidated,
+    passwordsNulled,
     manifestSha256,
     applied,
     quarantinedLinks,

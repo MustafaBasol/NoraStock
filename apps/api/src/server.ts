@@ -3,13 +3,16 @@ import { config } from './config.js';
 import prisma from './db.js';
 import { logger } from './logger.js';
 import { getMailProvider } from './platform/mail.js';
-import { runStartupFence } from './recovery/fence.js';
+import { runStartupFence, startRuntimeCheck } from './recovery/fence.js';
 
 // Fail fast on an unusable mail configuration.
 getMailProvider();
 
 // Restore fence: refuse to listen when the database is not the one the independent boot ledger describes (restored / foreign / ledger missing).
 await runStartupFence('norastock-api');
+
+// F2: a live API re-checks the database against the ledger on the heartbeat interval; on a mismatch it closes itself (503 RECOVERY_FENCE_ACTIVE).
+startRuntimeCheck('norastock-api');
 
 const app = createApp();
 const server = app.listen(config.PORT, () => logger.info({ port: config.PORT }, 'NoraStock API listening'));

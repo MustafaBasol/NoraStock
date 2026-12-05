@@ -21,7 +21,7 @@ import { decodeCursor } from '../integration/movementCursor.js';
 import { OUTBOX_LEASE_MS, OUTBOX_MAX_ATTEMPTS } from '../integration/outboxDispatcher.js';
 import { checkReadiness, listBundledMigrations, DEFAULT_MIGRATIONS_DIR } from '../observability/readiness.js';
 import { readDbState } from './dbState.js';
-import { compareToLedger, FenceError, markVerified } from './fence.js';
+import { FenceError, markVerified, restoreReasons } from './fence.js';
 import { readLedgerFile, type Ledger } from './ledger.js';
 import type { PeerClinic, PeerOperation, PeerReportFile } from './peerReport.js';
 import { fenceSettings } from './settings.js';
@@ -139,7 +139,7 @@ export async function verifyRecovery(o: VerifyOptions): Promise<VerifyResult> {
   const ledger = read.ledger;
   if (ledger.ackInProgress) throw new FenceError('ACK_INCOMPLETE', 'the acknowledgement is unfinished; re-run `recovery:fence ack` first');
   if (ledger.status !== 'PENDING_VERIFICATION') throw new FenceError('NOT_PENDING_VERIFICATION', `the ledger status is ${ledger.status}; verification only applies after an acknowledged restore`);
-  const mismatch = compareToLedger(ledger, await readDbState());
+  const mismatch = await restoreReasons(ledger, await readDbState());
   if (mismatch.length > 0) throw new FenceError('RESTORE_DETECTED', mismatch.join('; '));
 
   const report = o.peerReport.body;

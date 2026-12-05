@@ -27,6 +27,8 @@ x-api-env: &api-env
   # norastock_state. An EXISTING database with data and no ledger is refused by design: run `recovery:fence init` once before the first start of this
   # version (docs/operations/restore-fence.md section 3). RECOVERY_FENCE_MODE=off is an emergency override for rehearsals only.
   RECOVERY_FENCE_MODE: ${RECOVERY_FENCE_MODE:-enforce}
+  # NODE_ENV=production here: RECOVERY_FENCE_MODE=off is REFUSED unless RECOVERY_FENCE_ALLOW_OFF=I_UNDERSTAND_THIS_DISABLES_RESTORE_PROTECTION is also set.
+  RECOVERY_FENCE_ALLOW_OFF: ${RECOVERY_FENCE_ALLOW_OFF:-}
   RECOVERY_STATE_FILE: /var/lib/norastock-state/boot-ledger.json
   # --- e-mail (production REFUSES to start unless MAIL_PROVIDER=smtp, SMTP_HOST, a real MAIL_FROM and TLS) ---
   MAIL_PROVIDER: ${MAIL_PROVIDER:-smtp}
