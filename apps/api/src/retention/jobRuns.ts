@@ -33,12 +33,13 @@ export async function startRun(job: RetentionJob, mode: RetentionMode, leaseSeco
 }
 
 export async function heartbeat(runId: string, progress: { batches: number; rowsAffected: number; rowsRolledUp?: number }): Promise<void> {
-  await prisma.retentionJobRun.update({ where: { id: runId }, data: { heartbeatAt: new Date(), ...progress } });
+  // Only a run that still owns its lease may report progress (a taken-over run must not overwrite its INTERRUPTED state).
+  await prisma.retentionJobRun.updateMany({ where: { id: runId, status: 'RUNNING' }, data: { heartbeatAt: new Date(), ...progress } });
 }
 
 export async function finishRun(runId: string, outcome: { status: 'OK' | 'FAILED'; batches: number; rowsAffected: number; rowsRolledUp?: number; backlogAfter?: number | null; error?: string | null }): Promise<void> {
-  await prisma.retentionJobRun.update({
-    where: { id: runId },
+  await prisma.retentionJobRun.updateMany({
+    where: { id: runId, status: 'RUNNING' },
     data: {
       status: outcome.status,
       finishedAt: new Date(),
@@ -47,8 +48,14 @@ export async function finishRun(runId: string, outcome: { status: 'OK' | 'FAILED
       rowsAffected: outcome.rowsAffected,
       rowsRolledUp: outcome.rowsRolledUp ?? 0,
       backlogAfter: outcome.backlogAfter ?? null,
-      // Never a stack, never row data: the message of a database/driver error only.
-      error: outcome.error ? outcome.error.slice(0, 500) : null,
+      error: outcome.error ? outcome.error.slice(0, 200) : null,
     },
   });
+}
+
+/** Error class + code only: driver messages can embed the statement text and parameter values, so they are never stored or logged. */
+export function safeErrorSummary(err: unknown): string {
+  const e = err as { name?: string; code?: string; meta?: { code?: string } };
+  const code = e?.meta?.code ?? e?.code;
+  return `${e?.name ?? 'Error'}${code ? `:${code}` : ''}`.slice(0, 100);
 }

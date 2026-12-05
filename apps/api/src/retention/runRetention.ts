@@ -1,6 +1,7 @@
 /** NORASTOCK-012: the worker's retention tick (also the CLI's entry point). Each job is independent: one failing never blocks the other. */
 import { config } from '../config.js';
 import { logger } from '../logger.js';
+import { safeErrorSummary } from './jobRuns.js';
 import { retainOperationalAudit } from './operationalAudit.js';
 import { cleanupServiceSessions } from './serviceSessionCleanup.js';
 
@@ -15,15 +16,17 @@ export async function runRetention(over: { dryRun?: boolean; maxBatches?: number
   if (config.SERVICE_SESSION_CLEANUP_MODE === 'off' && !forced) tick.serviceSessions = { off: true };
   else {
     tick.serviceSessions = await cleanupServiceSessions({ mode: forced, maxBatches: over.maxBatches }).catch((e: Error) => {
-      logger.error({ err: e.message, job: 'service-session-cleanup' }, 'retention job failed');
-      return { error: e.message };
+      const error = safeErrorSummary(e);
+      logger.error({ err: error, job: 'service-session-cleanup' }, 'retention job failed');
+      return { error };
     });
   }
   if (config.OPERATIONAL_AUDIT_RETENTION_MODE === 'off' && !forced) tick.operationalAudit = { off: true };
   else {
     tick.operationalAudit = await retainOperationalAudit({ mode: forced, maxBatches: over.maxBatches }).catch((e: Error) => {
-      logger.error({ err: e.message, job: 'operational-audit-retention' }, 'retention job failed');
-      return { error: e.message };
+      const error = safeErrorSummary(e);
+      logger.error({ err: error, job: 'operational-audit-retention' }, 'retention job failed');
+      return { error };
     });
   }
   return tick;

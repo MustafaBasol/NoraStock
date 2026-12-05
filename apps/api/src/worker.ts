@@ -59,6 +59,9 @@ loop('maintenance', MAINTENANCE_INTERVAL_MS, async () => {
   if (r.expiredReservations > 0) logger.info(r, 'maintenance');
 });
 
+if (config.SERVICE_SESSION_CLEANUP_MODE !== 'on' || config.OPERATIONAL_AUDIT_RETENTION_MODE !== 'on') {
+  logger.warn({ serviceSessions: config.SERVICE_SESSION_CLEANUP_MODE, operationalAudit: config.OPERATIONAL_AUDIT_RETENTION_MODE }, 'retention is not fully enabled: session / operational audit growth is unbounded until both are `on`');
+}
 // NORASTOCK-012: bounded cleanup of expired SERVICE sessions + operational audit retention (lease-protected, multi-worker safe).
 loop('retention', config.RETENTION_INTERVAL_MS, async () => {
   const r = await runRetention();

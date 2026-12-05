@@ -16,7 +16,7 @@
  */
 import prisma from '../db.js';
 import { config } from '../config.js';
-import { finishRun, heartbeat, JOB_SERVICE_SESSIONS, startRun, type RetentionMode } from './jobRuns.js';
+import { finishRun, heartbeat, JOB_SERVICE_SESSIONS, safeErrorSummary, startRun, type RetentionMode } from './jobRuns.js';
 
 export const RETENTION_BACKLOG_CAP = 100_000;
 
@@ -105,7 +105,7 @@ export async function cleanupServiceSessions(opts: CleanupOptions = {}): Promise
     }
     await finishRun(run.id, { status: 'OK', batches: summary.batches, rowsAffected: summary.rowsAffected, backlogAfter: summary.backlogAfter });
   } catch (err) {
-    await finishRun(run.id, { status: 'FAILED', batches: summary.batches, rowsAffected: summary.rowsAffected, error: (err as Error).message }).catch(() => undefined);
+    await finishRun(run.id, { status: 'FAILED', batches: summary.batches, rowsAffected: summary.rowsAffected, error: safeErrorSummary(err) }).catch(() => undefined);
     throw err;
   }
   return summary;

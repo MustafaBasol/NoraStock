@@ -13,6 +13,7 @@ import { retainOperationalAudit } from '../../../src/retention/operationalAudit.
 import { startRun, JOB_SERVICE_SESSIONS } from '../../../src/retention/jobRuns.js';
 import { runRetention } from '../../../src/retention/runRetention.js';
 import { resetServiceSessionCounters } from '../../../src/observability/serviceSessionMetrics.js';
+import { resetRetentionMetricsCache } from '../../../src/observability/retentionMetrics.js';
 
 let integ: TestIntegration;
 let t: Awaited<ReturnType<typeof provisionTenant>>;
@@ -23,6 +24,7 @@ const sidOf = (token: string) => (jwt.decode(token) as { sid: string }).sid;
 beforeEach(async () => {
   await resetDatabase();
   resetServiceSessionCounters();
+  resetRetentionMetricsCache();
   integ = await createIntegration({ webhookUrl: 'http://127.0.0.1:9/hook', webhookSecret: 'whsec_test' });
   t = await provisionTenant(integ);
 });
@@ -65,6 +67,13 @@ describe('secure service-session reuse', () => {
     expect(exp).toBeLessThanOrEqual(rows[0]!.expiresAt.getTime() + 1000);
     expect(b.body.expiresIn).toBeLessThanOrEqual(900);
     expect(await prisma.operationalAuditEvent.count({ where: { action: 'integration.service.session.established' } })).toBe(1);
+    // traceability: the created session's event carries kid + origin; the reuse is counted per day (no row per call)
+    const ev = await prisma.operationalAuditEvent.findFirstOrThrow({ where: { action: 'integration.service.session.established' } });
+    expect(ev.metadata).toMatchObject({ kid: 'k1', sessionId: rows[0]!.id, sites: 1 });
+    expect(JSON.stringify(ev.metadata)).not.toMatch(/eyJ|Bearer|refreshToken/); // no token material
+    const counter = await prisma.operationalAuditRollup.findFirstOrThrow({ where: { action: 'integration.service.session.reused' } });
+    expect(Number(counter.eventCount)).toBe(1);
+    expect(counter.organizationId).toBe(t.organizationId);
     // both tokens work
     expect((await items(a.body.accessToken)).status).toBe(200);
     expect((await items(b.body.accessToken)).status).toBe(200);
@@ -134,6 +143,27 @@ describe('secure service-session reuse', () => {
     expect([401, 403]).toContain((await items(b.token)).status);
   });
 
+  it('a stuck advisory lock never fails the exchange: after lock_timeout the caller creates its own session', async () => {
+    const first = await exchangeService(integ, { org: t.extOrg });
+    const sess = await prisma.authSession.findUniqueOrThrow({ where: { id: sidOf(first.body.accessToken) } });
+    const key = `norastock:svc-session:${sess.userId}|${sess.tenantLinkId}|k1`;
+    let release!: () => void;
+    const held = new Promise<void>((r) => (release = r));
+    const holder = prisma.$transaction(async (tx) => {
+      await tx.$executeRaw`SELECT pg_advisory_xact_lock(hashtextextended(${key}, 0))`;
+      await held;
+    }, { timeout: 20_000 });
+    await new Promise((r) => setTimeout(r, 300));
+    const started = Date.now();
+    const second = await exchangeService(integ, { org: t.extOrg });
+    release();
+    await holder;
+    expect(second.status).toBe(200);
+    expect(Date.now() - started).toBeLessThan(6000);
+    expect(sidOf(second.body.accessToken)).not.toBe(sidOf(first.body.accessToken)); // fell back to an independent session
+    expect((await items(second.body.accessToken)).status).toBe(200);
+  });
+
   it('a replayed assertion is still refused when a reusable session exists', async () => {
     const { mintService } = await import('../integration/helpers.js');
     const jws = mintService(integ, { org: t.extOrg });
@@ -154,15 +184,18 @@ describe('secure service-session reuse', () => {
     expect(sb.serviceSiteIds).toEqual([other.s1]);
   });
 
-  it('concurrent identical exchanges are safe (every caller gets a working token; at most a few duplicate sessions, never a wrong one)', async () => {
-    const results = await Promise.all(Array.from({ length: 8 }, () => exchangeService(integ, { org: t.extOrg })));
+  it('concurrent identical exchanges create exactly ONE session (advisory-locked find-or-create); distinct actors still get distinct sessions', async () => {
+    const results = await Promise.all(Array.from({ length: 12 }, () => exchangeService(integ, { org: t.extOrg })));
     expect(results.every((r) => r.status === 200)).toBe(true);
     for (const r of results) expect((await items(r.body.accessToken)).status).toBe(200);
     const rows = await prisma.authSession.findMany({ where: { kind: 'SERVICE' } });
-    expect(rows.length).toBeGreaterThanOrEqual(1);
-    expect(rows.length).toBeLessThanOrEqual(8);
-    expect(rows.every((r) => r.serviceSiteIds.join() === t.s1 && r.tenantLinkId)).toBe(true);
-    expect(await prisma.operationalAuditEvent.count()).toBe(rows.length); // one event per created session, none per reuse
+    expect(rows).toHaveLength(1);
+    const mixed = await Promise.all(['a', 'b', 'c', 'a', 'b', 'c'].map((act) => exchangeService(integ, { org: t.extOrg, act })));
+    expect(mixed.every((r) => r.status === 200)).toBe(true);
+    expect(await prisma.authSession.count({ where: { kind: 'SERVICE' } })).toBe(4); // 1 (no actor) + a, b, c
+    const rowsAll = await prisma.authSession.findMany({ where: { kind: 'SERVICE' } });
+    expect(rowsAll.every((r) => r.serviceSiteIds.join() === t.s1 && r.tenantLinkId)).toBe(true);
+    expect(await prisma.operationalAuditEvent.count()).toBe(rowsAll.length); // one event per created session, none per reuse
   });
 });
 
@@ -271,7 +304,8 @@ describe('service-session cleanup', () => {
     await expect(cleanupServiceSessions({ now: now(), mode: 'on', retentionHours: 24, batchSize: -1 })).rejects.toBeTruthy();
     const run = await prisma.retentionJobRun.findFirstOrThrow({ where: { job: JOB_SERVICE_SESSIONS } });
     expect(run.status).toBe('FAILED');
-    expect((run.error ?? '').length).toBeLessThanOrEqual(500);
+    expect((run.error ?? '').length).toBeLessThanOrEqual(100);
+    expect(run.error ?? '').not.toMatch(/SELECT|DELETE|INSERT|LIMIT|-1/); // class + code only: never statement text or parameter values
     expect(await prisma.authSession.count({ where: { kind: 'SERVICE' } })).toBe(1);
   });
 });
@@ -314,7 +348,7 @@ describe('operational audit retention', () => {
     const first = rollups.find((r) => r.day.toISOString().startsWith(iso(1)) && r.organizationId === t.organizationId)!;
     expect(first.firstAt.toISOString()).toBe(day(1, 8).toISOString());
     expect(first.lastAt.toISOString()).toBe(day(1, 12).toISOString());
-    expect(JSON.stringify(rollups)).not.toContain('actor-1'); // counts only: no actor reference survives
+    expect(JSON.stringify(rollups, (_k, v) => (typeof v === 'bigint' ? Number(v) : v))).not.toContain('actor-1'); // counts only: no actor reference survives
     expect(await prisma.auditLog.count()).toBe(auditBefore);
     expect(await prisma.auditLog.count({ where: { id: { in: protectedRows.map((r) => r.id) } } })).toBe(3);
   });

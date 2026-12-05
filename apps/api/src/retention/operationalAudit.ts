@@ -15,7 +15,7 @@
  */
 import prisma from '../db.js';
 import { config } from '../config.js';
-import { finishRun, heartbeat, JOB_OPERATIONAL_AUDIT, RUN_LEDGER_RETENTION_DAYS, startRun, type RetentionMode } from './jobRuns.js';
+import { finishRun, heartbeat, JOB_OPERATIONAL_AUDIT, RUN_LEDGER_RETENTION_DAYS, safeErrorSummary, startRun, type RetentionMode } from './jobRuns.js';
 import { RETENTION_BACKLOG_CAP, type CleanupSummary } from './serviceSessionCleanup.js';
 
 export const OPERATIONAL_AUDIT_ACTIONS = ['integration.service.session.established'] as const;
@@ -113,7 +113,7 @@ export async function retainOperationalAudit(opts: OperationalRetentionOptions =
     }
     await finishRun(run.id, { status: 'OK', batches: summary.batches, rowsAffected: summary.rowsAffected, rowsRolledUp: summary.rowsRolledUp, backlogAfter: summary.backlogAfter });
   } catch (err) {
-    await finishRun(run.id, { status: 'FAILED', batches: summary.batches, rowsAffected: summary.rowsAffected, rowsRolledUp: summary.rowsRolledUp, error: (err as Error).message }).catch(() => undefined);
+    await finishRun(run.id, { status: 'FAILED', batches: summary.batches, rowsAffected: summary.rowsAffected, rowsRolledUp: summary.rowsRolledUp, error: safeErrorSummary(err) }).catch(() => undefined);
     throw err;
   }
   return summary;

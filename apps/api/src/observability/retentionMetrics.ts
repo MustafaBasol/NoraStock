@@ -10,8 +10,22 @@ import { renderServiceSessionCounters } from './serviceSessionMetrics.js';
 
 const RELATIONS = ['AuthSession', 'AuditLog', 'OperationalAuditEvent', 'OperationalAuditRollup', 'RetentionJobRun', 'IntegrationReplayGuard'] as const;
 
+/** Scrape cost is bounded: the database-derived block is recomputed at most once per METRICS_DB_CACHE_MS however often /metrics is scraped. */
+const METRICS_DB_CACHE_MS = 15_000;
+let cache: { at: number; lines: string[] } | null = null;
+
 export async function renderRetentionMetrics(now: Date = new Date()): Promise<string[]> {
-  const lines: string[] = [...renderServiceSessionCounters()];
+  if (!cache || now.getTime() - cache.at >= METRICS_DB_CACHE_MS || now.getTime() < cache.at) cache = { at: now.getTime(), lines: await computeDbMetrics(now) };
+  return [...renderServiceSessionCounters(), ...cache.lines];
+}
+
+/** Test hook. */
+export function resetRetentionMetricsCache(): void {
+  cache = null;
+}
+
+async function computeDbMetrics(now: Date): Promise<string[]> {
+  const lines: string[] = [];
   try {
     const cutoff = serviceSessionCutoff(now, config.SERVICE_SESSION_RETENTION_HOURS);
     const hourAgo = new Date(now.getTime() - 3_600_000);
