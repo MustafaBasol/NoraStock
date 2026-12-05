@@ -13,6 +13,7 @@ import { retainOperationalAudit } from '../../../src/retention/operationalAudit.
 import { startRun, JOB_SERVICE_SESSIONS } from '../../../src/retention/jobRuns.js';
 import { runRetention } from '../../../src/retention/runRetention.js';
 import { resetServiceSessionCounters } from '../../../src/observability/serviceSessionMetrics.js';
+import { config } from '../../../src/config.js';
 import { resetRetentionMetricsCache } from '../../../src/observability/retentionMetrics.js';
 
 let integ: TestIntegration;
@@ -143,6 +144,67 @@ describe('secure service-session reuse', () => {
     expect([401, 403]).toContain((await items(b.token)).status);
   });
 
+  /**
+   * Equivalence matrix: for every state change that must cut service access, the request made with a REUSED token must be refused
+   * exactly like (or harder than) a request from a freshly issued session. Reuse therefore never preserves access that a new exchange
+   * would not grant. Every mutation is undone before the next row so the rows are independent.
+   */
+  const MATRIX: Array<{ name: string; apply: () => Promise<void>; undo: () => Promise<void>; reusedMustFail: boolean }> = [];
+  const ctx = () => ({ orgId: t.organizationId, integId: integ.id });
+  MATRIX.push(
+    { name: 'integration retired', reusedMustFail: true,
+      apply: async () => void (await prisma.integrationClient.update({ where: { id: ctx().integId }, data: { status: 'DISABLED' } })),
+      undo: async () => void (await prisma.integrationClient.update({ where: { id: ctx().integId }, data: { status: 'ACTIVE' } })) },
+    { name: 'organization closed', reusedMustFail: true,
+      apply: async () => void (await prisma.organization.update({ where: { id: ctx().orgId }, data: { status: 'CLOSED' } })),
+      undo: async () => void (await prisma.organization.update({ where: { id: ctx().orgId }, data: { status: 'ACTIVE' } })) },
+    { name: 'tenant link suspended (clinic group)', reusedMustFail: true,
+      apply: async () => void (await prisma.integrationTenantLink.update({ where: { id: (await link()).id }, data: { status: 'SUSPENDED' } })),
+      undo: async () => void (await prisma.integrationTenantLink.update({ where: { id: (await link()).id }, data: { status: 'ACTIVE' } })) },
+    { name: 'service identity disabled', reusedMustFail: true,
+      apply: async () => void (await prisma.user.updateMany({ where: { email: { endsWith: '@service.norastock.invalid' } }, data: { isActive: false } })),
+      undo: async () => void (await prisma.user.updateMany({ where: { email: { endsWith: '@service.norastock.invalid' } }, data: { isActive: true } })) },
+    { name: 'service access disabled', reusedMustFail: true,
+      apply: async () => void (await prisma.integrationTenantLink.update({ where: { id: (await link()).id }, data: { serviceAccessEnabled: false } })),
+      undo: async () => void (await prisma.integrationTenantLink.update({ where: { id: (await link()).id }, data: { serviceAccessEnabled: true } })) },
+    { name: 'signing key retired (rotation)', reusedMustFail: true,
+      apply: async () => void (await prisma.integrationKey.updateMany({ where: { integrationId: ctx().integId, kid: 'k1' }, data: { status: 'RETIRED', retiredAt: new Date() } })),
+      undo: async () => void (await prisma.integrationKey.updateMany({ where: { integrationId: ctx().integId, kid: 'k1' }, data: { status: 'ACTIVE', retiredAt: null } })) },
+    { name: 'entitlements revoked', reusedMustFail: false,
+      apply: async () => void (await prisma.organizationEntitlement.updateMany({ where: { organizationId: ctx().orgId }, data: { enabled: false } })),
+      undo: async () => void (await prisma.organizationEntitlement.updateMany({ where: { organizationId: ctx().orgId }, data: { enabled: true } })) },
+    { name: 'organization suspended (read-only)', reusedMustFail: false,
+      apply: async () => void (await prisma.organization.update({ where: { id: ctx().orgId }, data: { status: 'SUSPENDED' } })),
+      undo: async () => void (await prisma.organization.update({ where: { id: ctx().orgId }, data: { status: 'ACTIVE' } })) },
+  );
+  it.each(MATRIX.map((m) => [m.name, m] as const))('revocation equivalence: %s -> reused token is never more permissive than a new session', async (_n, m) => {
+    const first = await serviceToken(integ, { org: t.extOrg });
+    const reused = await serviceToken(integ, { org: t.extOrg });
+    expect(sidOf(reused.token)).toBe(sidOf(first.token)); // really the reuse path
+    expect((await items(reused.token)).status).toBe(200);
+    await m.apply();
+    const reusedAfter = await items(reused.token);
+    const fresh = await exchangeService(integ, { org: t.extOrg });
+    if (m.reusedMustFail) expect(reusedAfter.status).not.toBe(200);
+    if (fresh.status === 200) {
+      // the platform still grants a session: the reused token must not be MORE permissive than it
+      const freshAfter = await items(fresh.body.accessToken);
+      expect(reusedAfter.status).toBe(freshAfter.status);
+    } else {
+      expect(reusedAfter.status).not.toBe(200); // exchange refused => the old token must be dead as well
+    }
+    await m.undo();
+  });
+  it('an expired reusable-looking session is never revived: expiry is not extended and a past-expiry token is refused', async () => {
+    const a = await serviceToken(integ, { org: t.extOrg });
+    await prisma.authSession.update({ where: { id: sidOf(a.token) }, data: { expiresAt: new Date(Date.now() - 1000) } });
+    expect((await items(a.token)).status).toBe(401);
+    const b = await serviceToken(integ, { org: t.extOrg });
+    expect(sidOf(b.token)).not.toBe(sidOf(a.token));
+    const old = await prisma.authSession.findUniqueOrThrow({ where: { id: sidOf(a.token) } });
+    expect(old.expiresAt.getTime()).toBeLessThan(Date.now()); // untouched
+  });
+
   it('a stuck advisory lock never fails the exchange: after lock_timeout the caller creates its own session', async () => {
     const first = await exchangeService(integ, { org: t.extOrg });
     const sess = await prisma.authSession.findUniqueOrThrow({ where: { id: sidOf(first.body.accessToken) } });
@@ -244,6 +306,30 @@ describe('service-session cleanup', () => {
     const r = await items(live.token);
     expect(r.status).toBe(401);
     expect(r.body.code).toBe('SESSION_INVALID');
+  });
+
+  it('rows locked by another transaction are skipped (SKIP LOCKED), never waited on; the next run deletes them once released', async () => {
+    const locked = await seedSession();
+    const free = await Promise.all([seedSession(), seedSession(), seedSession()]);
+    let release!: () => void;
+    const held = new Promise<void>((r) => (release = r));
+    let ready!: () => void;
+    const gotLock = new Promise<void>((r) => (ready = r));
+    const holder = prisma.$transaction(async (tx) => {
+      await tx.$queryRaw`SELECT id FROM "AuthSession" WHERE id = ${locked.id} FOR UPDATE`;
+      ready();
+      await held;
+    }, { timeout: 20_000 });
+    await gotLock;
+    const started = Date.now();
+    const r = await cleanupServiceSessions({ now: new Date(), mode: 'on', retentionHours: 24 });
+    expect(Date.now() - started).toBeLessThan(1500); // did not wait for the 2 s lock_timeout
+    expect(r.rowsAffected).toBe(3);
+    expect(await prisma.authSession.count({ where: { id: { in: free.map((f) => f.id) } } })).toBe(0);
+    expect(await prisma.authSession.count({ where: { id: locked.id } })).toBe(1);
+    release();
+    await holder;
+    expect((await cleanupServiceSessions({ now: new Date(), mode: 'on', retentionHours: 24 })).rowsAffected).toBe(1);
   });
 
   it('oldest expired rows go first (ORDER BY expiresAt)', async () => {
@@ -365,6 +451,27 @@ describe('operational audit retention', () => {
     expect((await retainOperationalAudit({ now: new Date(), mode: 'on', retentionDays: 14 })).rowsAffected).toBe(0);
   });
 
+  it('rollup + delete are ONE transaction: if the rollup write fails, no event is deleted and the run is FAILED with a sanitized error', async () => {
+    await seedEvent(day(1, 8));
+    await seedEvent(day(1, 9));
+    await prisma.$executeRawUnsafe(`CREATE OR REPLACE FUNCTION ns_test_fail_rollup() RETURNS trigger AS $$ BEGIN RAISE EXCEPTION 'boom secret-row-data'; END $$ LANGUAGE plpgsql`);
+    await prisma.$executeRawUnsafe(`CREATE TRIGGER ns_test_fail_rollup BEFORE INSERT ON "OperationalAuditRollup" FOR EACH ROW EXECUTE FUNCTION ns_test_fail_rollup()`);
+    try {
+      await expect(retainOperationalAudit({ now: new Date(), mode: 'on', retentionDays: 14 })).rejects.toBeTruthy();
+    } finally {
+      await prisma.$executeRawUnsafe(`DROP TRIGGER IF EXISTS ns_test_fail_rollup ON "OperationalAuditRollup"`);
+      await prisma.$executeRawUnsafe(`DROP FUNCTION IF EXISTS ns_test_fail_rollup()`);
+    }
+    expect(await prisma.operationalAuditEvent.count()).toBe(2); // nothing lost
+    expect(await prisma.operationalAuditRollup.count()).toBe(0); // nothing half-written
+    const run = await prisma.retentionJobRun.findFirstOrThrow({ where: { job: 'operational-audit-retention' }, orderBy: { startedAt: 'desc' } });
+    expect(run.status).toBe('FAILED');
+    expect(run.error ?? '').not.toMatch(/boom|secret-row-data/); // class + code only, never message text
+    const ok = await retainOperationalAudit({ now: new Date(), mode: 'on', retentionDays: 14 }); // recovers on the next run
+    expect(ok.rowsAffected).toBe(2);
+    expect(Number((await prisma.operationalAuditRollup.findFirstOrThrow()).eventCount)).toBe(2);
+  });
+
   it('dry-run deletes nothing; the append-only trigger still rejects deleting protected audit', async () => {
     await seedEvent(day(1));
     const s = await retainOperationalAudit({ now: new Date(), mode: 'dry-run', retentionDays: 14 });
@@ -409,6 +516,25 @@ describe('retention tick + metrics', () => {
     expect(await prisma.retentionJobRun.count({ where: { status: 'OK' } })).toBe(2);
     const dry = await runRetention({ dryRun: true });
     expect(dry.serviceSessions).toMatchObject({ mode: 'dry-run', rowsAffected: 0 });
+  });
+
+  it('/metrics is refused without the bearer token when METRICS_TOKEN is set, and the body carries no ids or row data', async () => {
+    const prev = config.METRICS_TOKEN;
+    (config as { METRICS_TOKEN?: string }).METRICS_TOKEN = 'metrics-secret-token';
+    try {
+      expect((await api().get('/metrics')).status).toBe(401);
+      expect((await api().get('/metrics').set('Authorization', 'Bearer wrong')).status).toBe(401);
+      const ok = await api().get('/metrics').set('Authorization', 'Bearer metrics-secret-token');
+      expect(ok.status).toBe(200);
+      expect(ok.text).not.toMatch(/metrics-secret-token/);
+      // bounded label set: only fixed relation / state / job / outcome / window names, never an id
+      for (const line of ok.text.split(/\r?\n/).filter((l) => l.startsWith('norastock_'))) {
+        const labels = line.match(/\{([^}]*)\}/)?.[1] ?? '';
+        expect(labels).not.toMatch(/[0-9a-f]{8}-[0-9a-f]{4}-/); // no uuid label values
+      }
+    } finally {
+      (config as { METRICS_TOKEN?: string }).METRICS_TOKEN = prev;
+    }
   });
 
   it('/metrics exposes sessions, backlog, oldest expired, events, sizes, run outcome and exchange counters', async () => {
