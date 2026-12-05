@@ -15,6 +15,25 @@ const { runRetention } = await import('./retention/runRetention.js');
 // Fail fast on an unusable mail configuration (e.g. log provider in production).
 getMailProvider();
 
+// Restore fence: refuse to schedule ANY job when the database is not the one the independent boot ledger describes (restored / foreign).
+const { runStartupFence, heartbeatOnce } = await import('./recovery/fence.js');
+await runStartupFence('norastock-worker');
+// The worker is the single periodic writer of the boot ledger (watermark heartbeat). A mismatch while running (database swapped / restored
+// under a live worker) is fatal: fail closed rather than keep delivering with a database the ledger does not recognise.
+const recoveryHeartbeat = async () => {
+  try {
+    const r = await heartbeatOnce();
+    if (!r.verdict.ok) {
+      console.error(`[FATAL] norastock-worker stops: ${r.verdict.code}: ${r.verdict.reasons.join('; ')}. See docs/operations/restore-fence.md`);
+      process.exit(1);
+    }
+  } catch (err) {
+    logger.error({ err: (err as Error).message }, 'recovery heartbeat failed');
+  }
+};
+void recoveryHeartbeat();
+setInterval(() => void recoveryHeartbeat(), config.RECOVERY_HEARTBEAT_SECONDS * 1000).unref();
+
 const MAINTENANCE_INTERVAL_MS = 60_000;
 
 // Container healthcheck: a heartbeat file touched while the event loop is alive (worker has no HTTP port).

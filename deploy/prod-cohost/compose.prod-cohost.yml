@@ -56,6 +56,11 @@ x-api-env: &api-env
   OPERATIONAL_AUDIT_RETENTION_MODE: ${OPERATIONAL_AUDIT_RETENTION_MODE:-}
   OPERATIONAL_AUDIT_RETENTION_DAYS: ${OPERATIONAL_AUDIT_RETENTION_DAYS:-}
   OPERATIONAL_AUDIT_ROLLUP_RETENTION_DAYS: ${OPERATIONAL_AUDIT_ROLLUP_RETENTION_DAYS:-}
+  # Restore-time authorization fence (docs/operations/restore-fence.md). Empty = built-in default (production: enforce). The boot ledger lives on
+  # the SEPARATE named volume norastock_state (never inside the database that is restored). `off` disables the fence and is not a supported production setting.
+  RECOVERY_FENCE_MODE: ${RECOVERY_FENCE_MODE:-}
+  RECOVERY_STATE_FILE: /var/lib/norastock-state/boot-ledger.json
+  RECOVERY_HEARTBEAT_SECONDS: ${RECOVERY_HEARTBEAT_SECONDS:-}
 
 x-hardening: &hardening
   init: true
@@ -94,6 +99,8 @@ services:
     stop_grace_period: 30s
     image: norastock-api:${NORASTOCK_IMAGE_TAG}
     environment: *api-env
+    # boot ledger volume (rw): written only on first boot of an EMPTY database and by `recovery:fence` runs; the worker is the periodic writer
+    volumes: [norastock_state:/var/lib/norastock-state]
     depends_on: { migrate: { condition: service_completed_successfully } }
     healthcheck:
       test: ["CMD", "node", "-e", "fetch('http://127.0.0.1:4100/readyz').then(r=>process.exit(r.ok?0:1)).catch(()=>process.exit(1))"]
@@ -113,6 +120,8 @@ services:
       <<: *api-env
       DB_POOL_MAX: ${NS_WORKER_DB_POOL:-4}
       NODE_OPTIONS: --max-old-space-size=256
+    # boot ledger volume (rw): the worker's heartbeat (every RECOVERY_HEARTBEAT_SECONDS) keeps the watermark current
+    volumes: [norastock_state:/var/lib/norastock-state]
     depends_on: { migrate: { condition: service_completed_successfully } }
     healthcheck:
       test: ["CMD", "node", "-e", "const s=require('fs').statSync('/tmp/norastock-worker.heartbeat');process.exit(Date.now()-s.mtimeMs<90000?0:1)"]
@@ -148,3 +157,9 @@ networks:
   nsnet:
     external: true
     name: ${NS_NETWORK_NAME:-norastock_nsnet}
+
+volumes:
+  # Independent boot ledger (restore fence). NOT part of pgdata / pgBackRest; a fixed name so runbooks and backups can refer to it.
+  # NEVER remove it with `down -v` / `volume rm` casually: with data present and no ledger the stack refuses to start by design.
+  norastock_state:
+    name: ${NS_STATE_VOLUME:-norastock_state}

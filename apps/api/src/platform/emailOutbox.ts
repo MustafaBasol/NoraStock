@@ -14,6 +14,7 @@
  *    (or its token expired). Rows (incl. the recipient address) are deleted after MAIL_RETENTION_DAYS.
  *    The URL is never logged and never put in `lastError`.
  */
+import { isRecoveryPending } from '../recovery/state.js';
 import prisma from '../db.js';
 import type { Tx } from '../db.js';
 import { config } from '../config.js';
@@ -131,6 +132,8 @@ export function sanitizeMailError(err: unknown): string {
 }
 
 export async function processEmailOutbox(opts: { limit?: number; now?: Date; provider?: MailProvider } = {}): Promise<ProcessResult> {
+  // Restore fence: a restored database may hold rows that were already sent after the restore point; send nothing until the restore is verified.
+  if (isRecoveryPending()) return { claimed: 0, sent: 0, retried: 0, dead: 0 };
   const now = opts.now ?? new Date();
   const provider = opts.provider ?? getMailProvider();
   const rows = await claim(opts.limit ?? 25, now);

@@ -40,6 +40,9 @@ COPY --from=app /app/package.json ./package.json
 COPY --from=app /app/packages/contracts ./packages/contracts
 COPY --from=app /app/apps/api ./apps/api
 WORKDIR /app/apps/api
+# Restore fence: mount point of the boot-ledger volume (norastock_state). Created here, owned by the runtime user, so a fresh named volume inherits
+# the ownership and the read-only root filesystem still has exactly one writable state directory.
+RUN mkdir -p /var/lib/norastock-state && chown node:node /var/lib/norastock-state
 USER node
 EXPOSE 4100
 # Liveness only (process serves HTTP). Readiness (/readyz: DB + migrations) is used by compose/orchestrators.

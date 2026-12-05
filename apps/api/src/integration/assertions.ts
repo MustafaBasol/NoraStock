@@ -26,6 +26,7 @@ import {
 } from '@norastock/contracts';
 import prisma from '../db.js';
 import { HttpError } from '../http/errors.js';
+import { assertionFloor } from '../recovery/state.js';
 
 export const ASSERTION_CLOCK_SKEW_SECONDS = 30;
 const ALLOWED_ALGS = ['ES256', 'RS256'] as const;
@@ -46,6 +47,8 @@ export type AssertionFailureReason =
   | 'EXPIRED'
   | 'LIFETIME_TOO_LONG'
   | 'IAT_IN_FUTURE'
+  | 'ISSUED_BEFORE_FENCE'
+  | 'FENCE_UNAVAILABLE'
   | 'REPLAYED';
 
 export class AssertionError extends HttpError {
@@ -116,6 +119,11 @@ async function verifyCommon(token: string, typ: string, now: Date): Promise<{ cl
   if (payload.typ !== typ) throw fail('BAD_TYP');
   const timing = validateAssertionTiming({ iat: payload.iat as number, exp: payload.exp as number }, Math.floor(now.getTime() / 1000));
   if (timing) throw fail(timing);
+  // Restore fence: an assertion issued before the recovery acknowledgement is refused (a restore loses the replay-guard rows of every
+  // assertion consumed after the restore point, so a captured, still-unexpired assertion could otherwise be replayed). Unreadable ledger = refuse.
+  const floor = assertionFloor();
+  if (floor.kind === 'unavailable') throw fail('FENCE_UNAVAILABLE');
+  if (floor.kind === 'floor' && (payload.iat as number) * 1000 < floor.notBeforeMs) throw fail('ISSUED_BEFORE_FENCE');
   return { client, payload, kid };
 }
 

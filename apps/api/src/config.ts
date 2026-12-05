@@ -136,6 +136,16 @@ const schema = z.object({
   OPERATIONAL_AUDIT_RETENTION_MODE: z.enum(['on', 'dry-run', 'off']).optional(),
   /** Retention of the daily rollup rows (counts only; no personal data). */
   OPERATIONAL_AUDIT_ROLLUP_RETENTION_DAYS: z.coerce.number().int().min(30).max(3650).default(730),
+  /**
+   * Restore-time authorization fence (docs/operations/restore-fence.md). `enforce` = api/worker refuse to start when the database is
+   * not the one the independent boot ledger describes (restored / foreign / ledger missing with data); a recovery acknowledgement
+   * switches the process into read-only PENDING_VERIFICATION until the restore is verified. Unset: `enforce` in production, `off` elsewhere.
+   */
+  RECOVERY_FENCE_MODE: z.enum(['enforce', 'off']).optional(),
+  /** The independent boot ledger (JSON). MUST live on a volume that is NOT part of the database being restored. */
+  RECOVERY_STATE_FILE: z.string().min(1).max(500).default('/var/lib/norastock-state/boot-ledger.json'),
+  /** Worker heartbeat: how often the ledger watermark is refreshed (a revocation younger than this may be missing from the ledger after a crash). */
+  RECOVERY_HEARTBEAT_SECONDS: z.coerce.number().int().min(5).max(3600).default(15),
   /** Build identity reported by /healthz and /readyz (set by the image: release tag or git SHA). */
   BUILD_VERSION: z.string().max(64).default('dev'),
 });
@@ -160,6 +170,7 @@ export function loadConfig(env: NodeJS.ProcessEnv) {
     MAIL_PROVIDER: (parsed.data.MAIL_PROVIDER ?? (parsed.data.NODE_ENV === 'test' ? 'memory' : 'log')) as 'smtp' | 'memory' | 'log',
     OPERATIONAL_AUDIT_RETENTION_MODE: (parsed.data.OPERATIONAL_AUDIT_RETENTION_MODE ?? (parsed.data.NODE_ENV === 'production' ? 'dry-run' : 'on')) as 'on' | 'dry-run' | 'off',
     DELEGATED_SESSION_CLEANUP_MODE: (parsed.data.DELEGATED_SESSION_CLEANUP_MODE ?? (parsed.data.NODE_ENV === 'production' ? 'dry-run' : 'on')) as 'on' | 'dry-run' | 'off',
+    RECOVERY_FENCE_MODE: (parsed.data.RECOVERY_FENCE_MODE ?? (parsed.data.NODE_ENV === 'production' ? 'enforce' : 'off')) as 'enforce' | 'off',
     /** Technical default (not an approved legal period): 14 days. */
     OPERATIONAL_AUDIT_RETENTION_DAYS: parsed.data.OPERATIONAL_AUDIT_RETENTION_DAYS ?? 14,
   };

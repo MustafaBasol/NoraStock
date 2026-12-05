@@ -23,6 +23,9 @@ x-api-env: &api-env
   TRUST_PROXY_HOPS: "2" # client -> TLS proxy -> web nginx -> api
   BUILD_VERSION: ${NORASTOCK_IMAGE_TAG:-local}
   HOME: /tmp
+  # Restore fence: the staging stack is a rehearsal environment without the independent ledger volume; production co-hosting enforces it
+  # (deploy/prod-cohost). Set RECOVERY_FENCE_MODE=enforce here only together with a ledger volume mounted at RECOVERY_STATE_FILE.
+  RECOVERY_FENCE_MODE: ${RECOVERY_FENCE_MODE:-off}
   # --- e-mail (production REFUSES to start unless MAIL_PROVIDER=smtp, SMTP_HOST, a real MAIL_FROM and TLS) ---
   MAIL_PROVIDER: ${MAIL_PROVIDER:-smtp}
   MAIL_FROM: ${MAIL_FROM:?set MAIL_FROM (real sender address, see docs/operations/email.md)}

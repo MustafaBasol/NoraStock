@@ -23,6 +23,8 @@ import integrationLinkCodeRoutes from './integration/linkCodeRoutes.js';
 import { logger } from './logger.js';
 import { metricsHandler, recordRequest } from './observability/metrics.js';
 import { checkReadiness, DEFAULT_MIGRATIONS_DIR, listBundledMigrations } from './observability/readiness.js';
+import { recoveryWriteGate } from './recovery/gate.js';
+import { recoveryStateLabel } from './recovery/state.js';
 
 export const API_VERSION = 'v1';
 
@@ -53,6 +55,9 @@ export function createApp() {
     next();
   });
 
+  // Restore fence: while a restored database awaits verification every mutating request answers 423 (see recovery/gate.ts).
+  app.use(recoveryWriteGate);
+
   // Liveness: the process is up and serving (no dependencies are touched).
   // Readiness: database reachable AND every migration bundled in this image is applied (no leaks of names/URLs).
   app.get('/healthz', (_req, res) => {
@@ -64,7 +69,7 @@ export function createApp() {
     try {
       bundledMigrations ??= listBundledMigrations(DEFAULT_MIGRATIONS_DIR);
       const r = await checkReadiness(prisma, bundledMigrations);
-      if (r.ready) return void res.json({ status: 'ready', version: config.BUILD_VERSION, migrations: r.applied });
+      if (r.ready) return void res.json({ status: 'ready', version: config.BUILD_VERSION, migrations: r.applied, recovery: recoveryStateLabel() });
       res.status(503).json({ status: 'unavailable', reason: r.reason, pendingMigrations: r.pending.length });
     } catch {
       res.status(503).json({ status: 'unavailable', reason: 'readiness_check_failed' });

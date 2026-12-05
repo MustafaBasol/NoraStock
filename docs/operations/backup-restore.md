@@ -55,3 +55,7 @@ pgbackrest --stanza=norastock info                              # label of the f
 GATE: both backups listed, checksums recorded, `archive-push` healthy. Only then run the MUTATING step. Rolling back after the consolidated NoraMedi release removed the legacy inventory code is
 previous release + database restore only with explicit owner approval; before that release the NoraStock restore is the revert path for an abandoned import (cutover-runbook section 9A).
 After any restore, reconcile in both directions before reopening writes (section 16.2). Production execution always requires separate explicit owner authorization.
+
+## Restore fence (revocations must not come back)
+
+A restore to an older point resurrects everything revoked after it (sessions, retired keys, suspended links, consumed assertions). Before ANY restore of production follow `restore-fence.md`: stop writers, `export-manifest` from the authoritative database BEFORE destroying it, restore, `recovery:fence ack`, start (read-only `PENDING_VERIFICATION`), verify. With `RECOVERY_FENCE_MODE=enforce` (production default) api and worker refuse to start on a restored database until it has been acknowledged.

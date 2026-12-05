@@ -19,7 +19,8 @@
     "db:seed": "tsx prisma/seed.ts",
     "tenant:demo": "tsx scripts/tenant/provisionDemoTenant.ts",
     "bootstrap:admin": "tsx scripts/bootstrap/createPlatformAdmin.ts",
-    "db:reset:test": "tsx test/support/resetTestDb.ts"
+    "db:reset:test": "tsx test/support/resetTestDb.ts",
+    "recovery:fence": "tsx scripts/recovery/fence.ts"
   },
   "dependencies": {
     "@norastock/contracts": "*",

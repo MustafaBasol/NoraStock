@@ -11,6 +11,7 @@ import type { WebhookEnvelope, WebhookEventType } from '@norastock/contracts';
 import { INTEGRATION_CONTRACT_VERSION, WEBHOOK_EVENT_ID_HEADER, WEBHOOK_SIGNATURE_HEADER } from '@norastock/contracts';
 import { signWebhook } from '@norastock/contracts/webhook-signature';
 import prisma from '../db.js';
+import { isRecoveryPending } from '../recovery/state.js';
 import { decryptSecret } from '../lib/crypto.js';
 import { logger } from '../logger.js';
 import { egressPolicyFromConfig } from '../lib/ssrf/egressPolicy.js';
@@ -97,6 +98,8 @@ async function deliver(row: Row, egress: EgressOverrides): Promise<{ ok: true } 
 }
 
 export async function dispatchOutboxBatch(opts: { batchSize?: number; now?: Date; egress?: EgressOverrides; random?: () => number } = {}): Promise<DispatchResult> {
+  // Restore fence: a restored database may hold PENDING rows that were already delivered after the restore point; deliver nothing until verified.
+  if (isRecoveryPending()) return { claimed: 0, delivered: 0, retried: 0, dead: 0 };
   const now = opts.now ?? new Date();
   const rows = await claim(opts.batchSize ?? 25, now);
   const result: DispatchResult = { claimed: rows.length, delivered: 0, retried: 0, dead: 0 };
