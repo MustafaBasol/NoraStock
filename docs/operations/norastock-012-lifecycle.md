@@ -269,8 +269,13 @@ The private-only production architecture and the approved 8 GB VPS sizing are un
 
 ## 10. Verification status and limitations
 
-Local, disposable PostgreSQL 16 (2026-12-05), one run each: typecheck clean; unit suite 68 files / 2,002 tests passed; full DB suite (`--project db`): 76 files = 74 passed + 1 skipped (`noramediMigration`, 33 tests, needs the NoraMedi database) + 1 failed file; 861 tests = 827 passed / 33 skipped / 1 failed. The single failure was a stale expectation in `serviceSessionLifecycle.test.ts` ("2 OK run rows", now three jobs record a run); corrected, and that file re-run: 37/37 passed.
-(Not re-run in full after that test-only edit: the other 75 files did not change.) New suites: absolute authorization 17, races 18, retention timeouts 6, retention modes 4, DELEGATED cleanup 6, config tests 3 (in the unit run). Fresh and upgrade migration produce an identical schema (previous run; the migration did not change in this phase).
-Metrics at 5,000 synthetic links: section 7.6. Reuse trace cost: section 7.7.
+Local, disposable PostgreSQL 16, final coordinated cycle of 2026-12-05 on the tree that contains the restore fence, the cross-system verify gate and the review fixes (one run per step, never concurrent):
+- typecheck clean; unit suite 69 files / 2,060 tests passed;
+- full DB suite (`--project db`): 79 files = 78 passed + 1 skipped (`noramediMigration`, 33 tests, needs the NoraMedi checkout); 940 tests = 907 passed / 33 skipped / **0 failed**;
+- `noramediMigration` (the 33 normally skipped tests): run separately with the NoraMedi consolidated worktree mounted as `NORAMEDI_REPO` and the export executed as the minimum-grant role `norastock_export_ro`: 33 passed / 0 failed (the test support now applies NoraMedi's `export-role.sql`, because the effective-privilege preflight correctly refuses a superuser source).
+Earlier in the same phase one DB test failed (`serviceSessionLifecycle` expected two OK retention runs; a third job now records a run): the expectation was corrected and the file re-run (37/37) before the final full run.
+New suites of this phase: absolute authorization 17, races 18, retention timeouts 6, retention modes 4, DELEGATED cleanup 6, restore fence 39 + hardening 22 + verify 18 (DB), recovery-fence unit 58.
+Fresh and upgrade migration produce an identical schema (the migration did not change after the earlier comparison).
+Measured: `/metrics` at 5,000 links (7.6), reuse-trace WAL at 5,000 links (7.7), real lock/statement timeouts (7.5b).
 
-NOT done / limits: hosted CI; staging deployment (frozen); real-host reboot rehearsal (G8) and firewall on the real host; benchmarks are workstation-Docker and partly synthetic (1,000 / 5,000-link figures are not from real exchanges); no multi-day soak; legal/contract review of the periods is outstanding; the legal retention periods remain provisional (section 5).
+NOT done / limits: hosted CI; staging deployment (frozen); real-host reboot rehearsal (G8) and the firewall/docker-restart rehearsal on the real host; benchmarks are workstation-Docker and synthetic (not real exchanges); no multi-day soak; retention periods remain provisional and are not legally approved (section 5); fence limits are listed in `restore-fence.md` section 6.
