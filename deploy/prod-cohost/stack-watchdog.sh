@@ -1,20 +1,56 @@
 #!/usr/bin/env bash
-# Crash recovery for the NoraStock containers (api, worker, proxy), run by norastock-stack-watchdog.service every 60 s.
-# The unit's ExecCondition guarantees norastock-egress-fw.service AND norastock-stack.service are active; this script re-checks both (defence
-# in depth) and NEVER runs `migrate` (--no-deps) and never creates/recreates anything beyond starting missing containers (--no-recreate).
-# Restart-storm bound: at most NS_WATCHDOG_MAX_RECOVERIES (default 5) recoveries per NS_WATCHDOG_WINDOW seconds (default 900); beyond that the
-# script exits 1 (unit FAILED, visible to the probe) and does nothing until the window slides. Every recovery is logged (journal, tag norastock-watchdog).
+# Crash recovery + firewall assertion for the NoraStock containers (api, worker, proxy), run by norastock-stack-watchdog.service every 60 s.
+#
+# 1. SAFETY NET (always, whatever the unit states): the live kernel ruleset must be complete (egress-fw.sh --check). If it is not:
+#      - firewall unit active  -> re-apply once (egress-fw.sh --ensure, idempotent) and log it loudly; ok again -> continue,
+#      - otherwise / re-apply failed -> STOP every running norastock container (fail closed) and exit 1 (unit FAILED, visible to the probe).
+#    Containers must never keep running while their egress restrictions are gone, whoever started them.
+# 2. RECOVERY (only while norastock-egress-fw.service AND norastock-stack.service are active; defence in depth, never starts anything otherwise):
+#    start missing api/worker/proxy with `up -d --no-build --no-recreate --no-deps` (NEVER `migrate`, never recreates). Restart-storm bound: at most
+#    NS_WATCHDOG_MAX_RECOVERIES (default 5) recoveries per NS_WATCHDOG_WINDOW seconds (default 900); beyond that exit 1 and do nothing until the
+#    window slides. Every action is logged (journal, tag norastock-watchdog).
 set -Eeuo pipefail
 HERE="$(cd "$(dirname "$0")" && pwd)"
 ROOT="${NS_STACK_ROOT:-$(cd "$HERE/../.." && pwd)}"
 ENVF="${NS_ENV_FILE:-/etc/norastock/prod.env}"
+FW="${NS_FW_SCRIPT:-$HERE/egress-fw.sh}"          # override only for tests
 STATE="${NS_WATCHDOG_STATE:-/run/norastock-watchdog/recoveries}"
 MAX="${NS_WATCHDOG_MAX_RECOVERIES:-5}"; WINDOW="${NS_WATCHDOG_WINDOW:-900}"
+PROJECT="${COMPOSE_PROJECT_NAME:-norastock}"
 log() { logger -t norastock-watchdog -p daemon.notice -- "$*" 2>/dev/null || true; echo "$*"; }
-systemctl is-active --quiet norastock-egress-fw.service || { echo "watchdog: firewall unit not active: doing nothing"; exit 0; }
-systemctl is-active --quiet norastock-stack.service || { echo "watchdog: stack unit not active: doing nothing"; exit 0; }
 DC=(docker compose --env-file "$ENVF" -f "$ROOT/deploy/prod-cohost/compose.prod-cohost.yml")
 cd "$ROOT"
+
+# dockerd restarting / not reachable: nothing can be running unmanaged, nothing to assert (the rules are checked again on the next tick).
+docker info >/dev/null 2>&1 || { echo "watchdog: docker not reachable: doing nothing"; exit 0; }
+
+running_ids() { docker ps -q --filter "label=com.docker.compose.project=$PROJECT" --filter status=running 2>/dev/null || true; }
+
+# ---- 1. firewall safety net ----------------------------------------------------------------------------------------------------------
+if ! "$FW" --check >/dev/null 2>&1; then
+  details="$("$FW" --check 2>&1 || true)"
+  log "watchdog: FIREWALL RULES INCOMPLETE: $(printf '%s' "$details" | tr '\n' ';')"
+  repaired=0
+  if systemctl is-active --quiet norastock-egress-fw.service; then
+    if "$FW" --ensure >/dev/null 2>&1; then repaired=1; log "watchdog: firewall rules re-applied and verified"; fi
+  fi
+  if [ "$repaired" -ne 1 ]; then
+    ids="$(running_ids)"
+    if [ -n "$ids" ]; then
+      log "watchdog: rules still incomplete (or firewall unit not active): STOPPING norastock containers (fail closed)"
+      "${DC[@]}" stop >/dev/null 2>&1 || true
+      # belt and braces: anything of the project still running (e.g. started outside compose) is stopped directly
+      still="$(running_ids)"; [ -z "$still" ] || docker stop $still >/dev/null 2>&1 || true
+    else
+      log "watchdog: rules incomplete, no norastock container running: nothing to stop"
+    fi
+    exit 1
+  fi
+fi
+
+# ---- 2. crash recovery -----------------------------------------------------------------------------------------------------------------
+systemctl is-active --quiet norastock-egress-fw.service || { echo "watchdog: firewall unit not active: doing nothing"; exit 0; }
+systemctl is-active --quiet norastock-stack.service || { echo "watchdog: stack unit not active: doing nothing"; exit 0; }
 running="$("${DC[@]}" ps --status running --services 2>/dev/null | sort | tr '\n' ' ')"
 missing=""; for s in api worker proxy; do case " $running" in *" $s "*) ;; *) missing="$missing $s" ;; esac; done
 [ -n "$missing" ] || exit 0

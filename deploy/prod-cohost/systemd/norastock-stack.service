@@ -24,6 +24,10 @@ RemainAfterExit=yes
 Slice=norastock.slice
 WorkingDirectory=/opt/norastock/current
 Environment=COMPOSE_PROJECT_NAME=norastock
+# FAIL CLOSED: refuse to start ANY container unless the live kernel ruleset is complete (the fw unit being "active" only says that --apply ran
+# once; a ufw/netfilter reload, `iptables -F` or a re-ordering since then is invisible to systemd). A failure here fails this unit before
+# `compose up`; stack-watchdog.sh keeps asserting the same afterwards.
+ExecStartPre=/opt/norastock/current/deploy/prod-cohost/egress-fw.sh --check
 # Guard against a hand-run `compose up` with api/worker alive: they are stopped first so the migrate one-shot never overlaps them.
 ExecStartPre=-/usr/bin/docker compose --env-file /etc/norastock/prod.env -f deploy/prod-cohost/compose.prod-cohost.yml stop api worker
 ExecStart=/usr/bin/docker compose --env-file /etc/norastock/prod.env -f deploy/prod-cohost/compose.prod-cohost.yml up -d --no-build --wait --wait-timeout 300

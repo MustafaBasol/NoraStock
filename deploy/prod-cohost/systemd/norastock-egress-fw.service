@@ -4,8 +4,15 @@
 # FAIL CLOSED:
 #  * Before=docker.service (F1): the firewall is applied BEFORE dockerd starts, so no container can ever run without it. egress-fw.sh creates the
 #    DOCKER-USER chain when docker has not yet (dockerd keeps and uses an existing DOCKER-USER chain: verified in the isolated sandbox). This
-#    unit therefore has NO Requires=/After=/PartOf= on docker.service or norastock-network.service (the network unit needs docker, which would
-#    make a cycle; the rules match the bridge by NAME, so the bridge does not have to exist yet).
+#    unit therefore has NO Requires=/After= on docker.service or norastock-network.service (the network unit needs docker, which would
+#    make a cycle; the rules match the bridge by NAME, so the bridge does not have to exist yet). PartOf= (stop/restart propagation only) is
+#    safe, see below.
+#  * PartOf=docker.service + WantedBy=docker.service (restart persistence): `systemctl restart docker` propagates a restart to THIS unit, so the
+#    ruleset is re-asserted (idempotent, ordering: stop docker -> stop fw -> start fw -> start docker) before dockerd comes back, and
+#    `systemctl start docker` after a plain stop pulls this unit in again (the symlink docker.service.wants/ is created by `systemctl enable`).
+#    PartOf is NOT a start/requirement dependency: it adds no cycle with the network unit and a failing fw unit never blocks docker itself
+#    (the stack is what stays down: it Requires+BindsTo this unit). The rules live in the kernel and survive a daemon restart even without this;
+#    PartOf only repairs a ruleset that a third party flushed/re-ordered in the meantime. Stopping/restarting the unit still has no ExecStop.
 #  * NoraStock containers are never started by dockerd (compose: restart "no"); they are started only by norastock-stack.service (and recovered
 #    by norastock-stack-watchdog.service), both of which require THIS unit to be active.
 #  * there is NO ExecStop: stopping/restarting this unit (or docker) never lifts the restrictions while containers keep running. Removal is an
@@ -16,6 +23,7 @@
 [Unit]
 Description=NoraStock egress firewall (DOCKER-USER + INPUT for the norastock bridge)
 Before=docker.service
+PartOf=docker.service
 StartLimitIntervalSec=600
 StartLimitBurst=5
 
@@ -26,4 +34,4 @@ Environment=NS_ENV_FILE=/etc/norastock/prod.env
 ExecStart=/opt/norastock/current/deploy/prod-cohost/egress-fw.sh --apply
 
 [Install]
-WantedBy=multi-user.target
+WantedBy=multi-user.target docker.service

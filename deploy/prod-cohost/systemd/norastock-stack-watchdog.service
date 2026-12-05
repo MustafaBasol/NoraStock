@@ -1,8 +1,12 @@
-# Install as /etc/systemd/system/norastock-stack-watchdog.service (+ .timer). Crash recovery for api/worker/proxy (compose restart is "no" on
-# purpose, see compose.prod-cohost.yml / norastock-stack.service). Runs ONLY while the firewall unit AND the stack unit are active; it never runs
-# migrate (stack-watchdog.sh uses --no-deps) and never starts anything when the firewall unit is not active.
+# Install as /etc/systemd/system/norastock-stack-watchdog.service (+ .timer). Two jobs (stack-watchdog.sh):
+#  1. firewall safety net, ALWAYS: the live kernel ruleset must be complete (egress-fw.sh --check); if not, re-apply once (only when the firewall
+#     unit is active) and otherwise STOP every norastock container and fail (fail closed, whoever started the containers);
+#  2. crash recovery for api/worker/proxy (compose restart is "no" on purpose, see compose.prod-cohost.yml / norastock-stack.service), only while
+#     the firewall unit AND the stack unit are active; it never runs migrate (--no-deps) and never starts anything otherwise.
+# There is deliberately NO ExecCondition= any more: it would also skip job 1 exactly when the firewall unit is down, which is when containers that
+# somebody started by hand must be stopped. The unit conditions are checked inside the script instead.
 [Unit]
-Description=NoraStock stack watchdog (restart crashed api/worker/proxy, only while firewall + stack units are active)
+Description=NoraStock stack watchdog (firewall assertion every 60 s; restart crashed api/worker/proxy only while firewall + stack units are active)
 After=norastock-egress-fw.service norastock-stack.service
 # No start-rate limit here: the timer fires every 60 s and most runs are legitimate no-ops (a unit start-limit would eventually block a healthy
 # watchdog). The restart-storm bound lives in stack-watchdog.sh (max 5 recoveries / 15 min, then the unit FAILS visibly).
@@ -15,7 +19,5 @@ RuntimeDirectory=norastock-watchdog
 RuntimeDirectoryPreserve=yes
 WorkingDirectory=/opt/norastock/current
 Environment=NS_ENV_FILE=/etc/norastock/prod.env
-ExecCondition=/bin/systemctl is-active --quiet norastock-egress-fw.service
-ExecCondition=/bin/systemctl is-active --quiet norastock-stack.service
 ExecStart=/opt/norastock/current/deploy/prod-cohost/stack-watchdog.sh
 TimeoutStartSec=300
