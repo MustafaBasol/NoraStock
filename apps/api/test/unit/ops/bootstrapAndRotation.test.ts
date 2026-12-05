@@ -93,12 +93,18 @@ describe('JWT dual-secret rotation window + proxy config', () => {
 });
 
 describe('NORASTOCK-012 retention configuration', () => {
-  it('defaults: cleanup on, 24 h grace, 14 d operational audit, reuse on with a 180 s minimum', () => {
+  it('production defaults: session cleanup ON (mandatory), operational audit deletion DRY-RUN (never silently on), 24 h grace, reuse on with a 180 s minimum', () => {
     const c = loadConfig(PROD);
     expect(c).toMatchObject({
-      SERVICE_SESSION_CLEANUP_MODE: 'on', SERVICE_SESSION_RETENTION_HOURS: 24, OPERATIONAL_AUDIT_RETENTION_MODE: 'on', OPERATIONAL_AUDIT_RETENTION_DAYS: 14,
+      SERVICE_SESSION_CLEANUP_MODE: 'on', SERVICE_SESSION_RETENTION_HOURS: 24, OPERATIONAL_AUDIT_RETENTION_MODE: 'dry-run', OPERATIONAL_AUDIT_RETENTION_DAYS: 14,
       SERVICE_SESSION_REUSE: 'on', SERVICE_SESSION_REUSE_MIN_REMAINING_SECONDS: 180, RETENTION_BATCH_SIZE: 1000, RETENTION_MAX_BATCHES_PER_RUN: 20,
     });
+  });
+  it('development/test default to operational audit retention ON; production needs an explicit approved period to turn deletion on', () => {
+    expect(loadConfig({ ...PROD, NODE_ENV: 'development' }).OPERATIONAL_AUDIT_RETENTION_MODE).toBe('on');
+    expect(() => loadConfig({ ...PROD, OPERATIONAL_AUDIT_RETENTION_MODE: 'on' })).toThrow(/explicit OPERATIONAL_AUDIT_RETENTION_DAYS/);
+    const c = loadConfig({ ...PROD, OPERATIONAL_AUDIT_RETENTION_MODE: 'on', OPERATIONAL_AUDIT_RETENTION_DAYS: '30' });
+    expect(c).toMatchObject({ OPERATIONAL_AUDIT_RETENTION_MODE: 'on', OPERATIONAL_AUDIT_RETENTION_DAYS: 30 });
   });
   it('production refuses to start with either cleanup switched off; dry-run is allowed (rollout)', () => {
     expect(() => loadConfig({ ...PROD, SERVICE_SESSION_CLEANUP_MODE: 'off' })).toThrow(/SERVICE_SESSION_CLEANUP_MODE=off/);

@@ -63,3 +63,11 @@ CREATE INDEX "RetentionJobRun_job_startedAt_idx" ON "RetentionJobRun"("job", "st
 
 -- CreateIndex
 CREATE INDEX "RetentionJobRun_status_heartbeatAt_idx" ON "RetentionJobRun"("status", "heartbeatAt");
+
+-- Storage parameters (no schema change; measured in the NORASTOCK-012 growth benchmark):
+--  * AuthSession / OperationalAuditEvent receive daily bulk deletes: autovacuum must follow the deletes within hours, not wait for 20 % of
+--    a table (the default would let up to a fifth of the rows sit dead). 2 % keeps the dead-space bound to ~1-2 days of churn.
+--  * OperationalAuditRollup rows are updated in place (per-day counters): leave page room so those updates stay HOT (no index churn).
+ALTER TABLE "AuthSession" SET (autovacuum_vacuum_scale_factor = 0.02, autovacuum_vacuum_insert_scale_factor = 0.02);
+ALTER TABLE "OperationalAuditEvent" SET (autovacuum_vacuum_scale_factor = 0.02, autovacuum_vacuum_insert_scale_factor = 0.02);
+ALTER TABLE "OperationalAuditRollup" SET (fillfactor = 70, autovacuum_vacuum_scale_factor = 0.05);

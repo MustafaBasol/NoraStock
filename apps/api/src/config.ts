@@ -115,9 +115,13 @@ const schema = z.object({
    * never deleted by this job. Older events are folded into OperationalAuditRollup (daily counts, no actor data) and deleted.
    * The period is a product-owner / legal decision; this is the configurable default.
    */
-  OPERATIONAL_AUDIT_RETENTION_DAYS: z.coerce.number().int().min(1).max(365).default(14),
-  /** off = never delete, dry-run = count + record the run only, on = fold into the rollup and delete. Refused as `off` in production. */
-  OPERATIONAL_AUDIT_RETENTION_MODE: z.enum(['on', 'dry-run', 'off']).default('on'),
+  OPERATIONAL_AUDIT_RETENTION_DAYS: z.coerce.number().int().min(1).max(365).optional(),
+  /**
+   * off = never delete, dry-run = count + record the run only, on = fold into the rollup and delete (IRREVERSIBLE).
+   * Unset: `on` in development/test, `dry-run` in production (audit deletion is never silently activated there). `off` is refused in production.
+   * `on` in production additionally requires OPERATIONAL_AUDIT_RETENTION_DAYS to be set explicitly (the approved retention period).
+   */
+  OPERATIONAL_AUDIT_RETENTION_MODE: z.enum(['on', 'dry-run', 'off']).optional(),
   /** Retention of the daily rollup rows (counts only; no personal data). */
   OPERATIONAL_AUDIT_ROLLUP_RETENTION_DAYS: z.coerce.number().int().min(30).max(3650).default(730),
   /** Build identity reported by /healthz and /readyz (set by the image: release tag or git SHA). */
@@ -142,6 +146,9 @@ export function loadConfig(env: NodeJS.ProcessEnv) {
     REQUIRE_VERIFIED_EMAIL: (parsed.data.REQUIRE_VERIFIED_EMAIL ?? (parsed.data.NODE_ENV === 'production' ? 'true' : 'false')) as 'true' | 'false',
     PASSWORD_RESET_MIN_RESPONSE_MS: parsed.data.PASSWORD_RESET_MIN_RESPONSE_MS ?? (parsed.data.NODE_ENV === 'test' ? 0 : 400),
     MAIL_PROVIDER: (parsed.data.MAIL_PROVIDER ?? (parsed.data.NODE_ENV === 'test' ? 'memory' : 'log')) as 'smtp' | 'memory' | 'log',
+    OPERATIONAL_AUDIT_RETENTION_MODE: (parsed.data.OPERATIONAL_AUDIT_RETENTION_MODE ?? (parsed.data.NODE_ENV === 'production' ? 'dry-run' : 'on')) as 'on' | 'dry-run' | 'off',
+    /** Technical default (not an approved legal period): 14 days. */
+    OPERATIONAL_AUDIT_RETENTION_DAYS: parsed.data.OPERATIONAL_AUDIT_RETENTION_DAYS ?? 14,
   };
   if (c.MAIL_PROVIDER === 'smtp') {
     if (!c.SMTP_HOST) throw new Error('Invalid NoraStock configuration: SMTP_HOST (required for MAIL_PROVIDER=smtp)');
@@ -156,6 +163,9 @@ export function loadConfig(env: NodeJS.ProcessEnv) {
   // The development secrets are only ever acceptable in an explicit development/test environment.
   if (c.NODE_ENV === 'production') {
     if (c.SERVICE_SESSION_CLEANUP_MODE === 'off') throw new Error('Refusing to start in production with SERVICE_SESSION_CLEANUP_MODE=off (unbounded session growth)');
+    if (c.OPERATIONAL_AUDIT_RETENTION_MODE === 'on' && parsed.data.OPERATIONAL_AUDIT_RETENTION_DAYS === undefined) {
+      throw new Error('Refusing to start in production with OPERATIONAL_AUDIT_RETENTION_MODE=on without an explicit OPERATIONAL_AUDIT_RETENTION_DAYS (the approved retention period)');
+    }
     if (c.OPERATIONAL_AUDIT_RETENTION_MODE === 'off') throw new Error('Refusing to start in production with OPERATIONAL_AUDIT_RETENTION_MODE=off (unbounded operational audit growth)');
     if (c.NORASTOCK_JWT_SECRET.startsWith(DEV_JWT_PREFIX) || c.NORASTOCK_SECRETS_KEY.startsWith(DEV_SECRETS_KEY_PREFIX)) {
       throw new Error('Refusing to start in production with development secrets');
