@@ -79,7 +79,7 @@ The durable, bounded trace is the `OperationalAuditEvent` row of the session: **
 
 Bounded: events grow with SESSIONS, never with exchanges (a reuse is an in-place UPDATE of an existing row: no new row, no AuditLog row; verified: 10 reused exchanges add 0 AuditLog rows). No token, assertion, key or credential is stored (tested: no JWT-shaped string, no
 secret/password/refresh words). Retention of the trace is the raw-event retention (section 5); after it only the daily counters remain. The per-day `integration.service.session.reused` counter and the structured log line remain as cheap cross-checks.
-Cost: one extra single-row UPDATE per reuse (WAL measured in section 7.6).
+Cost: one extra single-row UPDATE per reuse (WAL, latency and HOT ratio measured in section 7.7).
 
 ### 3.2 Absolute authorization (real HTTP, real tokens)
 
@@ -218,10 +218,23 @@ Dataset: 960,007 live SERVICE sessions + 7.2 M events (steady state), then +1.44
 - CPU: the PostgreSQL container averaged 20 % of one core over the sampled collections with brief peaks of 130-157 % (parallel workers of the remaining exact counts) while 40 collections were forced back to back; at the real cadence (one collection per 15 s per scrape interval) this is well below 1 % of a core. Connections: at most 3 concurrent backends.
 - Decision: no further change needed; the remaining cost is an index-bounded 100-150 ms query once per cache window. `/metrics` stays authenticated (Bearer, unchanged; tested). No high-cardinality label was added (queue and outcome only).
 
-### 7.7 Cost of the per-session trace update on reuse [measured, 5,000-link table, 10,000 updates]
+### 7.7 Cost of the per-session trace update on reuse [measured, 5,000 synthetic links, 7.2 M events, one clean run]
 
-The reuse path adds one single-row UPDATE by primary key on the session's event row (section 3.1): 72 microseconds each (10,000 in 0.72 s), 0.86-1.4 KB WAL each (the first pass includes full-page images); updates are not HOT (the table is insert-only and fully packed), so each also adds index entries to the event indexes.
-Expected at the 5-minute sync cadence (2/3 of exchanges are reuses): about 14,400 updates/day at 225 links (about 12-20 MB WAL/day), 64,000 at 1,000 links (about 55-90 MB/day), 320,000 at 5,000 links (about 275-450 MB/day, i.e. comparable to a day of cleanup WAL). Accepted at 225 and 1,000 links. A table fillfactor (about 70-80 %) would make these updates HOT at about 1.3x table size; it was NOT applied (unreleased migration, measured need only appears beyond 1,000 links): decide with production data after the 7-day observation. The lever that removes the cost entirely is not tracing reuses (`SERVICE_SESSION_REUSE_TRACE` does not exist; adding it would be a code change).
+Correction of an earlier draft of this section: at the 5-minute cadence one link makes 288 exchanges/day = 96 creations + **192 reuses**, so reuses per day are 43,200 (225 links), 192,000 (1,000) and 960,000 (5,000); an earlier figure of 1/3 of that was wrong and is withdrawn.
+Method (`bench-r.ts`, disposable PostgreSQL 16, 8 concurrent workers, the production SQL of the reuse path: rollup upsert + event UPDATE in one transaction, 24 simulated 5-minute cycles = 1,667 creations and 3,333 reuses per cycle, a CHECKPOINT every cycle = worst-case full-page-image load of a 5-minute checkpoint_timeout; one earlier run that overlapped with another process was discarded and is kept only as `-INVALID-`):
+
+| Variant (2 simulated hours, 40,008 creations, 75,015 reuses) | WAL total | trace-attributable WAL | HOT ratio (events) | tx latency p50 / p95 / p99 | lock waiters |
+|---|---|---|---|---|---|
+| D insert only (no reuse) | 308.7 MB | - | - | - | 0 |
+| E reuse with rollup upsert only (no event UPDATE) | 306.1 MB | ~0 (rollup upsert is 100 % HOT) | - | 7.5 / 21.8 / 31.9 ms | 0 |
+| **A current: + event UPDATE, fillfactor 100** | **496.0 MB** | **~190 MB = 2.5 KB per reuse** | 69.7 % | 12.5 / 36.7 / 50.6 ms | 0 |
+| B event table fillfactor 80 | 443.3 MB | ~137 MB = 1.8 KB per reuse | 81.1 % | 13.9 / 36.6 / 50.3 ms | 0 |
+| C fillfactor 100, no explicit checkpoints | 271.0 MB | (no matching insert-only control) | 71.5 % | 12.9 / 33.4 / 43.0 ms | 0 |
+
+Throughput 485 reuse transactions/s at 8 workers (the real peak need is 3,333 per 5 minutes = 11/s). Event heap +40 MB and indexes +4.4 MB per simulated 2 h (of which the creations account for about 13 MB heap): the UPDATE rewrites a row in the same recently filled pages; dead versions were 34,038 at the end (autovacuum did not yet run in the 2.5 minutes of the run); one VACUUM left 0 dead tuples and the table size stable (4,447 MB heap + 695 MB indexes for 7.2 M + 40 k rows). No lock waits were observed in 1,414 samples (rollup rows are per organization, so they are not contended).
+
+Extrapolation to a full day (288 cycles = x12 of the 24-cycle window; 225 and 1,000 links scale linearly) for the TRACE UPDATE alone with a 5-minute checkpoint: **225 links about 0.11 GB/day, 1,000 links about 0.49 GB/day, 5,000 links about 2.4 GB/day** (fillfactor 80: 0.08 / 0.35 / 1.8 GB/day). For comparison one day of cleanup WAL is 0.007 / 0.13-0.16 / 0.64 GB (section 7.2) and the event INSERTs themselves are the largest single WAL consumer in the lifecycle (this run: about 3.7 GB/day at 5,000 links, dominated by full-page images of the random-UUID primary key index after each checkpoint; the same inserts existed before this change). With 7 days of WAL archive the trace update adds about 0.8 / 3.4 / 17 GB to the backup/PITR volume at 225 / 1,000 / 5,000 links.
+Decision: the current implementation is **accepted for the approved production sizing** (hundreds of links): latency and contention are negligible and the increment is below one day of cleanup WAL at 1,000 links. **No fillfactor, partitioning or other tuning was applied**: fillfactor 80 would save only about 28 % of the trace WAL for about 25 % more table size, which is not justified by this evidence. Re-evaluate with real production figures (WAL archive growth per day, `pg_stat_user_tables` HOT ratio of `OperationalAuditEvent`) after the 7-day observation; the levers, in order, are: a longer checkpoint interval (fewer full-page images), fillfactor 80-90 on `OperationalAuditEvent`, recording only the first reuse of a session (halves the updates).
 
 ## 8. Metrics and alerts
 

@@ -35,7 +35,7 @@ SELECT relname, pg_size_pretty(pg_total_relation_size(oid)) FROM pg_class
 | Growth | `norastock_relation_bytes{relation,part="total"}` for `AuthSession`, `OperationalAuditEvent` | AuthSession flat after day 2; events grow linearly (about 580 bytes per event incl. indexes at the measured scales) |
 | Dead tuples | `norastock_relation_tuples{relation="AuthSession",state="dead"}` / live | below 20 % (autovacuum follows the daily deletes) |
 | Protected evidence untouched | `SELECT count(*) FROM "AuditLog";` | non-decreasing; no `integration.service.token.exchange` rows are being added (the legacy rows are history) |
-| Disk / WAL | host disk and WAL archive size | consistent with `docs/operations/norastock-012-lifecycle.md` section 7 (about 130-160 MB WAL per day of cleanup at 1,000 links) |
+| Disk / WAL | host disk and WAL archive size | consistent with `docs/operations/norastock-012-lifecycle.md` section 7 (about 130-160 MB WAL per day of cleanup at 1,000 links, plus about 0.5 GB per day of reuse-trace updates at 1,000 links: lifecycle section 7.7) |
 | Worker log | `docker logs` of the worker | no `retention job failed`; the not-fully-enabled warning only at start |
 
 ## 3. Stop conditions (act at once)
